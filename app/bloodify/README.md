@@ -1,4 +1,6 @@
-# Bloodify
+# Opus Play
+
+The folder, the package and what lies on the Mac keep the name it had before, Bloodify.
 
 A Spotify player for the Mac, written in Blood. It needs Spotify Premium for Spotify's songs; songs on the Mac play without.
 

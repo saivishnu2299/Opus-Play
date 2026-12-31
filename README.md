@@ -1,16 +1,18 @@
-# Bloodify
+# Opus Play
 
 A Spotify player for the Mac. It plays your Spotify library and the songs on your Mac, and turns into a full-window visualizer.
 
 It is written in [Blood](https://blood-lang.org), including the Spotify connection and the Ogg Vorbis decoder. The parts only macOS offers (sound output, Keychain, media keys) are C and Objective-C.
 
+Opus Play is a fork of [Bloodify](https://github.com/awesamarth/bloodify) by Awesamarth. It adds music videos with lyrics, and a mini player.
+
 ![Home](docs/home.jpg)
 
-> **Unofficial.** Bloodify is not made by, for or with Spotify. It talks to Spotify the way its own apps do, not through a public interface for players. That may break Spotify's terms, it can stop working any day, and what Spotify does with an account that uses it is up to them. Use it at your own risk.
+> **Unofficial.** Opus Play is not made by, for or with Spotify. It talks to Spotify the way its own apps do, not through a public interface for players. That may break Spotify's terms, it can stop working any day, and what Spotify does with an account that uses it is up to them. Use it at your own risk.
 
-## Experimental video branch
+## Music videos
 
-**Song | Video** in Now Playing shows the official music video in the place of the cover, or over the whole window (**F**). It finds and lines up the video by itself, without an API key. The lyrics follow the video too: below it, or over it like subtitles. [How it works, and what it cannot do](app/bloodify/video/README.md). The original releases linked below do not include it.
+**Song | Video** in Now Playing shows the official music video in the place of the cover, or over the whole window (**F**). It finds and lines up the video by itself, without an API key. The lyrics follow the video too: below it, or over it like subtitles. This is still an experiment: [how it works, and what it cannot do](app/bloodify/video/README.md).
 
 ## What you need
 
@@ -20,27 +22,27 @@ It is written in [Blood](https://blood-lang.org), including the Spotify connecti
 
 ### Some accounts cannot play
 
-Spotify is closing the way Bloodify gets songs, account by account. Every player built on librespot has [the same problem](https://github.com/librespot-org/librespot/issues/1649). On an account it has reached, you can sign in and see your library, but Spotify's songs don't play, even with Premium. It isn't a ban, and Spotify's own apps keep working.
+Spotify is closing the way Opus Play gets songs, account by account. Every player built on librespot has [the same problem](https://github.com/librespot-org/librespot/issues/1649). On an account it has reached, you can sign in and see your library, but Spotify's songs don't play, even with Premium. It isn't a ban, and Spotify's own apps keep working.
 
-Bloodify finds out as you sign in, says so, and offers another way: **Settings › Soloist**. Songs then play through [Spotify Soloist](https://developer.spotify.com/documentation/soloist), a small helper from Spotify that runs in the background, while you stay in Bloodify. You set it up once:
+Opus Play finds out as you sign in, says so, and offers another way: **Settings › Soloist**. Songs then play through [Spotify Soloist](https://developer.spotify.com/documentation/soloist), a small helper from Spotify that runs in the background, while you stay in Opus Play. You set it up once:
 
-1. Make a free key on [Spotify's page](https://developer.spotify.com/dashboard/soloist) and copy it. Bloodify takes it from the clipboard as you come back, or you paste it. It stays in your Keychain.
-2. Bloodify downloads Soloist from Spotify.
-3. Choose "Bloodify" once among the devices in Spotify, in the app or the web player.
+1. Make a free key on [Spotify's page](https://developer.spotify.com/dashboard/soloist) and copy it. Opus Play takes it from the clipboard as you come back, or you paste it. It stays in your Keychain.
+2. Opus Play downloads Soloist from Spotify.
+3. Choose "Opus Play on …", with the name of your Mac, once among the devices in Spotify, in the app or the web player.
 4. Allow System Audio Recording, if you want the visualizers and the equalizer. Only Soloist is heard, and nothing is recorded.
 
 It needs Premium, takes some more memory, and Spotify may refuse single accounts there too.
 
 ## Install
 
-1. Download [`Bloodify-0.2.4-arm64.dmg`](https://github.com/awesamarth/bloodify/releases/latest), open it and drag Bloodify to Applications. (There is a zip too.)
-2. Open it. macOS says that it could not verify the app: it is not notarized by Apple. Click **Done**.
-3. Open **System Settings › Privacy & Security**, scroll down to Security, and click **Open Anyway** next to Bloodify. Confirm with your password or Touch ID.
-4. Open Bloodify again and click **Sign in with Spotify**. The sign-in happens in your browser, on Spotify's own page.
+There is no download of Opus Play yet: you [build it yourself](#build-it), which takes one command. Then:
 
-From then on it opens like any other app. After an update, macOS will ask for step 3 again, and once whether Bloodify may use its entry in your Keychain. Choose **Always Allow**.
+1. Open `out/Opus Play.app`, or drag it to Applications first.
+2. Click **Sign in with Spotify**. The sign-in happens in your browser, on Spotify's own page.
 
-To check the download: `shasum -a 256 -c Bloodify-0.2.4-arm64.dmg.sha256`
+macOS lets only the build that saved the sign-in read it, so after each new build it asks for the Keychain again. With a free Apple Development certificate it stops asking: make one in **Xcode › Settings › Accounts › Manage Certificates**, build again, and choose **Always Allow** one last time. [sign.sh](sign.sh) tells more.
+
+The [releases of Bloodify](https://github.com/awesamarth/bloodify/releases/latest) are the original app, without what Opus Play adds.
 
 ## What it does
 
@@ -92,6 +94,8 @@ The library in these pictures is made up.
 
 ## What is kept, and where
 
+Inside, some things keep the old name, Bloodify, so that an older sign-in and settings are found again.
+
 - The sign-in is in your Keychain, as "Bloodify". Your password never reaches the app.
 - Settings and your library's last state: `~/Library/Application Support/Bloodify`
 - Covers and heard songs: `~/Library/Caches/Bloodify`
@@ -127,6 +131,6 @@ You need Xcode and Blood 0.0.23 ([how to install Blood](https://blood-lang.org))
 
 ## Licence and thanks
 
-MIT, see [LICENSE](LICENSE). The Spotify part is a rewrite of [librespot](https://github.com/librespot-org/librespot) and learned from [Spotifast](https://github.com/crmne/spotifast), [Psst](https://github.com/jpochyla/psst) and [SpotifyScraper](https://github.com/AliAkhtari78/SpotifyScraper). [NOTICE](NOTICE) names everything it is built from.
+MIT, see [LICENSE](LICENSE). Opus Play is built on [Bloodify](https://github.com/awesamarth/bloodify) by Awesamarth and those who helped with it. The Spotify part is a rewrite of [librespot](https://github.com/librespot-org/librespot) and learned from [Spotifast](https://github.com/crmne/spotifast), [Psst](https://github.com/jpochyla/psst) and [SpotifyScraper](https://github.com/AliAkhtari78/SpotifyScraper). [NOTICE](NOTICE) names everything it is built from.
 
 Spotify is a trademark of Spotify AB.

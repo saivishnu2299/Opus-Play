@@ -11,7 +11,7 @@ s.start()                  // after the person agreed to the download
 loop: for e in s.turn() { .. }; sleep s.wait_ms()
 ```
 
-`State` says what is needed: `NeedsKey`, `Fetching`, `Unpaired` (choose "Bloodify" once in Spotify's app on the same
+`State` says what is needed: `NeedsKey`, `Fetching`, `Unpaired` (choose "Opus Play on …" once in Spotify's app on the same
 network), `Ready`, `Resting`, `Failed(why)`.
 
 A list from a certain row goes through our own session, as Soloist has no word for it:
@@ -30,7 +30,7 @@ beside it. It has no keys, names, titles or addresses in it.
 - **The program** comes from Spotify's server only, and runs only if it bears Spotify's Developer ID signature. A build works
   for 90 days; in the last 30 a newer one is fetched while nothing plays.
 - **The key** is typed into Spotify's `setup-api-key` over a terminal of its own, so it never shows in `ps`. Spotify's program
-  needs its own copy (enciphered, in a folder only you can open) while it runs; it is removed when it stops. If Bloodify is
+  needs its own copy (enciphered, in a folder only you can open) while it runs; it is removed when it stops. If Opus Play is
   killed outright, that copy stays until the next stop.
 - **It ends with us**, also when we crash: its terminal hangs up. One that will not go is ended at the next start.
 - **After five minutes without music** it is stopped, as it wakes the processor all the time. `play` starts it again.
