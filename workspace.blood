@@ -1,4 +1,4 @@
 Workspace {
-    members: ["app", "app/bloodify", "app/bloodify/realtest", "app/wire", "app/engine", "app/panel", "vorbis", "vorbis/check", "librespot", "soloist", "sound", "sound/tone", "visuals", "visuals/metal", "visuals/vis", "visuals/page"]
+    members: ["app", "app/bloodify", "app/bloodify/realtest", "app/wire", "app/engine", "app/panel", "vorbis", "vorbis/check", "librespot", "soloist", "sound", "sound/tone", "dj", "visuals", "visuals/metal", "visuals/vis", "visuals/page"]
     toolchain: "0.0.23"
 }

@@ -1,0 +1,259 @@
+/// From the stream to the tapes. A stream is a player's sound as it comes, one song at a time, and nobody says at which
+/// sample a song begins: Soloist tells its place only roughly, and for a moment after a jump the sound from before still
+/// comes. So what comes is held back until the place is found: where the silence ends, or, when the deck is to go on where
+/// its tape ends, where the same sound comes again. Then it goes to the tape, without a gap or a frame too many.
+namespace dj
+
+/// So much is held back at most: 4 seconds.
+priv const WAITING: u64 = 4 * 44100
+/// What is compared when a tape goes on: half a second, from a second before its end on.
+priv const PIECE: u64 = 22_050
+priv const BACK: u64 = 44_100
+/// So long before the tape's end a stream that goes on has to begin.
+pub const OVERLAP_MS: u64 = 1700
+
+@derive(Copy, std.Eq, Show)
+pub enum FeedState {
+    Idle
+    /// It was asked for, and has not begun.
+    Waiting
+    Flowing
+}
+
+pub struct Feed {
+    pub state: FeedState = .Idle
+    pub ticket: u64 = 0
+    pub side: Side = .A
+    /// The song's first frame that is wanted, and how many it has.
+    priv from: u64 = 0
+    priv total: u64 = 0
+    /// It goes on behind what is on the tape.
+    priv on: bool = false
+    priv other: bool = false
+    priv taken: bool = false
+    /// The song's frame that comes next.
+    priv at: u64 = 0
+    priv held: Vec<f32> = []
+    priv sure: bool = false
+    priv begins: i64 = 0
+    priv looked: u64 = 0
+    /// Where the deck begins, when that is not the tape's first frame.
+    priv here: Option<u64> = .None
+}
+
+/// Begins to wait for `ticket`: its sound goes on `side` from `from` on. `on`: behind what is there already; or else on a new
+/// tape, which the deck gets as soon as there is a little on it.
+pub fn Feed.expect(mut f: Feed, side: Side, ticket: u64, from: u64, total: u64, on: bool, other: bool) needs { Mac } {
+    f = Feed { state: .Waiting, ticket, side, from, total, on, other, taken: on, at: from }
+    if !on && !side.tape(STREAM, from) { f.state = .Idle }
+}
+/// What comes from now on is nobody's.
+pub fn Feed.stop(mut f: Feed) { f = Feed {} }
+
+/// Takes what a player said. Answers whether the song is over with that.
+pub fn Feed.note(mut f: Feed, n: sound.Note) needs { Mac } {
+    if f.state is .Idle { return }
+    match n {
+        .From { ticket, frame } => if ticket == f.ticket {
+            // It knows its place exactly.
+            if !f.on && f.state is .Waiting && frame != f.from { let _ = f.side.tape(STREAM, frame) }
+            f.at = frame
+            f.held = []
+            f.state = .Flowing
+        }
+        .About { ticket, .. } => if ticket == f.ticket && f.state is .Waiting {
+            f.held = []
+            f.sure = false
+            f.looked = 0
+        }
+        .Arrived { ticket, ago } => if ticket == f.ticket && f.state is .Waiting {
+            f.sure = true
+            f.begins = (f.held.len() / 2).to_i64() - ago.to_i64()
+        }
+        .Here { ticket, frame } => if ticket == f.ticket {
+            f.here = .Some(frame)
+            f.hand_over(true)
+        }
+        .Over => f.over()
+    }
+}
+
+/// The song has no more than what came.
+pub fn Feed.over(mut f: Feed) needs { Mac } {
+    if f.state is .Waiting && !f.on && !f.held.is_empty() {
+        f.sure = true
+        f.release(begin_of(f.held, f.begins))
+    }
+    if f.state is .Flowing {
+        f.side.whole(true)
+        f.hand_over(true)
+    }
+    f.state = .Idle
+}
+
+priv fn Feed.hand_over(mut f: Feed, now: bool) needs { Mac } {
+    if f.taken { return }
+    let d = f.side.look()
+    // A deck that plays goes over only when there is enough to play on.
+    if !now && d.hi - d.lo < (if d.playing { 8820.0 } else { 64.0 }) { return }
+    if now && d.hi <= d.lo { return }
+    f.side.take(f.ticket, f.here ?? f.from, f.other)
+    f.taken = true
+}
+
+/// How many frames may come now: a player that is faster than its song has to wait.
+pub fn Feed.put(mut f: Feed, xs: [f32]) needs { Mac } {
+    match f.state {
+        .Idle => {}
+        .Flowing => f.flow(xs)
+        .Waiting => {
+            for x in xs { f.held.push(x) }
+            let n = f.held.len() / 2
+            if n > WAITING {
+                // Too old to be the beginning.
+                let gone = n - WAITING
+                f.held.drop_front(gone * 2)
+                f.begins -= gone.to_i64()
+            }
+            f.looked += xs.len() / 2
+            // Ten times a second is often enough.
+            if f.looked >= 4410 {
+                f.looked = 0
+                f.settle()
+            }
+        }
+    }
+}
+
+priv fn Feed.release(mut f: Feed, from: u64) needs { Mac } {
+    let held = std.mem.replace(mut f.held, [])
+    f.state = .Flowing
+    if from * 2 < held.len() { f.flow(held[from * 2..held.len()]) }
+}
+
+/// The next frames of the song.
+priv fn Feed.flow(mut f: Feed, xs: [f32]) needs { Mac } {
+    let d = f.side.look()
+    let hi = d.hi.to_u64()
+    let i: u64 = 0
+    let n = xs.len() / 2
+    if f.at < hi {
+        // It is there already.
+        i = std.num.min(hi - f.at, n)
+        f.at += i
+        if i == n { return }
+    }
+    let most = if f.total > 0 { std.num.min(n - i, if f.total > f.at { f.total - f.at } else { 0 }) } else { n - i }
+    if most > 0 { f.at += f.side.put(xs[i * 2..(i + most) * 2]) }
+    f.hand_over(false)
+    // What comes behind the song's end is another one's.
+    if f.total > 0 && f.at >= f.total { f.over() }
+}
+
+priv fn Feed.settle(mut f: Feed) needs { Mac } {
+    let n = f.held.len() / 2
+    if !f.on {
+        // The silence before it may still go on at the place where it should begin.
+        if f.sure && n.to_i64() > f.begins + 4410 {
+            f.at = f.from
+            f.release(begin_of(f.held, f.begins))
+        }
+        return
+    }
+    let d = f.side.look()
+    let hi = d.hi.to_u64()
+    let there: Vec<f32> = Vec.filled(PIECE * 2, 0.0)
+    let whole = hi > BACK && f.side.sound(hi - BACK, mut there) == PIECE
+    let want: Option<i64> = if f.sure { .Some(f.begins + (hi.to_i64() - BACK.to_i64() - f.from.to_i64())) } else { .None }
+    if whole && same_place(there, f.held, want) is .Some(at) {
+        if at + BACK > n { return }
+        f.at = hi
+        f.release(at + BACK)
+        return
+    }
+    // It can't be found: silence, or another recording. By the clock, then.
+    if f.sure && n.to_i64() > f.begins + hi.to_i64() - f.from.to_i64() + 66_150 {
+        f.at = hi
+        f.release(std.num.min(begin_of(f.held, f.begins) + hi - std.num.min(f.from, hi), n))
+    }
+}
+
+/// Before a song there is silence without a single bit in it: where such a one ends, nearest to where the song should begin.
+pub fn begin_of(xs: [f32], want: i64) -> u64 {
+    let n = xs.len() / 2
+    let (best, off): (Option<u64>, i64) = (.None, 44_100)
+    let quiet: u64 = 0
+    for i in 0..n {
+        if std.f32.abs(xs[i * 2]) < 0.000_001 && std.f32.abs(xs[i * 2 + 1]) < 0.000_001 {
+            quiet += 1
+            continue
+        }
+        if quiet >= 220 {
+            let far = std.num.max(i.to_i64() - want, want - i.to_i64())
+            if far < off {
+                off = far
+                best = .Some(i)
+            }
+        }
+        quiet = 0
+    }
+    best ?? std.num.clamp(want, 0, n.to_i64()).to_u64()
+}
+
+priv const COARSE: u64 = 16
+
+/// One number for every 16 frames.
+priv fn few(xs: [f32]) -> Vec<f32> {
+    let out: Vec<f32> = Vec.with_capacity(xs.len() / 32)
+    for i in 0..xs.len() / 32 {
+        let s: f32 = 0.0
+        for x in xs[i * 32..i * 32 + 32] { s += x }
+        out.push(s / 16.0)
+    }
+    out
+}
+
+/// Where in `held` the same sound as `piece` begins, to the frame. Music repeats itself: of several that fit it is the one
+/// nearest to `want`.
+pub fn same_place(piece: [f32], held: [f32], want: Option<i64>) -> Option<u64> {
+    let (len, n) = (piece.len() / 2, held.len() / 2)
+    if n < len + 2 * COARSE { return .None }
+    let (a, b) = (few(piece), few(held))
+    let k = a.len()
+    let (aa, bb) = (0.0f64, 0.0f64)
+    for x in a { aa += (x * x).to_f64() }
+    if aa < 0.000_01 { return .None }
+    for i in 0..k { bb += (b[i] * b[i]).to_f64() }
+    let (at, top): (u64, f64) = (0, 0.0)
+    for i in 0..b.len() - k + 1 {
+        if i > 0 { bb += (b[i + k - 1] * b[i + k - 1]).to_f64() - (b[i - 1] * b[i - 1]).to_f64() }
+        if bb < aa * 0.2 { continue }
+        let s: f32 = 0.0
+        for j in 0..k { s += a[j] * b[i + j] }
+        let c = s.to_f64() / std.f64.sqrt(aa * bb)
+        if want is .Some(w) { c -= 0.03 * std.f64.min(std.f64.abs((i * COARSE).to_f64() - w.to_f64()) / 11025.0, 4.0) }
+        if c > top {
+            top = c
+            at = i
+        }
+    }
+    if top < 0.8 { return .None }
+    let (best, most): (u64, f64) = (0, -1.0)
+    let first = if at > 0 { (at - 1) * COARSE } else { 0 }
+    for s in first..std.num.min((at + 1) * COARSE + 1, n - len + 1) {
+        let (ab, cc) = (0.0f64, 0.000_000_001f64)
+        let j: u64 = 0
+        while j < len {
+            let (x, y) = (piece[j * 2] + piece[j * 2 + 1], held[(s + j) * 2] + held[(s + j) * 2 + 1])
+            ab += (x * y).to_f64()
+            cc += (y * y).to_f64()
+            j += 3
+        }
+        let c = ab / std.f64.sqrt(cc)
+        if c > most {
+            most = c
+            best = s
+        }
+    }
+    .Some(best)
+}

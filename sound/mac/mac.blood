@@ -19,6 +19,13 @@ pub shareable extern service Mac {
     priv fn speaker_state(s: u64, now_ns: u64, mut out: RawState) = "sm_speaker_state"
     priv fn speaker_pull(s: u64, mut out: [f32], at_ns: u64) = "sm_speaker_pull"
     priv fn speaker_unplug(s: u64) = "sm_speaker_unplug"
+    priv fn speaker_guest(s: u64, guest: u64) = "sm_speaker_guest"
+    priv fn speaker_lend(s: u64, ticket: u64, frame: u64) = "sm_speaker_lend"
+
+    priv fn lend(on: u8) = "sm_lend"
+    priv fn is_lent() -> u8 = "sm_lent"
+    priv fn lend_note(ticket: u64, frame: u64, what: i32) = "sm_lend_note"
+    priv fn lend_read(mut out: [f32], mut note: RawNote) -> u64 = "sm_lend_read"
 
     priv fn tap_new(pid: i32, mute: u8) -> u64 = "sm_tap_new"
     priv fn tap_free(t: u64) = "sm_tap_free"

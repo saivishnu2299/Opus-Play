@@ -1,0 +1,262 @@
+/// DJ controllers: what their buttons, knobs and wheels mean. `standard` is how Pioneer DJ's small ones speak (DDJ-200, 400,
+/// FLX4); everything else can be learned: choose a meaning, move the thing. What is about the sound goes to the decks at
+/// once; what is about the window is handed back as an `Act`.
+namespace dj
+
+@derive(Copy, std.Eq, Show)
+pub enum Control {
+    Play, Cue, Sync, Loop, Half, Double, MarkIn, MarkOut
+    Touch, Jog, Bend
+    Tempo, Key, Volume, Trim, Low, Mid, High, Filter
+    Phones, KeepKey, Slip, Load
+    /// For both decks.
+    Cross, PhonesLevel, Blend, Browse, Choose, Mix
+    Pad(u64)
+}
+
+@derive(Copy, std.Eq, Show)
+pub enum Way {
+    Button
+    Knob
+    /// Its finer part comes 32 numbers higher.
+    Fine
+    /// A wheel: 64 is rest, or 1 is one step on and 127 one back.
+    Around64
+    Around0
+}
+
+pub struct Meaning { pub status: u32, pub number: u32, pub control: Control, pub side: Side, pub way: Way }
+
+/// What a controller wants of the window.
+@derive(Copy, std.Eq, Show)
+pub enum Act { Load(Side), Browse(i64), Choose, Mix, MarkIn(Side), MarkOut(Side), EmptyPad(Side, u64), Learned }
+
+/// All that can be learned, as the settings show it.
+pub const CONTROLS: [(str, Control); 37] = [
+    ("play", .Play), ("cue", .Cue), ("sync", .Sync), ("loop", .Loop), ("half", .Half), ("double", .Double), ("in", .MarkIn), ("out", .MarkOut),
+    ("touch", .Touch), ("jog", .Jog), ("bend", .Bend), ("tempo", .Tempo), ("key", .Key), ("volume", .Volume), ("trim", .Trim), ("low", .Low), ("mid", .Mid), ("high", .High), ("filter", .Filter),
+    ("phones", .Phones), ("keepkey", .KeepKey), ("slip", .Slip), ("load", .Load), ("cross", .Cross), ("phoneslevel", .PhonesLevel), ("blend", .Blend), ("browse", .Browse), ("choose", .Choose), ("mix", .Mix),
+    ("pad1", .Pad(0)), ("pad2", .Pad(1)), ("pad3", .Pad(2)), ("pad4", .Pad(3)), ("pad5", .Pad(4)), ("pad6", .Pad(5)), ("pad7", .Pad(6)), ("pad8", .Pad(7)),
+]
+priv const WAYS: [str; 5] = ["button", "knob", "fine", "around64", "around0"]
+
+pub fn Control.is_wheel(c: Control) -> bool { c is .Jog | .Bend | .Browse }
+pub fn Control.is_knob(c: Control) -> bool { c is .Tempo | .Key | .Volume | .Trim | .Low | .Mid | .High | .Filter | .Cross | .PhonesLevel | .Blend }
+pub fn Control.is_shared(c: Control) -> bool { c is .Cross | .PhonesLevel | .Blend | .Browse | .Choose | .Mix }
+
+/// Number, meaning, how it moves: each for both decks, the second one a channel higher.
+priv const STANDARD: [(u32, Control, Way); 19] = [
+    (0x0B, .Play, .Button), (0x0C, .Cue, .Button), (0x58, .Sync, .Button), (0x54, .Phones, .Button), (0x36, .Touch, .Button),
+    (0x10, .MarkIn, .Button), (0x11, .MarkOut, .Button), (0x4D, .Loop, .Button), (0x51, .Half, .Button), (0x53, .Double, .Button),
+    (0x22, .Jog, .Around64), (0x23, .Bend, .Around64), (0x21, .Bend, .Around64),
+    (0x00, .Tempo, .Fine), (0x04, .Trim, .Fine), (0x07, .High, .Fine), (0x0B, .Mid, .Fine), (0x0F, .Low, .Fine), (0x13, .Volume, .Fine),
+]
+/// And those that are there once.
+priv const ONCE: [(u32, u32, Control, Side, Way); 9] = [
+    (0xB6, 0x1F, .Cross, .A, .Fine), (0xB6, 0x17, .Filter, .A, .Fine), (0xB6, 0x18, .Filter, .B, .Fine), (0xB6, 0x0C, .Blend, .A, .Fine), (0xB6, 0x0D, .PhonesLevel, .A, .Fine),
+    (0xB6, 0x40, .Browse, .A, .Around0), (0x96, 0x41, .Choose, .A, .Button), (0x96, 0x46, .Load, .A, .Button), (0x96, 0x47, .Load, .B, .Button),
+]
+
+pub fn standard() -> Vec<Meaning> {
+    let all: Vec<Meaning> = []
+    for side in [Side.A, Side.B] {
+        for (number, control, way) in STANDARD { all.push(Meaning { status: (if way is .Button { 0x90 } else { 0xB0 }) + side.index().to_u32(), number, control, side, way }) }
+        // The pads have a channel for each deck.
+        for i in 0..PADS { all.push(Meaning { status: if side is .A { 0x97 } else { 0x99 }, number: i.to_u32(), control: .Pad(i), side, way: .Button }) }
+    }
+    for (status, number, control, side, way) in ONCE { all.push(Meaning { status, number, control, side, way }) }
+    all
+}
+
+/// A turn of the record takes 1.8 seconds, and a wheel sends 720 steps for it.
+priv const STEP: f64 = 1.8 * 44100.0 / 720.0
+
+pub struct Hands {
+    pub mine: Vec<Meaning> = []
+    pub learning: Option<(Control, Side)> = .None
+    priv standard: Vec<Meaning>
+    /// The last upper part of every fine knob, by status and number.
+    priv upper: Map<u32, u32> = Map.new()
+    priv before: u32 = 0
+    /// What each lamp shows.
+    priv lamps: Map<u32, bool> = Map.new()
+    priv changes: u64 = 0
+}
+pub fn Hands.new(mine: Vec<Meaning>) -> Hands { Hands { mine: [Meaning { ..m } for m in mine], standard: standard() } }
+
+pub fn Hands.meaning(h: Hands, status: u32, number: u32) -> Option<Meaning> {
+    for m in h.mine { if m.status == status && m.number == number { return .Some(Meaning { ..m }) } }
+    for m in h.standard {
+        // A thing that was given another meaning has lost this one; so has a meaning that went to another thing.
+        if m.status == status && m.number == number && !h.mine.any({ x => x.control == m.control && x.side == m.side }) { return .Some(Meaning { ..m }) }
+    }
+    .None
+}
+
+/// Everything that came since the last time.
+pub fn Hands.turn(mut h: Hands) -> Vec<Act> needs { Mac } {
+    let out: Vec<Act> = []
+    let at: u64 = 0
+    loop {
+        let m = Mac.midi_next(mut at)
+        if m == 0 { break }
+        h.take(m >> 16 & 255, m >> 8 & 127, m & 127, at, mut out)
+    }
+    let c = Mac.midi_changes()
+    if c != h.changes {
+        // Another one was plugged in, and its lamps are dark.
+        h.changes = c
+        h.lamps = Map.new()
+    }
+    h.light()
+    out
+}
+
+/// One message.
+pub fn Hands.take(mut h: Hands, status: u32, number: u32, value: u32, at_ns: u64, mut out: Vec<Act>) needs { Mac } {
+    let (status, value): (u32, u32) = if status & 0xF0 == 0x80 { (0x90 | (status & 15), 0) } else { (status, value) }
+    let turns = status & 0xF0 == 0xB0
+    if h.learning is .Some((c, side)) {
+        if h.learn(status, number, value, c, side) { out.push(.Learned) }
+        return
+    }
+    let x = value.to_f64() / 127.0
+    let m = h.meaning(status, number)
+    if m is .Some(k) && k.way is .Fine {
+        h.upper.insert(status << 8 | number, value)
+        x = value.to_f64() / 127.0
+    }
+    if m is .None && turns && number >= 32 && number < 64 && h.meaning(status, number - 32) is .Some(k) && k.way is .Fine {
+        m = .Some(k)
+        x = ((h.upper.get_cloned(status << 8 | (number - 32)) ?? 0) * 128 + value).to_f64() / 16_383.0
+    }
+    let .Some(k) = m else { return }
+    let down = if turns { value > 63 } else { value > 0 }
+    let steps: f64 = match k.way {
+        .Around64 => value.to_f64() - 64.0
+        .Around0 => if value < 64 { value.to_f64() } else { value.to_f64() - 128.0 }
+        _ => 0.0
+    }
+    act(k.control, k.side, x, down, steps, at_ns, mut out)
+}
+
+/// Does what a control means. `x` is where a knob stands, `steps` how far a wheel went.
+priv fn act(c: Control, s: Side, x: f64, down: bool, steps: f64, at_ns: u64, mut out: Vec<Act>) needs { Mac } {
+    let d = s.look()
+    // The middle of a knob isn't always hit.
+    let mid = if std.f64.abs(x - 0.5) < 0.008 { 0.5 } else { x }
+    match c {
+        .Play => if down { s.does(.Toggle { on_beat: d.sync }) }
+        .Cue => s.does(if down { .CueDown } else { .CueUp })
+        .Sync => if down { s.does(.SyncToggle) }
+        .Loop => if down { s.does(if d.end > d.start { .LoopToggle } else { .LoopBeats(4.0) }) }
+        .Half => if down { s.does(.LoopTimes(0.5)) }
+        .Double => if down { s.does(.LoopTimes(2.0)) }
+        .MarkIn => if down { out.push(.MarkIn(s)) }
+        .MarkOut => if down { out.push(.MarkOut(s)) }
+        .Touch => s.does(.Touch(down))
+        .Jog => if d.touched { s.scratch(at_ns, steps * STEP) } else { s.does(.Nudge(steps * STEP * 0.12)) }
+        .Bend => s.does(.Nudge(steps * STEP * 0.12))
+        .Tempo => {
+            s.does(.Sync(false))
+            s.turn(.Tempo, 1.0 + (mid - 0.5) * 0.2)
+        }
+        .Key => s.turn(.Key, std.f64.round((x - 0.5) * 24.0))
+        .Volume => s.turn(.Volume, x)
+        .Trim => s.turn(.Trim, mid)
+        .Low => s.turn(.Low, mid)
+        .Mid => s.turn(.Mid, mid)
+        .High => s.turn(.High, mid)
+        .Filter => s.turn(.Filter, mid)
+        .Cross => s.turn(.Cross, x)
+        .PhonesLevel => s.turn(.PhonesLevel, x)
+        .Blend => s.turn(.Blend, x)
+        .Phones => if down { s.turn(.Phones, if d.phones { 0.0 } else { 1.0 }) }
+        .KeepKey => if down { s.turn(.KeepKey, if d.keeps_key { 0.0 } else { 1.0 }) }
+        .Slip => if down { s.turn(.Slip, if d.slip { 0.0 } else { 1.0 }) }
+        .Load => if down { out.push(.Load(s)) }
+        .Browse => out.push(.Browse(steps.to_i64()))
+        .Choose => if down { out.push(.Choose) }
+        .Mix => if down { out.push(.Mix) }
+        .Pad(i) => if !down { s.does(.PadUp) } else if s.has_pad(i) { s.does(.PadDown(i)) } else { out.push(.EmptyPad(s, i)) }
+    }
+}
+
+/// The thing that moved gets the meaning. Answers whether it was one that can have it.
+priv fn Hands.learn(mut h: Hands, status: u32, number: u32, value: u32, c: Control, side: Side) -> bool {
+    let turns = status & 0xF0 == 0xB0
+    // A button that is let go, and one that should be a wheel or a knob, are none.
+    if !turns && (value == 0 || c.is_wheel() || c.is_knob()) { return false }
+    let way: Way = .Button
+    if turns {
+        // The finer part of the knob before it isn't meant.
+        if number >= 32 && number < 64 && h.before == (status << 8 | (number - 32)) { return false }
+        h.before = status << 8 | number
+        way = if c.is_wheel() { if value >= 0x30 && value <= 0x50 { .Around64 } else { .Around0 } } else if c.is_knob() { .Knob } else { .Button }
+    }
+    let side = if c.is_shared() { Side.A } else { side }
+    h.mine.retain { m => !(m.status == status && m.number == number) && !(m.control == c && m.side == side) }
+    h.mine.push(Meaning { status, number, control: c, side, way })
+    h.learning = .None
+    h.lamps = Map.new()
+    true
+}
+
+/// A lamp is where its button is: the same message lights it.
+priv fn Hands.light(mut h: Hands) needs { Mac } {
+    for side in [Side.A, Side.B] {
+        let d = side.look()
+        for (_, c) in CONTROLS {
+            let on = match c {
+                .Play => d.playing
+                .Cue => d.loaded && !d.playing
+                .Sync => d.sync
+                .Loop => d.looping
+                .Phones => d.phones
+                .KeepKey => d.keeps_key
+                .Slip => d.slip
+                .Pad(i) => side.has_pad(i)
+                _ => continue
+            }
+            let own = h.mine.find_index({ m => m.control == c && m.side == side })
+            let m = if own is .Some(i) { Meaning { ..h.mine[i] } } else if h.standard.find_index({ m => m.control == c && m.side == side }) is .Some(i) { Meaning { ..h.standard[i] } } else { continue }
+            if m.status & 0xF0 != 0x90 { continue }
+            let key = m.status << 8 | m.number
+            if h.lamps.get_cloned(key) == .Some(on) { continue }
+            h.lamps.insert(key, on)
+            Mac.midi_send(m.status.to_i32(), m.number.to_i32(), if on { 127 } else { 0 })
+        }
+    }
+}
+
+/// What was learned, a line each, for a file.
+pub fn written(ms: Vec<Meaning>) -> Vec<str> {
+    [ "${m.status} ${m.number} ${if m.side is .A { "A" } else { "B" }} ${name_of(m.control)} ${WAYS[way_no(m.way)]}" for m in ms ]
+}
+pub fn read(lines: Vec<str>) -> Vec<Meaning> {
+    let out: Vec<Meaning> = []
+    for l in lines {
+        let p = l.split(" ")
+        if p.len() != 5 { continue }
+        let status = std.num.parse_u64(p[0]) ?? 0
+        let number = std.num.parse_u64(p[1]) ?? 128
+        let c = CONTROLS.find_index({ x => x.0 == p[3] })
+        let w = WAYS.find_index({ x => x == p[4] })
+        if status < 0x90 || status > 0xBF || number > 127 { continue }
+        if c is .Some(i) && w is .Some(j) { out.push(Meaning { status: status.to_u32(), number: number.to_u32(), control: CONTROLS[i].1, side: if p[2] == "B" { .B } else { .A }, way: match j { 0 => .Button, 1 => .Knob, 2 => .Fine, 3 => .Around64, _ => .Around0 } }) }
+    }
+    out
+}
+pub fn name_of(c: Control) -> str { for (name, x) in CONTROLS { if x == c { return name.clone() } }; "" }
+priv fn way_no(w: Way) -> u64 { match w { .Button => 0, .Knob => 1, .Fine => 2, .Around64 => 3, .Around0 => 4 } }
+
+/// Listens to every controller, now and later. Call it on the thread of the window.
+pub fn midi_open() -> bool needs { Mac } { Mac.midi_open() == 0 }
+pub fn midi_close() needs { Mac } { Mac.midi_close() }
+/// What is plugged in.
+pub fn controllers() -> Vec<str> needs { Mac } {
+    let b: Vec<u8> = Vec.filled(1024, 0)
+    let n = Mac.midi_names(mut b).to_u64()
+    [l.clone() for l in std.text.from_utf8_lossy(b[0..n]).lines() if !l.trim().is_empty()]
+}
+pub fn midi_changes() -> u64 needs { Mac } { Mac.midi_changes() }

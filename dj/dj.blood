@@ -1,0 +1,321 @@
+/// The two decks, as the rest sees them. Places are frames of the song, 44,100 a second.
+namespace dj
+
+pub const RATE: f64 = 44100.0
+/// So much of a stream stays in memory: a minute and a half.
+pub const STREAM: u64 = 95 * 44100
+/// And of a file twelve minutes.
+pub const FILE_MOST: u64 = 12 * 60 * 44100
+pub const PADS: u64 = 8
+
+/// The part of this package that is macOS, `mac/`. Provide it once, near `main`.
+pub shareable extern service Mac {
+    priv fn open() = "dj_open"
+    priv fn close() = "dj_close"
+    priv fn guest() -> u64 = "dj_guest"
+    priv fn does(deck: i32, op: i32, a: f64, b: f64) = "dj_do"
+    priv fn knob(deck: i32, knob: i32, value: f64) = "dj_set"
+    priv fn pad(deck: i32, pad: i32, start: f64, end: f64) = "dj_pad"
+    priv fn scratch(deck: i32, at_ns: u64, frames: f64) = "dj_scratch"
+    priv fn fade(to: i32, frames: f64, bass: i32, stop: i32) = "dj_fade"
+    priv fn deck_look(deck: i32, mut out: RawDeck) = "dj_deck_look"
+    priv fn mix_look(mut out: RawMix) = "dj_mix_look"
+    priv fn split(on: i32) = "dj_split"
+    priv fn render(none: u64, mut out: [f32]) = "dj_render_test"
+
+    priv fn wave(deck: i32, from: f64, step: f64, mut out: [u8]) = "dj_wave"
+    priv fn tape(deck: i32, frames: u64, at: f64) -> u8 = "dj_tape"
+    priv fn put(deck: i32, samples: [f32]) -> u64 = "dj_put"
+    priv fn take(deck: i32, song: u64, at: f64, other: i32) = "dj_take"
+    priv fn whole(deck: i32, on: i32) = "dj_whole"
+    priv fn eject(deck: i32) = "dj_eject"
+    priv fn copy(deck: i32, from: f64, mut out: [f32]) -> u64 = "dj_copy"
+    priv fn onsets(deck: i32, from: u64, mut out: [f32]) -> u64 = "dj_onsets"
+    priv fn grid(deck: i32, period: f64, anchor: f64) = "dj_grid"
+    priv fn pads_set(deck: i32) -> u8 = "dj_pads_set"
+    priv fn tidy() = "dj_tidy"
+
+    priv fn midi_open() -> i32 = "dj_midi_open"
+    priv fn midi_close() = "dj_midi_close"
+    priv fn midi_names(mut out: [u8]) -> i32 = "dj_midi_names"
+    priv fn midi_changes() -> u64 = "dj_midi_changes"
+    priv fn midi_next(mut at: u64) -> u32 = "dj_midi_next"
+    priv fn midi_send(status: i32, number: i32, value: i32) = "dj_midi_send"
+    priv fn wait(ns: u64) -> u8 = "dj_wait"
+    priv fn wake() = "dj_wake"
+
+    priv fn outputs(mut out: [u8]) -> i32 = "dj_outputs"
+    priv fn phones_open(uid: [u8], first: i32) -> i32 = "dj_phones_open"
+    priv fn phones_close() = "dj_phones_close"
+
+    priv fn pointer_hold(deck: i32, per: f64) = "dj_pointer_hold"
+    priv fn pointer_spin(deck: i32, x: f64, y: f64, per: f64) = "dj_pointer_spin"
+    priv fn pointer_free() = "dj_pointer_free"
+    priv fn pointer_held() -> i32 = "dj_pointer_held"
+}
+
+@derive(Copy, std.Eq, Show)
+pub enum Side { A, B }
+pub fn Side.other(s: Side) -> Side { if s is .A { .B } else { .A } }
+pub fn Side.index(s: Side) -> u64 { if s is .A { 0 } else { 1 } }
+pub fn side_at(i: u64) -> Side { if i == 0 { .A } else { .B } }
+priv fn no(s: Side) -> i32 { if s is .A { 0 } else { 1 } }
+
+/// `struct dj_deck_state`
+@repr(C) @derive(Copy)
+struct RawDeck {
+    priv pos: f64 = 0.0
+    priv lo: f64 = 0.0
+    priv hi: f64 = 0.0
+    priv start: f64 = 0.0
+    priv end: f64 = 0.0
+    priv cue: f64 = 0.0
+    priv tempo: f64 = 1.0
+    priv period: f64 = 0.0
+    priv anchor: f64 = 0.0
+    priv wish: f32 = 1.0
+    priv key: f32 = 0.0
+    priv volume: f32 = 1.0
+    priv trim: f32 = 0.5
+    priv low: f32 = 0.5
+    priv mid: f32 = 0.5
+    priv high: f32 = 0.5
+    priv filter: f32 = 0.5
+    priv level: f32 = 0.0
+    priv flags: u32 = 0
+    priv pad: i32 = -1
+    priv song: u64 = 0
+    priv jumps: u64 = 0
+}
+
+priv fn RawDeck.has(r: RawDeck, bit: u32) -> bool { r.flags & bit != 0 }
+
+/// `struct dj_mix_state`
+@repr(C) @derive(Copy)
+struct RawMix {
+    priv fade_left: f64 = 0.0
+    priv cross: f32 = 0.0
+    priv level: f32 = 0.0
+    priv phones: f32 = 0.7
+    priv blend: f32 = 0.0
+    priv squash: f32 = 0.0
+    priv faded: u32 = 0
+    priv split: i32 = 0
+}
+
+/// How a deck stands.
+@derive(Copy)
+pub struct Deck {
+    pub pos: f64 = 0.0
+    /// What of the song lies in memory.
+    pub lo: f64 = 0.0
+    pub hi: f64 = 0.0
+    /// The loop, also while it is off.
+    pub start: f64 = 0.0
+    pub end: f64 = 0.0
+    pub cue: f64 = 0.0
+    /// How fast it runs; 1 is the song's own speed. `wish` is what was set: with Sync it follows the other one.
+    pub tempo: f64 = 1.0
+    pub wish: f64 = 1.0
+    /// Semitones up or down.
+    pub key: f64 = 0.0
+    /// From beat to beat, 0 when nobody knows, and where one of them falls.
+    pub period: f64 = 0.0
+    pub anchor: f64 = 0.0
+    pub volume: f32 = 1.0
+    pub trim: f32 = 0.5
+    pub low: f32 = 0.5
+    pub mid: f32 = 0.5
+    pub high: f32 = 0.5
+    pub filter: f32 = 0.5
+    /// How loud it is before its fader.
+    pub level: f32 = 0.0
+    /// The number of what lies on it, 0 for nothing.
+    pub song: u64 = 0
+    pub pad: Option<u64> = .None
+    pub jumps: u64 = 0
+    pub loaded: bool = false
+    pub playing: bool = false
+    pub looping: bool = false
+    /// It ran out of sound and goes round in the last beats until more comes.
+    pub held: bool = false
+    pub touched: bool = false
+    /// The same without anything to go round in: it waits.
+    pub thirsty: bool = false
+    pub ended: bool = false
+    /// It waits for the other one's beat.
+    pub armed: bool = false
+    pub sync: bool = false
+    pub keeps_key: bool = true
+    pub phones: bool = false
+    /// The song's end is in memory.
+    pub whole: bool = false
+    pub slip: bool = false
+}
+
+@derive(Copy)
+pub struct Mix {
+    /// 0 is A, 1 is B.
+    pub cross: f32 = 0.0
+    pub level: f32 = 0.0
+    pub phones: f32 = 0.7
+    pub blend: f32 = 0.0
+    pub squash: f32 = 0.0
+    pub fading: bool = false
+    /// Counts the fades that came to their end.
+    pub faded: u32 = 0
+    pub split: bool = false
+}
+
+@derive(Copy, std.Eq, Show)
+pub enum Knob { Tempo, Key, Volume, Trim, Low, Mid, High, Filter, Cross, Phones, KeepKey, Slip, PhonesLevel, Blend }
+
+priv fn knob_no(k: Knob) -> i32 {
+    match k { .Tempo => 1, .Key => 2, .Volume => 3, .Trim => 4, .Low => 5, .Mid => 6, .High => 7, .Filter => 8, .Cross => 9, .Phones => 10, .KeepKey => 11, .Slip => 12, .PhonesLevel => 13, .Blend => 14 }
+}
+
+/// What a pad does with its place: goes there and plays on, plays its piece once, or again and again.
+@derive(Copy, std.Eq, Show)
+pub enum PadMode { Jump, Once, Repeat }
+
+/// What can be done to a deck.
+@derive(Copy, std.Eq, Show)
+pub enum Do {
+    /// With `on_beat` it waits until the other deck's beat falls where its own would.
+    Play { on_beat: bool }
+    Pause
+    Toggle { on_beat: bool }
+    Jump(f64)
+    Loop { from: f64, to: f64 }
+    LoopOn(bool)
+    LoopToggle
+    /// So many beats, from the last one on.
+    LoopBeats(f64)
+    LoopTimes(f64)
+    /// As on a CD deck: it goes back to its cue, sets it, or plays as long as it is held.
+    CueDown
+    CueUp
+    SetCue(f64)
+    PadDown(u64)
+    PadUp
+    Pads(PadMode)
+    Touch(bool)
+    Sync(bool)
+    SyncToggle
+    /// So many beats it goes round in when it runs out of sound; 0 for silence.
+    Hold(f64)
+    Nudge(f64)
+}
+
+/// The decks begin, empty. `s` sounds of them.
+pub fn open(s: sound.Speaker) needs { Mac, sound.Mac } {
+    Mac.open()
+    s.guest(Mac.guest())
+}
+/// Whatever was in memory is wiped.
+pub fn close() needs { Mac } { Mac.close() }
+pub fn tidy() needs { Mac } { Mac.tidy() }
+
+pub fn Side.does(s: Side, d: Do) needs { Mac } {
+    let (op, a, b): (i32, f64, f64) = match d {
+        .Play { on_beat } => (1, 1.0, if on_beat { 1.0 } else { 0.0 })
+        .Pause => (1, 0.0, 0.0)
+        .Toggle { on_beat } => (1, -1.0, if on_beat { 1.0 } else { 0.0 })
+        .Jump(x) => (2, x, 0.0)
+        .Loop { from, to } => (3, from, to)
+        .LoopOn(on) => (4, if on { 1.0 } else { 0.0 }, 0.0)
+        .LoopToggle => (4, -1.0, 0.0)
+        .LoopBeats(n) => (5, n, 0.0)
+        .LoopTimes(x) => (6, x, 0.0)
+        .CueDown => (7, 0.0, 0.0)
+        .CueUp => (8, 0.0, 0.0)
+        .SetCue(x) => (9, x, 0.0)
+        .PadDown(i) => (10, i.to_f64(), 0.0)
+        .PadUp => (11, 0.0, 0.0)
+        .Pads(m) => (12, match m { .Jump => 0.0, .Once => 1.0, .Repeat => 2.0 }, 0.0)
+        .Touch(on) => (13, if on { 1.0 } else { 0.0 }, 0.0)
+        .Sync(on) => (14, if on { 1.0 } else { 0.0 }, 0.0)
+        .SyncToggle => (14, -1.0, 0.0)
+        .Hold(n) => (15, n, 0.0)
+        .Nudge(x) => (16, x, 0.0)
+    }
+    Mac.does(no(s), op, a, b)
+}
+
+/// 0 to 1, where the middle of a tone knob, the filter and the trim changes nothing. The tempo is a factor, the key in
+/// semitones.
+pub fn Side.turn(s: Side, k: Knob, to: f64) needs { Mac } { Mac.knob(no(s), knob_no(k), to) }
+pub fn Side.pad(s: Side, i: u64, from: f64, to: f64) needs { Mac } { Mac.pad(no(s), i.to_i32(), from, to) }
+pub fn Side.no_pad(s: Side, i: u64) needs { Mac } { Mac.pad(no(s), i.to_i32(), -1.0, 0.0) }
+pub fn Side.has_pad(s: Side, i: u64) -> bool needs { Mac } { Mac.pads_set(no(s)).to_u64() / (1u64 << i) % 2 == 1 }
+/// The hand moved the record by so many frames, at that time; 0 is now.
+pub fn Side.scratch(s: Side, at_ns: u64, frames: f64) needs { Mac } { Mac.scratch(no(s), at_ns, frames) }
+
+/// Goes over to this deck. `bass`: the basses change places halfway; `stop`: the other one pauses at the end.
+pub fn Side.fade_in(s: Side, frames: f64, bass: bool, stop: bool) needs { Mac } { Mac.fade(no(s), frames, if bass { 1 } else { 0 }, if stop { 1 } else { 0 }) }
+
+pub fn Side.look(s: Side) -> Deck needs { Mac } {
+    let r = RawDeck {}
+    Mac.deck_look(no(s), mut r)
+    Deck {
+        pos: r.pos, lo: r.lo, hi: r.hi, start: r.start, end: r.end, cue: r.cue, tempo: r.tempo, wish: r.wish.to_f64(), key: r.key.to_f64(), period: r.period, anchor: r.anchor,
+        volume: r.volume, trim: r.trim, low: r.low, mid: r.mid, high: r.high, filter: r.filter, level: r.level, song: r.song, pad: if r.pad >= 0 { .Some(r.pad.to_u64()) } else { .None }, jumps: r.jumps,
+        loaded: r.has(1), playing: r.has(2), looping: r.has(4), held: r.has(8), touched: r.has(16), thirsty: r.has(32), ended: r.has(64), armed: r.has(128), sync: r.has(256), keeps_key: r.has(512), phones: r.has(1024), whole: r.has(2048), slip: r.has(4096),
+    }
+}
+
+pub fn mix() -> Mix needs { Mac } {
+    let r = RawMix {}
+    Mac.mix_look(mut r)
+    Mix { cross: r.cross, level: r.level, phones: r.phones, blend: r.blend, squash: r.squash, fading: r.fade_left > 0.0, faded: r.faded, split: r.split != 0 }
+}
+/// Both ears of one output: the room on the left one, the headphones on the right.
+pub fn split(on: bool) needs { Mac } { Mac.split(if on { 1 } else { 0 }) }
+
+/// How loud it gets in `step` frames each from `from` on, and how much of that is bass: a pair of bytes for each step,
+/// 0 and 0 where nothing is in memory.
+pub fn Side.wave(s: Side, from: f64, step: f64, mut out: [u8]) needs { Mac } { Mac.wave(no(s), from, step, mut out) }
+
+// Tapes
+
+/// Another tape for this deck, whose first frame is the song's `at`. Fill it with `put`; the deck goes over with `take`.
+pub fn Side.tape(s: Side, frames: u64, at: u64) -> bool needs { Mac } { Mac.tape(no(s), frames, at.to_f64()) != 0 }
+/// Answers how many frames there was room for.
+pub fn Side.put(s: Side, samples: [f32]) -> u64 needs { Mac } { Mac.put(no(s), samples) }
+/// `other`: it is another song, and nothing of the last one counts any more.
+pub fn Side.take(s: Side, song: u64, at: u64, other: bool) needs { Mac } { Mac.take(no(s), song, at.to_f64(), if other { 1 } else { 0 }) }
+/// The song ends where the tape does.
+pub fn Side.whole(s: Side, on: bool) needs { Mac } { Mac.whole(no(s), if on { 1 } else { 0 }) }
+pub fn Side.eject(s: Side) needs { Mac } { Mac.eject(no(s)) }
+pub fn Side.sound(s: Side, from: u64, mut out: [f32]) -> u64 needs { Mac } { Mac.copy(no(s), from.to_f64(), mut out) }
+pub fn Side.grid(s: Side, b: Beat) needs { Mac } { Mac.grid(no(s), b.period, b.anchor) }
+
+// The outputs
+
+pub struct Output { pub uid: str, pub first: u64, pub name: str }
+/// Every pair of channels there is.
+pub fn outputs() -> Vec<Output> needs { Mac } {
+    let b: Vec<u8> = Vec.filled(16_384, 0)
+    let n = Mac.outputs(mut b).to_u64()
+    let all: Vec<Output> = []
+    for line in std.text.from_utf8_lossy(b[0..n]).lines() {
+        let p = line.split("\t")
+        if p.len() == 3 { all.push(Output { uid: p[0].clone(), first: std.num.parse_u64(p[1]) ?? 0, name: p[2].clone() }) }
+    }
+    all
+}
+/// Sends what the headphones hear there. Answers macOS's code for why it wouldn't, or 0.
+pub fn phones_open(uid: str, first: u64) -> i32 needs { Mac } { Mac.phones_open(std.bytes.of_str(uid), first.to_i32()) }
+pub fn phones_close() needs { Mac } { Mac.phones_close() }
+
+// The mouse on the record
+
+/// From now until the button is let go every step of the mouse moves the record: sideways, or around a point.
+pub fn Side.hold(s: Side, frames_per_point: f64) needs { Mac } { Mac.pointer_hold(no(s), frames_per_point) }
+pub fn Side.spin(s: Side, x: f64, y: f64, frames_per_turn: f64) needs { Mac } { Mac.pointer_spin(no(s), x, y, frames_per_turn) }
+pub fn let_go() needs { Mac } { Mac.pointer_free() }
+pub fn held() -> bool needs { Mac } { Mac.pointer_held() >= 0 }
+
+/// Waits for a controller, or so long. `wake` ends it.
+pub fn wait(ns: u64) needs { Mac } { let _ = Mac.wait(ns) }
+pub fn wake() needs { Mac } { Mac.wake() }

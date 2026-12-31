@@ -1,0 +1,202 @@
+/// The decks with nothing plugged in and no speaker: `Mac.render` does the callback's work.
+namespace dj
+
+priv fn noise(n: u64, seed: u64) -> Vec<f32> {
+    // Something like music: it never repeats, and most of it is low.
+    let out: Vec<f32> = Vec.with_capacity(n * 2)
+    let (r, l, m) = (seed, 0.0f32, 0.0f32)
+    for _ in 0..n {
+        r = (r * 16_807) % 2_147_483_647
+        l += ((r % 2000).to_f32() / 1000.0 - 1.0 - l) * 0.08
+        m += (l - m) * 0.08
+        out.push(m * 2.0)
+        out.push(l)
+    }
+    out
+}
+
+priv fn ran(frames: u64) -> Vec<f32> needs { Mac } {
+    let out: Vec<f32> = Vec.filled(frames * 2, 0.0)
+    Mac.render(0, mut out)
+    out
+}
+
+/// So many clicks a minute, the first one at `first`.
+priv fn clicks(bpm: f64, first: f64, frames: u64) -> Vec<f32> {
+    let out: Vec<f32> = Vec.filled(frames * 2, 0.0)
+    let at = first
+    let k: u64 = 0
+    while at.to_u64() + 2000 < frames {
+        let loud: f32 = if k % 2 == 0 { 0.8 } else { 0.5 }
+        for i in 0u64..2000 {
+            let x = loud * std.f32.exp(0.0 - i.to_f32() / 300.0) * std.f32.sin(i.to_f32() * (if k % 2 == 0 { 0.02 } else { 0.3 }))
+            out[(at.to_u64() + i) * 2] = x
+            out[(at.to_u64() + i) * 2 + 1] = x
+        }
+        k += 1
+        at += 60.0 * RATE / bpm
+    }
+    out
+}
+
+priv fn feed(mut f: Feed, xs: [f32]) needs { Mac } {
+    let i: u64 = 0
+    while i < xs.len() {
+        let n = std.num.min(1764, xs.len() - i)
+        f.put(xs[i..i + n])
+        i += n
+    }
+}
+
+test "the beat of four songs, to the frame" {
+    provide { Mac } {
+        Mac.open()
+        defer Mac.close()
+        for (bpm, first) in [(120.0f64, 0.0f64), (93.0, 7000.0), (128.0, 12_345.0), (174.0, 3000.0)] {
+            assert Side.A.tape(STREAM, 0)
+            let xs = clicks(bpm, first, 40 * 44100)
+            assert Side.A.put(xs) == 40 * 44100
+            Side.A.take(1, 0, true)
+            let _ = ran(1000)
+            let b = Side.A.listen()
+            // Twice or half as fast is the same beat.
+            let k = b.bpm() / bpm
+            let k = if k > 1.5 { k / 2.0 } else if k < 0.75 { k * 2.0 } else { k }
+            assert std.f64.abs(k - 1.0) < 0.0005
+            let p = 60.0 * RATE / bpm
+            let off = (b.anchor - first) / p
+            assert std.f64.abs(off - std.f64.round(off)) * p < 350.0
+            assert b.sure > 0.4
+        }
+        assert find_beat(noise(5200, 5)).sure < 0.4
+    }
+}
+
+test "a stream begins where the silence before it ends" {
+    provide { Mac } {
+        Mac.open()
+        defer Mac.close()
+        let song = noise(6 * 44100, 11)
+        let f = Feed {}
+        f.expect(.A, 5, 0, 5 * 44100, false, true)
+        f.note(.About { ticket: 5, frame: 0 })
+        // The end of the song before, 0.3 s without a bit, then ours. Soloist says 40 ms too late that it began.
+        feed(mut f, noise(20_000, 3))
+        feed(mut f, Vec.filled(26_460, 0.0f32))
+        feed(mut f, song[0..17_640])
+        f.note(.Arrived { ticket: 5, ago: 8820 - 1764 })
+        assert f.state is .Waiting
+        feed(mut f, song[17_640..song.len()])
+        let _ = ran(1000)
+        let d = Side.A.look()
+        assert d.loaded && d.lo == 0.0
+        let got: Vec<f32> = Vec.filled(2000, 0.0)
+        assert Side.A.sound(40_000, mut got) == 1000
+        for i in 0u64..2000 { assert std.f32.abs(got[i] - song[80_000 + i]) < 0.000_04 }
+        // It has five seconds: what comes behind them is another's.
+        assert d.hi == 220_500.0 && d.whole && f.state is .Idle
+    }
+}
+
+test "a stream that comes back goes on to the frame" {
+    provide { Mac } {
+        Mac.open()
+        defer Mac.close()
+        let song = noise(20 * 44100, 21)
+        let f = Feed {}
+        f.expect(.B, 1, 0, 0, false, true)
+        f.note(.From { ticket: 1, frame: 0 })
+        feed(mut f, song[0..10 * 88_200])
+        let _ = ran(1000)
+        // Another song had the player meanwhile. Now it is sent to 1.7 s before the end of what is there, and lands 31 ms off.
+        f.expect(.B, 2, 10 * 44100 - 74_970, 0, true, false)
+        f.note(.About { ticket: 2, frame: 10 * 44100 - 74_970 })
+        feed(mut f, noise(9000, 8))
+        feed(mut f, Vec.filled(4000, 0.0f32))
+        let from = (10 * 44100 - 74_970 + 1367) * 2
+        feed(mut f, song[from..from + 6000])
+        f.note(.Arrived { ticket: 2, ago: 3000 })
+        feed(mut f, song[from + 6000..song.len()])
+        assert f.state is .Flowing
+        let d = Side.B.look()
+        assert d.hi == 882_000.0
+        let got: Vec<f32> = Vec.filled(40_000, 0.0)
+        let at: u64 = 10 * 44100 - 10_000
+        assert Side.B.sound(at, mut got) == 20_000
+        for i in 0u64..40_000 { assert std.f32.abs(got[i] - song[at * 2 + i]) < 0.000_04 }
+    }
+}
+
+test "of two places that sound the same it is the nearer one" {
+    let bar = noise(44_100, 31)
+    let held: Vec<f32> = []
+    for _ in 0..3 { held.append_cloned(bar) }
+    let piece = bar[20_000..64_100]
+    assert same_place(piece, held, .Some(54_000)) == .Some(54_100)
+    assert same_place(piece, held, .Some(98_300)) == .Some(98_200)
+    assert same_place(noise(22_050, 77), held, .None) is .None
+}
+
+test "a controller plays, turns, scratches and learns" {
+    provide { Mac } {
+        Mac.open()
+        defer Mac.close()
+        assert Side.A.tape(STREAM, 0)
+        let _ = Side.A.put(noise(20 * 44100, 41))
+        Side.A.take(1, 0, true)
+        let _ = ran(1000)
+        let h = Hands.new([])
+        let acts: Vec<Act> = []
+        h.take(0x90, 0x0B, 127, 0, mut acts)
+        h.take(0x90, 0x0B, 0, 0, mut acts)
+        let _ = ran(44_100)
+        assert Side.A.look().playing
+        // A fine fader: both parts together.
+        h.take(0xB0, 0x13, 64, 0, mut acts)
+        h.take(0xB0, 0x33, 0, 0, mut acts)
+        assert std.f32.abs(Side.A.look().volume - 0.5) < 0.001
+        h.take(0xB0, 0x00, 127, 0, mut acts)
+        h.take(0xB0, 0x20, 127, 0, mut acts)
+        assert std.f64.abs(Side.A.look().wish - 1.1) < 0.0001
+        // A hand on the wheel, a quarter turn back.
+        h.take(0x90, 0x36, 127, 0, mut acts)
+        let _ = ran(1000)
+        let was = Side.A.look()
+        assert was.touched
+        h.take(0xB0, 0x22, 64 - 30, 1_000_000, mut acts)
+        let _ = ran(44_100)
+        assert std.f64.abs(Side.A.look().pos - was.pos + 30.0 * STEP) < 1.0
+        h.take(0x90, 0x36, 0, 0, mut acts)
+        // Pads: an empty one is the window's to set.
+        h.take(0x97, 2, 127, 0, mut acts)
+        assert acts[0] == .EmptyPad(.A, 2)
+        Side.A.pad(2, 44_100.0, 50_000.0)
+        let _ = ran(200)
+        h.take(0x97, 2, 127, 0, mut acts)
+        let _ = ran(1000)
+        assert acts.len() == 1 && Side.A.look().pos < 47_000.0
+        h.take(0x96, 0x47, 127, 0, mut acts)
+        h.take(0xB6, 0x40, 127, 0, mut acts)
+        assert acts[1] == .Load(.B) && acts[2] == .Browse(-1)
+        // Another make: its fader for the volume of B, whose finer part isn't meant, and then Play on what was a knob.
+        h.learning = .Some((.Low, .B))
+        h.take(0x95, 60, 100, 0, mut acts)
+        assert h.learning is .Some(_)
+        h.take(0xB5, 7, 100, 0, mut acts)
+        assert h.learning is .None && acts[3] is .Learned
+        h.take(0xB5, 7, 0, 0, mut acts)
+        assert Side.B.look().low == 0.0
+        h.learning = .Some((.Play, .A))
+        h.take(0x95, 1, 100, 0, mut acts)
+        let was = Side.A.look().playing
+        h.take(0x95, 1, 100, 0, mut acts)
+        let _ = ran(200)
+        assert Side.A.look().playing != was
+        // The button it was before has no meaning now, and all of it survives a file.
+        h.take(0x90, 0x0B, 127, 0, mut acts)
+        let _ = ran(200)
+        assert Side.A.look().playing != was
+        let again = read(written(h.mine))
+        assert again.len() == 2 && again[0].control == .Low && again[0].side == .B && again[1].way == .Button
+    }
+}

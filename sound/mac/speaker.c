@@ -64,6 +64,8 @@ struct sm_speaker {
     _Atomic bool playing;
     _Atomic float volume;
     _Atomic uint64_t floor; // the latest answer of `heard`
+    _Atomic uint64_t lent;  // frames somebody else took since the last flush, see lend.c
+    _Atomic(sm_guest) guest; // adds its own sound
 
     // The callback's side.
     APART _Atomic uint64_t read;
@@ -243,6 +245,12 @@ static void render(struct sm_speaker *s, float *out, uint32_t n, uint64_t at) RE
     atomic_store_explicit(&s->read, read, memory_order_release);
 }
 
+// Somebody else's sound, on top of ours.
+static void visit(struct sm_speaker *s, float *out, uint32_t n, uint64_t at) REALTIME {
+    sm_guest guest = atomic_load_explicit(&s->guest, memory_order_acquire);
+    if (guest && atomic_load_explicit(&s->playing, memory_order_relaxed)) guest(NULL, out, n, at, atomic_load_explicit(&s->volume, memory_order_relaxed));
+}
+
 static OSStatus callback(void *context, AudioUnitRenderActionFlags *flags, const AudioTimeStamp *time, UInt32 bus,
                          UInt32 frames, AudioBufferList *list) REALTIME {
     (void)bus;
@@ -263,6 +271,7 @@ static OSStatus callback(void *context, AudioUnitRenderActionFlags *flags, const
     uint64_t when = to_ns(at) + s->stamp_frames * 1000000000 / RATE;
     s->stamp_frames += frames;
     render(s, out, frames, when);
+    visit(s, out, frames, when);
     if (atomic_load_explicit(&s->quiet, memory_order_relaxed) &&
         !atomic_load_explicit(&s->playing, memory_order_relaxed))
         *flags |= kAudioUnitRenderAction_OutputIsSilence;
@@ -289,6 +298,11 @@ struct sm_speaker *sm_speaker_new(uint64_t room) {
 }
 
 uint64_t sm_speaker_write(struct sm_speaker *s, const float *in, size_t samples) {
+    if (sm_lent()) {
+        uint64_t took = sm_lend_write(in, samples / 2, 2 * RATE);
+        atomic_fetch_add_explicit(&s->lent, took, memory_order_relaxed);
+        return took;
+    }
     uint64_t written = atomic_load_explicit(&s->written, memory_order_relaxed);
     uint64_t used = written - atomic_load_explicit(&s->read, memory_order_acquire);
     uint64_t n = samples / 2;
@@ -313,11 +327,15 @@ void sm_speaker_play(struct sm_speaker *s, bool on) {
 }
 
 void sm_speaker_flush(struct sm_speaker *s) {
+    s->lent = 0;
     atomic_store_explicit(&s->flushed, atomic_load_explicit(&s->written, memory_order_relaxed), memory_order_release);
     soon(s);
 }
 
-void sm_speaker_finish(struct sm_speaker *s) { s->last = atomic_load_explicit(&s->written, memory_order_relaxed); }
+void sm_speaker_finish(struct sm_speaker *s) {
+    if (sm_lent()) sm_lend_note(0, 0, SM_NOTE_OVER);
+    s->last = atomic_load_explicit(&s->written, memory_order_relaxed);
+}
 
 void sm_speaker_volume(struct sm_speaker *s, float volume) {
     s->volume = volume > 1 ? 1 : volume > 0 ? volume : 0;
@@ -370,10 +388,40 @@ void sm_speaker_state(struct sm_speaker *s, uint64_t now, struct sm_speaker_stat
     out->error = s->error;
     out->playing = s->playing;
     out->unplugged = s->unplugged;
+    if (sm_lent()) {
+        // As if it were heard at once: what becomes of it is theirs to know.
+        out->heard = s->lent;
+        out->queued = 1;
+        out->latency_ns = 0;
+    }
+}
+
+void sm_speaker_guest(struct sm_speaker *s, uint64_t guest) { atomic_store(&s->guest, (sm_guest)(uintptr_t)guest); }
+
+// What was heard last and what waits goes over first, so that nobody hears the change: they go on from the very frame the
+// device would get next.
+void sm_speaker_lend(struct sm_speaker *s, uint64_t ticket, uint64_t frame) {
+    uint64_t written = s->written, read = s->read, flushed = s->flushed, heard = heard_by(s, now_ns());
+    if (heard < flushed) heard = flushed;
+    uint64_t back = heard - flushed;
+    if (back > KEPT / 2) back = KEPT / 2;
+    if (back > frame) back = frame;
+    uint64_t first = heard - back;
+    if (read < first) read = first;
+    sm_lend(true);
+    sm_lend_note(ticket, frame - back, SM_NOTE_FROM);
+    for (uint64_t at = first; at < written;) {
+        uint64_t k = at % s->size, n = s->size - k < written - at ? s->size - k : written - at;
+        if (!sm_lend_write(s->ring + 2 * k, n, 6 * RATE)) break;
+        at += n;
+    }
+    sm_lend_note(ticket, frame - back + (read - first), SM_NOTE_HERE);
+    sm_speaker_flush(s);
 }
 
 void sm_speaker_pull(struct sm_speaker *s, float *out, size_t samples, uint64_t at) {
     render(s, out, (uint32_t)(samples / 2), at);
+    visit(s, out, (uint32_t)(samples / 2), at);
 }
 
 // Only while no callback runs: the frames from `heard` on are to be played again. They were handed

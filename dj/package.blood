@@ -1,0 +1,18 @@
+/// `dj`: two decks that play what is in memory, loop it, cut it up, scratch it and mix it; the beat of a song; and DJ
+/// controllers. It knows nothing of windows or of Spotify. What sounds is made in Core Audio's callback, so that part is C
+/// (`mac/engine.c`), as are the ways to macOS; what is decided at leisure is Blood.
+Package {
+    name: "dj"
+    caps: []
+    test_caps: [.Clock, .Env, .Fs, .Process, .Scheduler, .Stdio]
+    deps: [Dep { name: "sound", allow_ffi: true }]
+    ffi: Ffi {
+        symbols: ["dj_*"]
+        macos: Link {
+            c_sources: ["mac/engine.c", "mac/phones.c", "mac/midi.c", "mac/pointer.m"]
+            include_dirs: ["mac"]
+            c_flags: ["-std=gnu17", "-O2", "-Wall", "-Wextra", "-fobjc-arc"]
+            frameworks: ["AudioToolbox", "CoreAudio", "CoreFoundation", "CoreMIDI", "Cocoa"]
+        }
+    }
+}

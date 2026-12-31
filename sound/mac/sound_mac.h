@@ -6,6 +6,10 @@
 
 #define SM_NO_ENTRY 1
 
+#ifndef REALTIME
+#define REALTIME
+#endif
+
 struct sm_file;
 struct sm_file_info {
     uint64_t frames; // of ours, at 44.1 kHz
@@ -43,6 +47,19 @@ void sm_speaker_state(struct sm_speaker *s, uint64_t now_ns, struct sm_speaker_s
 // The callback's work without a device, for tests: `at` is when the first frame would reach it.
 void sm_speaker_pull(struct sm_speaker *s, float *out, size_t samples, uint64_t at_ns);
 void sm_speaker_unplug(struct sm_speaker *s);
+// Somebody else's sound on top, called in the callback; `volume` is the speaker's. It has to be as careful as `render`.
+typedef void (*sm_guest)(void *none, float *out, uint32_t frames, uint64_t at_ns, float volume) REALTIME;
+void sm_speaker_guest(struct sm_speaker *s, uint64_t guest);
+void sm_speaker_lend(struct sm_speaker *s, uint64_t ticket, uint64_t frame); // `frame` of the song is heard now
+
+// lend.c: what is written to any speaker, for somebody else
+enum { SM_NOTE_FROM = 1, SM_NOTE_ABOUT, SM_NOTE_ARRIVED, SM_NOTE_OVER, SM_NOTE_HERE };
+struct sm_note { uint64_t ticket, frame; int32_t what; }; // what 0: none
+void sm_lend(bool on);
+bool sm_lent(void);
+uint64_t sm_lend_write(const float *samples, uint64_t frames, uint64_t most);
+void sm_lend_note(uint64_t ticket, uint64_t frame, int32_t what);
+uint64_t sm_lend_read(float *out, size_t samples, struct sm_note *note); // frames, or a note
 
 struct sm_tap;
 struct sm_tap_state {

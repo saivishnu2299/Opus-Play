@@ -1,0 +1,68 @@
+/// Lends the player's samples to somebody else: the DJ's decks. While that is on, whatever is written to any speaker is
+/// kept here instead of sounding, and `Speaker.state` tells of it as if it had been heard at once. The players need to know
+/// nothing of it, except to say with `Speaker.note` which place of which song comes next.
+///
+/// One thread takes what comes, with `Lent.read`. It lies in memory only, and is wiped at the end.
+namespace sound
+
+/// `struct sm_note`
+@repr(C) @derive(Copy)
+struct RawNote {
+    priv ticket: u64 = 0
+    priv frame: u64 = 0
+    priv what: i32 = 0
+}
+
+/// What a player says of the samples that follow. `ticket` is its own number for the song it plays.
+@derive(Copy, std.Eq, Show)
+pub enum Note {
+    /// They are the song's, from exactly this frame on.
+    From { ticket: u64, frame: u64 }
+    /// The song was sent to this frame; until it gets there the sound from before may still come.
+    About { ticket: u64, frame: u64 }
+    /// It got there, so many frames ago.
+    Arrived { ticket: u64, ago: u64 }
+    /// Nothing follows: the song is at its end.
+    Over
+    /// This frame would have been the next to reach the device when the lending began.
+    Here { ticket: u64, frame: u64 }
+}
+
+pub enum Lent { Nothing, Samples(u64), Note(Note) }
+
+/// Begins without a sound to go over, or ends it.
+pub fn lend(on: bool) needs { Mac } { Mac.lend(if on { 1 } else { 0 }) }
+pub fn is_lent() -> bool needs { Mac } { Mac.is_lent() != 0 }
+
+/// Begins in the middle of a song, whose `frame` is heard right now: what waits goes over, with the second before it.
+pub fn Speaker.lend(s: Speaker, ticket: u64, frame: u64) needs { Mac } { Mac.speaker_lend(s.handle, ticket, frame) }
+
+/// Says what is written next. Nobody hears it unless the samples are lent.
+pub fn Speaker.note(_s: Speaker, n: Note) needs { Mac } { note(n) }
+pub fn note(n: Note) needs { Mac } {
+    match n {
+        .From { ticket, frame } => Mac.lend_note(ticket, frame, 1)
+        .About { ticket, frame } => Mac.lend_note(ticket, frame, 2)
+        .Arrived { ticket, ago } => Mac.lend_note(ticket, ago, 3)
+        .Over => Mac.lend_note(0, 0, 4)
+        .Here { ticket, frame } => Mac.lend_note(ticket, frame, 5)
+    }
+}
+
+/// The next samples, up to the next note, or that note. `out` keeps its length: so many frames of it were filled.
+pub fn lent_read(mut out: [f32]) -> Lent needs { Mac } {
+    let r = RawNote {}
+    let n = Mac.lend_read(mut out, mut r)
+    if n > 0 { return .Samples(n) }
+    match r.what {
+        1 => .Note(.From { ticket: r.ticket, frame: r.frame })
+        2 => .Note(.About { ticket: r.ticket, frame: r.frame })
+        3 => .Note(.Arrived { ticket: r.ticket, ago: r.frame })
+        4 => .Note(.Over)
+        5 => .Note(.Here { ticket: r.ticket, frame: r.frame })
+        _ => .Nothing
+    }
+}
+
+/// Lets `guest`, the address of an `sm_guest` in C, add its sound to this speaker's. 0 takes it away.
+pub fn Speaker.guest(s: Speaker, guest: u64) needs { Mac } { Mac.speaker_guest(s.handle, guest) }
