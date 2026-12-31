@@ -43,7 +43,7 @@ provide { sound.Mac, dj.Mac } {
 
 `mac/check.sh` plays the engine by itself: loops to the sample, scratches, stretches, fades; then the same with the thread and
 the address sanitizer, and proves that the callback can't block. `blood test dj` is the beat, the joining and the controllers.
-The whole of it runs in `app/bloodify/check.sh` (`only decks`, `only party`): the real app, a pretended Spotify and a
+The whole of it runs in `app/bloodify/check.sh` (`only decks`, `only party`, `only drags`): the real app, a pretended Spotify and a
 controller that isn't there.
 
 ## Keeping up with Bloodify
@@ -58,6 +58,7 @@ its own files are only the places where they are tied in:
 | `main.blood` | two threads, and `DjLine`'s calls once a round |
 | `state.blood`, `on.blood` | `Msg.Dj`, `State.dj`, and `dj_takes` before `happen` |
 | `seam.blood` | `dj.json` |
+| `forget.blood` | the songs of the decks and cuts, and the open list, stay |
 | `draw/window.blood`, `draw/bar.blood`, `draw/home.blood`, `palette.blood`, `mac/bloodify.m`, `mac/mac.blood` | the screen, the button, the keys, the menu |
 | `sound/mac/speaker.c` | a guest in the callback, and the lent samples |
 

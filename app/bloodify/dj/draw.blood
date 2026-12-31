@@ -1,8 +1,8 @@
-/// The DJ mode's window. Mix: the record that is heard, what comes next, and the mixer between them. Sample: one song close
-/// up, a piece of it, and eight pads. Below both the songs to choose from.
+/// The DJ mode's window. Mix: deck A on the left, deck B on the right, wherever the music is, and the mixer below them. Sample:
+/// one song close up, a piece of it, and eight pads. Below both the songs to choose from; they are dragged onto a deck, which
+/// is a half of the window in both.
 namespace bloodify
 
-const NEXT_W: f32 = 316.0
 const SIDES: f32 = 28.0
 
 fn draw_dj(mut v: ui.View<Msg>, look: Look, s: State) {
@@ -16,6 +16,7 @@ fn draw_dj(mut v: ui.View<Msg>, look: Look, s: State) {
             }
         }
         v.stack("low", ui.Box { h: .Fill, pad: ui.Insets { left: 0.0, top: DJ_TOP + DJ_UP, right: 0.0, bottom: 0.0 } }) { v => draw_dj_low(mut v, look, s) }
+        if s.drag is .Some(d) && d.live { draw_dj_places(mut v, s, s.dj_place(d)) }
     }
 }
 
@@ -35,13 +36,15 @@ fn choices(mut v: ui.View<Msg>, key: str, h: f32, body: (mut ui.View<Msg>) -> ()
 }
 
 /// A small button with words; red while it is on.
-fn dj_button(mut v: ui.View<Msg>, key: str, label: str, on: bool, move msg: Msg) {
-    let w = wide(mut v, label, type_of(14.0, HALF, TEXT)) + 26.0
-    v.stack(key, ui.Box { w: px(w), h: px(34.0), style: v.style(ui.Style { corners: .Capsule, transition: .Curve(TOUCH), bg: .Some(if on { ink(BLOOD) } else { white(0.27) }), hover_bg: .Some(if on { ink(BRIGHT) } else { white(0.38) }) }) }) { v =>
+fn dj_button(mut v: ui.View<Msg>, key: str, label: str, on: bool, move msg: Msg) { dj_lamp(mut v, key, label, on, 34.0, 14.0, msg) }
+fn dj_small(mut v: ui.View<Msg>, key: str, label: str, on: bool, move msg: Msg) { dj_lamp(mut v, key, label, on, 26.0, 12.5, msg) }
+priv fn dj_lamp(mut v: ui.View<Msg>, key: str, label: str, on: bool, h: f32, size: f32, move msg: Msg) {
+    let w = wide(mut v, label, type_of(size, HALF, TEXT)) + h * 0.76
+    v.stack(key, ui.Box { w: px(w), h: px(h), style: v.style(ui.Style { corners: .Capsule, transition: .Curve(TOUCH), bg: .Some(if on { ink(BLOOD) } else { white(0.27) }), hover_bg: .Some(if on { ink(BRIGHT) } else { white(0.38) }) }) }) { v =>
         unseen(mut v, "b", label, ui.Style { corners: .Capsule, bg: .Some(ui.Color.clear()), pressed_bg: .Some(white(0.3)) }, msg)
         v.col("c", ui.Box { h: .Fill, align: .Center, justify: .Center }) { v =>
             v.decorative()
-            line(mut v, "t", label, .Hug, type_of(14.0, HALF, if on { 0xffffff } else { TEXT }))
+            line(mut v, "t", label, .Hug, type_of(size, HALF, if on { 0xffffff } else { TEXT }))
         }
     }
 }
@@ -157,7 +160,7 @@ fn draw_wave(mut v: ui.View<Msg>, s: State, side: dj.Side, w: f32, h: f32, stron
             v.decorative()
             v.rect("l", ui.Box { w: px(2.0), h: .Fill, style: v.style(ui.Style { bg: .Some(ink(0xffffff)) }) })
         }
-        let says = if !s.dj.of(side).trouble.is_empty() { s.dj.of(side).trouble.clone() } else if s.dj.is_coming(side) { "On its way from Spotify…" } else if d.held || d.thirsty { "Goes round until more of the song is here" } else { "" }
+        let says = if !s.dj.of(side).trouble.is_empty() { s.dj.of(side).trouble.clone() } else if s.dj.is_coming(side) { if d.playing { "On its way. Until then the last song goes on" } else { "On its way from Spotify…" } } else if s.dj.waits(side) { if s.solo.on { "Ready. Its sound comes when you mix it in" } else { "Ready" } } else if d.held || d.thirsty { "Goes round until more of the song is here" } else { "" }
         if !says.is_empty() { v.col("says", ui.Box { h: .Fill, justify: .End, pad: ui.Insets.xy(12.0, 6.0) }) { v =>
             v.decorative()
             line(mut v, "t", says, .Fill, type_of(12.5, MEDIUM, if s.dj.of(side).trouble.is_empty() { DIM } else { BRIGHT }))
@@ -231,60 +234,75 @@ fn dj_play_button(mut v: ui.View<Msg>, look: Look, s: State, side: dj.Side, size
 
 fn draw_dj_mix(mut v: ui.View<Msg>, look: Look, s: State) {
     let w = s.w - 2.0 * SIDES
-    let main = w - NEXT_W - 28.0
-    let f = s.dj.front
-    let d = s.dj.deck(f)
-    v.row("both", ui.Box { h: px(316.0), gap: 28.0 }) { v =>
-        v.col("main", ui.Box { w: px(main), h: .Fill }) { v =>
-            v.row("song", ui.Box { h: px(194.0), gap: 26.0, align: .Center }) { v =>
-                draw_record(mut v, look, s, f, 188.0)
-                let room = main - 214.0
-                v.col("words", ui.Box { w: px(room), h: .Fill, justify: .Center }) { v =>
-                    eyebrow(mut v, "e", if s.dj.is_mixing() && s.dj.mix.fading { "MIXING" } else if d.playing { "ON AIR  •  DECK ${side_name(f)}" } else { "DECK ${side_name(f)}" }, BRIGHT)
-                    if s.dj_song(f) is .Some(x) {
-                        let size = fit_title(mut v, look, x.name, room)
-                        line(mut v, "t", x.name, .Fill, type_of(size, TITLES, 0xffffff))
-                        line(mut v, "b", x.by, .Fill, type_of(15.5, REGULAR, DIM))
-                    } else {
-                        line(mut v, "t", "Pick a first song", .Fill, type_of(36.0 * look.title, TITLES, 0xffffff))
-                        line(mut v, "b", "Press Play now on any song below", .Fill, type_of(15.5, REGULAR, DIM))
-                    }
-                    gap(mut v, "g", 4.0)
-                    line(mut v, "bpm", dj_beat_words(s, f), .Fill, type_of(14.0, DIGITS, DIM))
-                    gap(mut v, "g2", 12.0)
-                    v.row("deeds", ui.Box { h: px(46.0), gap: 8.0, align: .Center }) { v =>
-                        dj_play_button(mut v, look, s, f, 46.0, true)
-                        v.spacer("s", px(4.0), px(1.0))
-                        draw_cue(mut v, s, f)
-                        dj_button(mut v, "loop", if d.end > d.start && d.period > 0.0 && d.looping { "Loop ${beats_word((d.end - d.start) / d.period)}" } else { "Loop" }, d.looping, if d.end > d.start && d.looping { .Dj(.Do(f, .LoopOn(false))) } else { .Dj(.Do(f, .LoopBeats(4.0))) })
-                        if d.looping {
-                            icon(mut v, s.way(), "half", "minus", "Half as long", 30.0, 12.0, DIM, .Dj(.Do(f, .LoopTimes(0.5))))
-                            icon(mut v, s.way(), "twice", "plus", "Twice as long", 30.0, 12.0, DIM, .Dj(.Do(f, .LoopTimes(2.0))))
-                        }
-                        dj_button(mut v, "cut", "Sample", false, .Dj(.Tab(.Sample)))
-                    }
-                }
-            }
-            gap(mut v, "g", 12.0)
-            draw_wave(mut v, s, f, main, 74.0, true)
-            gap(mut v, "g2", 8.0)
-            v.row("line", ui.Box { h: px(26.0), gap: 14.0, align: .Center }) { v =>
-                draw_outline(mut v, s, f, main - 128.0, 26.0, false)
-                v.text_box("times", dj_times(s, f), px(114.0), px(18.0), v.style(ui.Style { color: .Some(ink(DIM)), font: ui.Font.aligned(12.5, DIGITS, .Right) }))
-            }
-        }
-        draw_dj_next(mut v, look, s)
+    let one = (w - 36.0) * 0.5
+    v.row("both", ui.Box { h: px(322.0), gap: 36.0 }) { v =>
+        for side in [dj.Side.A, dj.Side.B] { v.col(if side is .A { "a" } else { "b" }, ui.Box { w: px(one), h: .Fill }) { v => draw_deck(mut v, look, s, side, one) } }
     }
-    gap(mut v, "g", 14.0)
+    gap(mut v, "g", 8.0)
     draw_mixer(mut v, s, w)
+}
+
+/// How a deck stands to the music, and whether that is worth a light.
+fn deck_word(s: State, side: dj.Side) -> (str, bool) {
+    let (d, l, front) = (s.dj.deck(side), s.dj.of(side), s.dj.front == side)
+    if l.ticket == 0 { return ("", false) }
+    if s.dj.goes_out(side) { return ("GOING OUT", false) }
+    if d.playing && !s.dj.has(side) || !d.playing && !front && s.dj.is_mixing() { return ("COMING IN", true) }
+    if d.playing { return (if front { "ON AIR" } else { "ALSO ON" }, true) }
+    if l.spent { return ("PLAYED", false) }
+    (if front { "PAUSED" } else { "UP NEXT" }, false)
+}
+
+fn draw_deck(mut v: ui.View<Msg>, look: Look, s: State, side: dj.Side, w: f32) {
+    let d = s.dj.deck(side)
+    let front = s.dj.front == side
+    let (word_, lit) = deck_word(s, side)
+    v.row("song", ui.Box { h: px(150.0), gap: 20.0, align: .Center }) { v =>
+        draw_record(mut v, look, s, side, 148.0)
+        let room = w - 168.0
+        v.col("words", ui.Box { w: px(room), h: .Fill, justify: .Center }) { v =>
+            eyebrow(mut v, "e", if word_.is_empty() { "DECK ${side_name(side)}" } else { "DECK ${side_name(side)}  •  $word_" }, if lit { BRIGHT } else { DIM })
+            if s.dj_song(side) is .Some(x) {
+                line(mut v, "t", x.name, .Fill, type_of(fit_title(mut v, look, x.name, room), TITLES, if front || d.playing { 0xffffff } else { TEXT }))
+                line(mut v, "b", x.by, .Fill, type_of(15.0, REGULAR, DIM))
+            } else {
+                line(mut v, "t", "Drag a song here", .Fill, type_of(29.0 * look.title, TITLES, DIM))
+                line(mut v, "b", "or an album, or a cut you kept", .Fill, type_of(15.0, REGULAR, FAINT))
+            }
+            gap(mut v, "g", 4.0)
+            line(mut v, "bpm", dj_beat_words(s, side), .Fill, type_of(13.5, DIGITS, DIM))
+        }
+    }
+    gap(mut v, "g", 8.0)
+    draw_wave(mut v, s, side, w, 74.0, front || d.playing)
+    gap(mut v, "g2", 8.0)
+    v.row("line", ui.Box { h: px(26.0), gap: 14.0, align: .Center }) { v =>
+        draw_outline(mut v, s, side, w - 128.0, 26.0, false)
+        v.text_box("times", dj_times(s, side), px(114.0), px(18.0), v.style(ui.Style { color: .Some(ink(DIM)), font: ui.Font.aligned(12.5, DIGITS, .Right) }))
+    }
+    gap(mut v, "g3", 10.0)
+    v.row("deeds", ui.Box { h: px(44.0), gap: 8.0, align: .Center }) { v =>
+        dj_play_button(mut v, look, s, side, 42.0, front)
+        v.spacer("s", px(2.0), px(1.0))
+        draw_cue(mut v, s, side)
+        dj_button(mut v, "loop", if d.end > d.start && d.period > 0.0 && d.looping { "Loop ${beats_word((d.end - d.start) / d.period)}" } else { "Loop" }, d.looping, if d.end > d.start && d.looping { .Dj(.Do(side, .LoopOn(false))) } else { .Dj(.Do(side, .LoopBeats(4.0))) })
+        if d.looping {
+            icon(mut v, s.way(), "half", "minus", "Half as long", 30.0, 12.0, DIM, .Dj(.Do(side, .LoopTimes(0.5))))
+            icon(mut v, s.way(), "twice", "plus", "Twice as long", 30.0, 12.0, DIM, .Dj(.Do(side, .LoopTimes(2.0))))
+        }
+        if !d.looping || w > 500.0 { dj_button(mut v, "cut", "Sample", false, .Dj(.SampleOf(side))) }
+        v.space()
+        // The way from the one that plays to the other one.
+        if side == s.dj.next() && s.dj.deck(side.other()).playing && !d.playing { pill(mut v, "now", if s.dj.is_mixing() { "Mixing…" } else { "Mix in" }, "", true, .Dj(.Mix)) }
+    }
 }
 
 fn beats_word(n: f64) -> str { if n >= 0.95 { "${std.f64.round(n).to_u64()}" } else if n > 0.4 { "½" } else if n > 0.2 { "¼" } else { "⅛" } }
 
 /// A title as large as there is room for.
 fn fit_title(mut v: ui.View<Msg>, look: Look, text: str, room: f32) -> f32 {
-    for size in [46.0f32, 40.0, 34.0, 29.0] { if v.measure_text(text, ui.Font.sized(size * look.title, TITLES)) <= room - 4.0 { return size * look.title } }
-    25.0 * look.title
+    for size in [36.0f32, 32.0, 28.0, 25.0] { if v.measure_text(text, ui.Font.sized(size * look.title, TITLES)) <= room - 4.0 { return size * look.title } }
+    22.0 * look.title
 }
 
 /// Cue works as long as it is held.
@@ -303,44 +321,35 @@ fn draw_cue(mut v: ui.View<Msg>, s: State, side: dj.Side) {
     } }
 }
 
-/// The other deck, and what comes in on it.
-fn draw_dj_next(mut v: ui.View<Msg>, look: Look, s: State) {
-    let side = s.dj.front.other()
-    let d = s.dj.deck(side)
-    let l = s.dj.of(side)
-    let out = l.spent && !d.playing
-    v.col("next", ui.Box { w: px(NEXT_W), h: .Fill, pad: ui.Insets.all(18.0), style: v.style(ui.Style { radius: 16.0, squircle: true, bg: .Some(ink(0x120c0d, 0.72)), border_w: 1.0, border: .Some(white(0.24)) }) }) { v =>
-        v.row("head", ui.Box { h: px(20.0), align: .Center }) { v =>
-            eyebrow(mut v, "e", if d.playing { "ALSO ON  •  DECK ${side_name(side)}" } else if s.dj.is_mixing() { "COMING IN  •  DECK ${side_name(side)}" } else { "UP NEXT  •  DECK ${side_name(side)}" }, if d.playing || s.dj.is_mixing() { BRIGHT } else { DIM })
-            if l.ticket != 0 && s.dj.has(side) && !d.whole && !d.playing { v.text_box("lead", "${s.dj.lead(side).to_u64()} s ready", px(80.0), px(17.0), v.style(ui.Style { color: .Some(ink(FAINT)), font: ui.Font.aligned(12.0, DIGITS, .Right) })) }
-        }
-        gap(mut v, "g", 12.0)
-        v.row("song", ui.Box { h: px(60.0), gap: 12.0, align: .Center }) { v =>
-            if s.dj_song(side) is .Some(x) && !out {
-                cover(mut v, look, "c", x.cover, x.name, 60.0, 8.0)
-                v.col("w", ui.Box { w: .Fill }) { v =>
-                    line(mut v, "t", x.name, .Fill, type_of(17.0, MEDIUM, TEXT))
-                    line(mut v, "b", x.by, .Fill, type_of(13.5, REGULAR, DIM))
-                    line(mut v, "m", dj_beat_words(s, side), .Fill, type_of(12.0, DIGITS, FAINT))
+/// While something is dragged: where it can go, what happens there, and which of them it is held over.
+fn draw_dj_places(mut v: ui.View<Msg>, s: State, over: DjPlace) {
+    v.col("places", ui.Box { h: .Fill, pad: ui.Insets { left: SIDES - 14.0, top: DJ_TOP, right: SIDES - 14.0, bottom: 0.0 }, style: v.style(ui.Style { blocks_input: false, fade_enter: true }) }) { v =>
+        v.decorative()
+        v.row("decks", ui.Box { h: px(DJ_UP - 6.0), gap: 8.0 }) { v =>
+            for side in [dj.Side.A, dj.Side.B] {
+                let on = over == .Deck(side)
+                v.col(if side is .A { "a" } else { "b" }, ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, pad: ui.Insets.xy(28.0, 0.0), style: v.style(ui.Style { radius: 20.0, squircle: true, transition: .Curve(TOUCH), border_w: 2.0, border: .Some(if on { ink(BRIGHT) } else { white(0.3) }), bg: .Some(if on { ink(0x3a0d16, 0.985) } else { ink(BACK, 0.985) }) }) }) { v =>
+                    v.text_box("n", side_name(side), .Fill, px(92.0), v.style(ui.Style { color: .Some(ink(if on { 0xffffff } else { DIM })), font: ui.Font.aligned(76.0, TITLES, .Center) }))
+                    let (what, more) = place_words(s, side)
+                    v.text_box("w", what, .Fill, px(24.0), v.style(ui.Style { color: .Some(ink(if on { 0xffffff } else { TEXT })), font: ui.Font.aligned(17.0, MEDIUM, .Center) }))
+                    gap(mut v, "g", 4.0)
+                    v.text_box("m", more, .Fill, px(20.0), v.style(ui.Style { color: .Some(ink(DIM)), font: ui.Font.aligned(13.5, REGULAR, .Center) }))
                 }
-            } else { v.text("none", "Nothing yet. Press Set next on a song below.", v.style(type_of(14.0, REGULAR, DIM))) }
+            }
         }
-        gap(mut v, "g1", 12.0)
-        draw_wave(mut v, s, side, NEXT_W - 38.0, 44.0, false)
-        gap(mut v, "g2", 12.0)
-        v.row("deeds", ui.Box { h: px(36.0), gap: 8.0, align: .Center }) { v =>
-            pill(mut v, "now", if s.dj.is_mixing() { "Mixing…" } else { "Play now" }, "", true, .Dj(.Mix))
-            dj_play_button(mut v, look, s, side, 34.0, false)
-            draw_cue(mut v, s, side)
-        }
-        v.space()
-        v.row("auto", ui.Box { h: px(34.0), gap: 6.0, align: .Center }) { v =>
-            dj_button(mut v, "a", "Auto mix", s.dj.auto, .Dj(.Auto))
-            v.space()
-            for n in [8u64, 16, 32] { choice(mut v, "n$n", "$n", s.dj.beats_long == n, 28.0, .Dj(.BeatsLong(n))) }
-            line(mut v, "beats", "beats", .Hug, type_of(12.5, REGULAR, FAINT))
-        }
+        gap(mut v, "g", 6.0)
+        if over is .Line { v.col("line", ui.Box { h: px(DJ_TABS), align: .Center, justify: .Center, style: v.style(ui.Style { radius: 14.0, squircle: true, border_w: 2.0, border: .Some(ink(BRIGHT)), bg: .Some(ink(0x3a0d16)) }) }) { v => line(mut v, "t", "Add to the queue", .Hug, type_of(17.0, MEDIUM, 0xffffff)) } }
     }
+}
+
+/// What letting go over this deck does.
+fn place_words(s: State, side: dj.Side) -> (str, str) {
+    let d = s.dj.deck(side)
+    let cut = s.dj_drags_cut()
+    let list = s.drag is .Some(d) && !d.list.is_empty()
+    let what = if list { if s.dj.tab is .Mix { "Its first song on deck ${side_name(side)}, the others after it" } else { "Its first song on deck ${side_name(side)}" } } else if cut { "Loop it on deck ${side_name(side)}" } else if s.dj.tab is .Sample { "Cut samples on deck ${side_name(side)}" } else { "Put it on deck ${side_name(side)}" }
+    let .Some(x) = s.dj_song(side) else { return (what, "") }
+    (what, if d.playing && !s.dj.goes_out(side) { "It is playing: this takes over from ${x.name}" } else if s.dj.of(side).spent { "" } else { "In place of ${x.name}" })
 }
 
 /// A fader: its head is always there, and what is red is how far it is from where it rests.
@@ -364,14 +373,23 @@ fn fader(mut v: ui.View<Msg>, key: str, label: str, at: f32, rest: f32, w: f32, 
 
 /// Two decks' tones and levels with the crossfader between them.
 fn draw_mixer(mut v: ui.View<Msg>, s: State, w: f32) {
-    let mid: f32 = std.f32.clamp(w * 0.2, 160.0, 240.0)
+    let mid: f32 = std.f32.clamp(w * 0.24, 236.0, 290.0)
     let part = (w - mid - 48.0) * 0.5
     v.row("mixer", ui.Box { h: px(62.0), gap: 24.0, align: .Center }) { v =>
         draw_strip(mut v, s, .A, part)
-        v.col("cross", ui.Box { w: px(mid), h: .Fill, justify: .Center, gap: 6.0 }) { v =>
-            v.row("names", ui.Box { h: px(16.0) }) { v =>
-                line(mut v, "a", "A", .Fill, type_of(12.0, BOLD, if s.dj.mix.cross < 0.5 { TEXT } else { FAINT }))
-                line(mut v, "b", "B", .Hug, type_of(12.0, BOLD, if s.dj.mix.cross > 0.5 { TEXT } else { FAINT }))
+        v.col("cross", ui.Box { w: px(mid), h: .Fill, justify: .Center, gap: 4.0 }) { v =>
+            v.row("names", ui.Box { h: px(28.0), align: .Center }) { v =>
+                word(mut v, "a", "A", type_of(12.0, BOLD, if s.dj.mix.cross < 0.5 { TEXT } else { FAINT }))
+                v.space()
+                dj_small(mut v, "auto", "Auto mix", s.dj.auto, .Dj(.Auto))
+                v.spacer("s", px(6.0), px(1.0))
+                for n in [8u64, 16, 32] { choice(mut v, "n$n", "$n", s.dj.beats_long == n, 24.0, .Dj(.BeatsLong(n))) }
+                if mid > 270.0 {
+                    v.spacer("s2", px(4.0), px(1.0))
+                    line(mut v, "beats", "beats", .Hug, type_of(12.0, REGULAR, FAINT))
+                }
+                v.space()
+                word(mut v, "b", "B", type_of(12.0, BOLD, if s.dj.mix.cross > 0.5 { TEXT } else { FAINT }))
             }
             fader(mut v, "x", "Crossfader", s.dj.mix.cross, s.dj.mix.cross, mid) { x => .Dj(.Turn(.A, .Cross, x.to_f64())) }
         }
@@ -411,8 +429,8 @@ fn draw_dj_sample(mut v: ui.View<Msg>, look: Look, s: State) {
                 line(mut v, "t", x.name, .Fill, type_of(23.0 * look.title, TITLES, 0xffffff))
                 line(mut v, "b", "${x.by}   ${dj_beat_words(s, side)}", .Fill, type_of(13.5, REGULAR, DIM))
             } else {
-                line(mut v, "t", "Nothing to cut yet", .Fill, type_of(23.0 * look.title, TITLES, 0xffffff))
-                line(mut v, "b", "Press Sample on a song below", .Fill, type_of(13.5, REGULAR, DIM))
+                line(mut v, "t", "Drag a song here", .Fill, type_of(23.0 * look.title, TITLES, 0xffffff))
+                line(mut v, "b", "or an album, or a cut you kept", .Fill, type_of(13.5, REGULAR, DIM))
             }
         }
         choices(mut v, "deck", 26.0) { v =>
@@ -553,7 +571,7 @@ fn draw_closer(mut v: ui.View<Msg>, s: State, side: dj.Side, w: f32, h: f32) {
         } else { v.col("none", ui.Box { h: .Fill, align: .Center, justify: .Center }) { v =>
             v.decorative()
             if s.dj.is_coming(side) { spinner(mut v, "s", 40.0, ink(BLOOD)) }
-            line(mut v, "t", if !l.trouble.is_empty() { l.trouble } else if l.ticket != 0 { "The song is on its way from Spotify" } else { "Pull over the wave to mark a piece, then chop it onto the pads" }, .Hug, type_of(14.0, REGULAR, DIM))
+            line(mut v, "t", if !l.trouble.is_empty() { l.trouble } else if s.dj.waits(side) { "Press Play to have its sound" } else if l.ticket != 0 { "The song is on its way from Spotify" } else { "Pull over the wave to mark a piece, then chop it onto the pads" }, .Hug, type_of(14.0, REGULAR, DIM))
         } }
     }
     v.on_input { move e => if e.kind is .Wheel { dx, dy, .. } { let by = if std.f32.abs(dx) > std.f32.abs(dy) { dx } else { dy }; .Send(.Dj(.Look(by.to_f64() * 0.001))) } else { .Pass } }
@@ -594,13 +612,27 @@ fn draw_dj_low(mut v: ui.View<Msg>, look: Look, s: State) {
     v.col("in", ui.Box { h: .Fill }) { v =>
         v.spacer("tabs-room", .Fill, px(DJ_TABS))
         v.stack("songs", ui.Box { h: px(h - DJ_TABS), style: v.style(ui.Style { clip_children: true }) }) { v =>
-            let key = stamp([stamp(s.window_stamp(look)), 77, bits(s.dj.off), s.dj.rev, s.dj.find.len(), s.found.songs.len(), if s.found.busy { 1 } else { 0 }, if s.dj.row is .Some(i) { i + 1 } else { 0 }, s.stirs])
+            let held = s.drag is .Some(d) && d.live
+            let key = stamp([stamp(s.window_stamp(look)), 77, if held { 1 } else { 0 }, if s.dj.tab is .Mix { 1 } else { 0 }, bits(s.dj.off), s.dj.rev, s.dj.find.len(), s.found.songs.len(), if s.found.busy { 1 } else { 0 }, if s.dj.row is .Some(i) { i + 1 } else { 0 }, s.stirs])
             if v.hover_within(v.scope_id()) { draw_dj_songs(mut v, look, s, h - DJ_TABS) } else if v.begin_memo("list", key) is .Some(g) {
                 draw_dj_songs(mut v, look, s, h - DJ_TABS)
                 v.end_memo(move g)
             }
         }
-        v.on_input { move e => if e.kind is .Wheel { dy, .. } { .Send(.Dj(.Scroll(dy))) } else { .Pass } }
+        // For all rows at once: who took the press hears where the pointer goes, also when the row is no more.
+        let (off, held, cards) = (s.dj.off, s.drag is .Some(_), s.dj_shows_cards())
+        v.on_input { move e =>
+            let (x, y) = (e.rect.x + e.x, e.rect.y + e.y)
+            let down = y - (DJ_TOP + DJ_UP + DJ_TABS) + off
+            match e.kind {
+                .Wheel { dy, .. } => .Send(.Dj(.Scroll(dy)))
+                .Down { button: .Left, clicks } => if down >= off && !cards { .Send(.Dj(.Grab { row: (down / DJ_ROW).to_u64(), x, y, clicks })) } else { .Pass }
+                .Move => if held { .Send(.DragTo { x, y }) } else { .Pass }
+                .Up { button: .Left } => if held { .Send(.LetGo { x, y }) } else { .Pass }
+                .Cancel => .Send(.DragOff)
+                _ => .Pass
+            }
+        }
     }
     v.row("tabs", ui.Box { h: px(DJ_TABS), gap: 2.0, align: .Center, pad: ui.Insets { left: SIDES - 12.0, top: 0.0, right: SIDES, bottom: 0.0 } }) { v =>
         if !s.dj.list.is_empty() && s.dj.find.is_empty() {
@@ -639,6 +671,17 @@ fn draw_dj_songs(mut v: ui.View<Msg>, look: Look, s: State, h: f32) {
                             line(mut v, "t", c.name, .Fill, type_of(14.5, MEDIUM, TEXT))
                             line(mut v, "b", if c.uri.starts_with("spotify:artist:") { "Artist" } else if c.by.is_empty() { c.note } else { c.by }, .Fill, type_of(13.0, REGULAR, FAINT))
                         }
+                        let held = s.drag is .Some(_)
+                        v.on_input { move e =>
+                            let (x, y) = (e.rect.x + e.x, e.rect.y + e.y)
+                            match e.kind {
+                                .Down { button: .Left, clicks } => .Send(.Dj(.Grab { row: j, x, y, clicks }))
+                                .Move => if held { .Send(.DragTo { x, y }) } else { .Pass }
+                                .Up { button: .Left } => if held { .Send(.LetGo { x, y }) } else { .Pass }
+                                .Cancel => .Send(.DragOff)
+                                _ => .Pass
+                            }
+                        }
                     }
                 }
             }
@@ -670,6 +713,7 @@ fn dj_empty(mut v: ui.View<Msg>, words: str) {
 
 fn draw_dj_row(mut v: ui.View<Msg>, look: Look, s: State, i: u64, n: u32) {
     let song = s.lib.songs.get(n)
+    let held = s.drag is .Some(d) && d.live
     let hot = v.hover_within(v.scope_id()) || s.dj.row == .Some(i)
     let on = (s.dj.of(.A).ticket != 0 && s.dj.of(.A).song == n && s.dj.deck(.A).playing) || (s.dj.of(.B).ticket != 0 && s.dj.of(.B).song == n && s.dj.deck(.B).playing)
     v.row("row", ui.Box { h: px(DJ_ROW), gap: 14.0, align: .Center, pad: ui.Insets.xy(SIDES, 0.0), style: v.style(ui.Style { bg: .Some(white(if hot { 0.2 } else { 0.0 })) }) }) { v =>
@@ -678,10 +722,13 @@ fn draw_dj_row(mut v: ui.View<Msg>, look: Look, s: State, i: u64, n: u32) {
             line(mut v, "t", song.name, .Fill, type_of(15.5, MEDIUM, if !song.blocked.is_empty() { FAINT } else if on { BRIGHT } else { TEXT }))
             line(mut v, "b", song.by, .Fill, type_of(13.0, REGULAR, DIM))
         }
-        if hot && song.blocked.is_empty() {
-            dj_button(mut v, "next", "Set next", false, .Dj(.Next(n)))
-            dj_button(mut v, "sample", "Sample", false, .Dj(.Sample(n)))
-            dj_button(mut v, "now", "Play now", true, .Dj(.Now(n)))
+        if hot && !held && song.blocked.is_empty() {
+            dj_button(mut v, "to-a", "Deck A", false, .Dj(.Load(.A, n)))
+            dj_button(mut v, "to-b", "Deck B", false, .Dj(.Load(.B, n)))
+            if s.dj.tab is .Sample { dj_button(mut v, "sample", "Sample", true, .Dj(.Sample(n))) } else {
+                dj_button(mut v, "next", "Set next", false, .Dj(.Next(n)))
+                dj_button(mut v, "now", "Play now", true, .Dj(.Now(n)))
+            }
         }
         v.text_box("bpm", s.dj_known_bpm(song.uri), px(44.0), px(18.0), v.style(ui.Style { color: .Some(ink(FAINT)), font: ui.Font.aligned(13.0, DIGITS, .Right) }))
         v.text_box("l", clock(song.ms), px(48.0), px(18.0), v.style(ui.Style { color: .Some(ink(DIM)), font: ui.Font.aligned(13.0, DIGITS, .Right) }))

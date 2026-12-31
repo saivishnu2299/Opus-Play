@@ -10,9 +10,12 @@ priv fn Rig.turn(mut r: Rig, look: Look, ev: ui.Input) {
     let _ = r.w.step_with(r.s, mut ui.FakeShell {}, ui.OutlineText { advance: 7.0 }, { s, mut v => draw(mut v, look, s) })
 }
 
-priv fn rig(look: Look) -> Rig {
+/// `decks`: one of `pretend_dj`'s screens. It is there from the first frame on: no time goes by in here, and what still
+/// comes in takes no clicks.
+priv fn rig(look: Look, decks: str = "") -> Rig {
     let r = Rig { w: ui.Scene.open<Msg>(256, 1280.0, 820.0), s: pretend_state() }
     r.s.place = .List("spotify:playlist:p0")
+    if !decks.is_empty() { pretend_dj(mut r.s, decks) }
     let _ = r.w.step_with(r.s, mut ui.FakeShell {}, ui.OutlineText { advance: 7.0 }, { s, mut v => draw(mut v, look, s) })
     r
 }
@@ -354,15 +357,46 @@ test "a player that answers late, and Soloist beside it: the place never jumps b
     assert std.f32.abs(loudness(0.5) - 0.125) < 0.001 && std.f32.abs(place_of_loudness(loudness(0.3)) - 0.3) < 0.001
 }
 
+test "the DJ mode with the mouse: a row pulled onto a deck, a card too, and a press on it still opens it" {
+    let look = a_look()
+    defer look.close()
+    let r = rig(look, "dj-mix")
+    // Liked Songs.
+    r.turn(look, .Move { x: 242.0, y: 488.0 })
+    r.turn(look, .Down { x: 242.0, y: 488.0 })
+    r.turn(look, .Up { x: 242.0, y: 488.0 })
+    r.turn(look, .Move { x: 400.0, y: 597.0 })
+    let n = r.s.dj_rows()[1]
+    r.turn(look, .Down { x: 400.0, y: 597.0 })
+    for i in 1u64..=10 { r.turn(look, .Move { x: 400.0 + 50.0 * i.to_f32(), y: 597.0 - 35.0 * i.to_f32() }) }
+    assert r.s.drag is .Some(d) && d.live && r.s.dj_place(d) == .Deck(.B)
+    r.turn(look, .Up { x: 900.0, y: 247.0 })
+    assert r.s.dj.of(.B).song == n && (r.s.drag is .None)
+    // Playlists.
+    r.turn(look, .Move { x: 143.0, y: 488.0 })
+    r.turn(look, .Down { x: 143.0, y: 488.0 })
+    r.turn(look, .Up { x: 143.0, y: 488.0 })
+    assert r.s.dj_shows_cards()
+    r.turn(look, .Move { x: 100.0, y: 590.0 })
+    r.turn(look, .Down { x: 100.0, y: 590.0 })
+    for i in 1u64..=6 { r.turn(look, .Move { x: 100.0 + 130.0 * i.to_f32(), y: 590.0 - 50.0 * i.to_f32() }) }
+    assert r.s.drag is .Some(d) && d.live && !d.list.is_empty()
+    r.turn(look, .Up { x: 880.0, y: 290.0 })
+    assert (r.s.drag is .None) && r.s.dj.list.is_empty()
+    r.turn(look, .Move { x: 100.0, y: 590.0 })
+    r.turn(look, .Down { x: 100.0, y: 590.0 })
+    r.turn(look, .Up { x: 100.0, y: 590.0 })
+    assert !r.s.dj.list.is_empty()
+}
+
 test "whatever is pressed, typed and rolled, on every page: nothing breaks" (seed: u64) {
     let look = a_look()
     defer look.close()
-    let r = rig(look)
+    // Every other time with songs on the decks.
+    let r = rig(look, if seed % 2 == 0 { "" } else if seed % 4 == 1 { "dj-mix" } else { "dj-sample" })
     let d = Queue { seed: seed * 7919 + 13 }
     let places: [Place; 6] = [.Home, .Search, .Settings, .List(LIKED), .List("spotify:playlist:p1"), .List("spotify:artist:a1")]
     let (x, y) = (600.0f32, 400.0f32)
-    // Every other time with songs on the decks.
-    if seed % 2 == 1 { pretend_dj(mut r.s, if seed % 4 == 1 { "dj-mix" } else { "dj-sample" }) }
     for i in 0u64..400 {
         if i % 50 == 0 { on(mut r.s, .Go(places[d.dice(6)].clone()), mut ui.Cmds.new<Msg>()) }
         if i % 7 == 0 {

@@ -22,6 +22,7 @@ pub fn State.forget(mut s: State, most: u64) -> (Vec<str>, Vec<str>) {
     let stay: Set<str> = Set.new()
     for u in [LIKED, LOCAL, s.place.key(), s.queue.from.clone()] { stay.insert(u.clone()) }
     if s.when_here is .Some((u, _)) { stay.insert(u.clone()) }
+    for u in s.dj_lists() { stay.insert(u.clone()) }
     for u in s.lib.lists_waited_for() { stay.insert(u.clone()) }
     for ds in [s.undos.view_of(), s.redos.view_of()] { for d in ds { for u in d.back.lists() { stay.insert(u.clone()) } } }
     // The latest first, as many as there is room for.
@@ -58,5 +59,6 @@ priv fn State.songs_used(s: State, mut out: Set<u32>) {
     if s.palette is .Some(p) { many.push(p.adding.clone()) }
     if s.dialog is .Some(.Make { songs, .. }) { many.push(songs.clone()) }
     if s.drag is .Some(d) { many.push(d.songs.clone()) }
+    many.push(s.dj_songs())
     for ns in many { for n in ns { out.insert(n) } }
 }

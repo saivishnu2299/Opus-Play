@@ -41,3 +41,103 @@ test "cuts, beats and what a controller has learned are there the next time, wit
     assert t.dj.controls.len() == 1 && t.dj_known_bpm(uri) == "126"
     assert t.lib.songs.find(uri) is .Some(_)
 }
+
+priv fn takes(mut s: State, row: u64, x: f32, y: f32) {
+    let c = ui.Cmds.new<Msg>()
+    s.dj_on_(.Grab { row, x: 300.0, y: 560.0, clicks: 1 }, 1, mut c)
+    let _ = s.dj_takes(.DragTo { x, y }, 1, mut c)
+    let _ = s.dj_takes(.LetGo { x, y }, 1, mut c)
+}
+
+test "a song that is dragged goes on the deck under it, also on one that plays, which plays on until it is here" {
+    let s = at_decks()
+    s.dj.shelf = .Liked
+    let rows = s.dj_rows()
+    s.dj.look[0] = dj.Deck { song: 5, playing: true, pos: 0.0, hi: 1e6 }
+    s.dj.load[0] = DjLoad { ticket: 5, song: 0, total: 9_000_000, ..DjLoad.new() }
+    // To B: A has the stream, and isn't disturbed.
+    takes(mut s, 1, 900.0, 200.0)
+    assert s.dj.of(.B).song == rows[1] && !s.dj.of(.B).wanted && !s.dj.of(.B).staged && s.dj.of(.A).song == 0 && (s.drag is .None)
+    assert s.dj.waits(.B) && !s.dj.is_coming(.B)
+    // To A, over the mixer: nothing ejects what plays there.
+    s.dj.does = []
+    takes(mut s, 2, 100.0, 430.0)
+    assert s.dj.of(.A).song == rows[2] && s.dj.of(.A).wanted && s.dj.of(.A).play && s.dj.does.is_empty() && s.dj.deck(.A).playing
+    // Two presses on a row play it; the second of a pair that began somewhere else doesn't.
+    {
+        let (q, c) = (at_decks(), ui.Cmds.new<Msg>())
+        q.dj.shelf = .Liked
+        for (row, clicks) in [(4u64, 2u32), (4, 1)] {
+            q.dj_on_(.Grab { row, x: 300.0, y: 560.0, clicks }, 1, mut c)
+            let _ = q.dj_takes(.LetGo { x: 300.0, y: 560.0 }, 1, mut c)
+        }
+        assert q.dj.of(.A).ticket == 0 && q.dj.of(.B).ticket == 0
+        q.dj_on_(.Grab { row: 4, x: 300.0, y: 560.0, clicks: 2 }, 1, mut c)
+        let _ = q.dj_takes(.LetGo { x: 300.0, y: 560.0 }, 1, mut c)
+        assert q.dj.of(.A).song == q.dj_rows()[4] && q.dj.of(.A).play
+    }
+    // Beside them nothing happens, and Escape takes it back.
+    let had = s.dj.of(.B).ticket
+    takes(mut s, 3, 900.0, 700.0)
+    assert s.dj.of(.B).ticket == had
+    let c = ui.Cmds.new<Msg>()
+    s.dj_on_(.Grab { row: 3, x: 300.0, y: 560.0, clicks: 1 }, 1, mut c)
+    let _ = s.dj_takes(.DragTo { x: 900.0, y: 200.0 }, 1, mut c)
+    let _ = s.dj_takes(.Close, 1, mut c)
+    let _ = s.dj_takes(.LetGo { x: 900.0, y: 200.0 }, 1, mut c)
+    assert s.dj.of(.B).ticket == had && s.dj.on
+}
+
+test "from the queue it leaves the queue, on the line below the decks it joins it, and over Sample that opens" {
+    let s = at_decks()
+    s.dj.shelf = .Queue
+    let (n, key) = (s.dj_rows()[1], s.queue.mine[1].key)
+    takes(mut s, 1, 900.0, 200.0)
+    assert s.dj.of(.B).song == n && !s.queue.mine.any({ e => e.key == key })
+    s.dj.shelf = .Liked
+    let had = s.queue.mine.len()
+    takes(mut s, 0, 700.0, 480.0)
+    assert s.queue.mine.len() == had + 1
+    let c = ui.Cmds.new<Msg>()
+    s.dj_on_(.Grab { row: 0, x: 300.0, y: 560.0, clicks: 1 }, 1, mut c)
+    let _ = s.dj_takes(.DragTo { x: 670.0, y: 30.0 }, 1, mut c)
+    assert (s.dj.tab is .Sample) && (s.drag is .Some(_))
+    let _ = s.dj_takes(.LetGo { x: 100.0, y: 200.0 }, 1, mut c)
+    assert (s.dj.at is .A) && s.dj.of(.A).song == s.dj_rows()[0] && s.dj.of(.A).wanted
+}
+
+test "of a list the first song goes on the deck and the others follow, as soon as they are known; a cut brings its piece" {
+    let s = at_decks()
+    s.dj.shelf = .Playlists
+    let i = s.dj_cards().find_index({ c => s.songs_of(c.uri).len() > 3 }) ?? 0
+    let songs = [n for n in s.songs_of(s.dj_cards()[i].uri) if s.lib.songs.get(n).blocked.is_empty()]
+    takes(mut s, i, 900.0, 200.0)
+    assert s.dj.of(.B).song == songs[0] && s.queue.peek(true) is .Some(e) && e.song == songs[1]
+    // One that isn't here is asked for.
+    let c = ui.Cmds.new<Msg>()
+    s.asks = []
+    s.dj_give_list("spotify:album:unknown", .Deck(.A), 5, mut c)
+    assert s.asks.len() == 1 && s.dj.of(.A).ticket == 0
+    let x = s.lib.songs.get(4)
+    s.dj.cuts = [Cut { uri: x.uri.clone(), name: x.name.clone(), from: 441_000, to: 529_200 }]
+    s.dj.shelf = .Cuts
+    takes(mut s, 0, 100.0, 200.0)
+    assert s.dj.of(.A).song == 4 && s.dj.of(.A).wanted
+}
+
+test "what lies on the decks and what was cut is not forgotten with the lists it came from" {
+    let s = at_decks()
+    let uri = "spotify:playlist:p1"
+    let songs = s.songs_of(uri)
+    let had = [s.lib.songs.get(n).uri.clone() for n in songs[0..2]]
+    let c = ui.Cmds.new<Msg>()
+    s.dj_on_(.Load(.B, songs[0]), 1, mut c)
+    s.dj.cuts = [Cut { uri: had[1].clone(), name: "x", from: 0, to: 88_200 }]
+    s.place = .Home
+    s.seen = []
+    s.home = []
+    let _ = s.forget(0)
+    assert s.lib.list(uri) is .None
+    assert s.dj_song(.B) is .Some(x) && x.uri == had[0]
+    assert s.lib.songs.find(had[1]) is .Some(_)
+}

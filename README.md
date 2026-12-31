@@ -20,13 +20,17 @@ Opus Play is a fork of [Bloodify](https://github.com/awesamarth/bloodify) by Awe
 
 ![Mix](docs/dj-mix.jpg)
 
-- **Mix**, for a party. The next song of the queue lies ready on the other deck. **N** mixes it in on the beat, at the same tempo, bass swapped halfway; with *Auto mix* that happens by itself near the end of each song. Below are your playlists, liked songs, queue and the search, each song with *Set next*, *Sample* and *Play now*.
+**Drag a song onto deck A or B.** A is the left half of the window and B the right one, in Mix and in Sample. It works from your liked songs, a playlist, the queue, the search and your cuts; of a whole album or playlist the first song goes on the deck and the others follow. On a deck that plays, the new song takes over as soon as it is here, without a silence. Held over *Mix* or *Sample* that one opens; let go on the line of tabs, the song joins the queue. *Esc* takes it back.
+
+![Drag](docs/dj-drag.jpg)
+
+- **Mix**, for a party. The next song of the queue lies ready on the other deck, unless you put one there. **N** mixes it in on the beat, at the same tempo, bass swapped halfway; with *Auto mix* that happens by itself near the end of each song. Below are your playlists, liked songs, queue and the search, each song also with *Deck A*, *Deck B*, *Set next* and *Play now*; two clicks play it.
 - **Sample**, for listening closely. Pull over the wave to mark a piece, loop it, chop it onto eight pads (keys 1 to 8), play it higher or lower without making it faster, or faster without making it higher. *Keep cut* remembers the song and the place, not the sound.
 - The record can be held, turned and scratched, with the mouse or a controller.
 - **MIDI controllers** work when they are plugged in. Pioneer DJ's small ones (DDJ-200, 400, FLX4) are known; every other one learns: press a name, move the part that should do it.
 - The next song can be heard first in headphones: on a second output, or on one ear.
 
-What the decks play is kept in memory only, about a minute and a half of each song, and is gone when you leave. Spotify sends one song at a time, and Soloist no faster than it plays: a song needs some ten seconds before it can be mixed in, and only what was heard or lies ahead by then can be looped at once. When a deck runs out of sound it goes round in its last beats until there is more. Songs from your Mac are there as a whole.
+What the decks play is kept in memory only, about a minute and a half of each song, and is gone when you leave. Spotify sends one song at a time, and Soloist no faster than it plays: a song that you put on the other deck gets its sound when you mix it in, some ten seconds before it is heard, and only what was heard or lies ahead by then can be looped at once. When a deck runs out of sound it goes round in its last beats until there is more. Songs from your Mac are there as a whole.
 
 ![Sample](docs/dj-sample.jpg)
 

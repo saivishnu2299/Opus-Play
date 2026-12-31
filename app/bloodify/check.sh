@@ -29,6 +29,7 @@ decks() { # the DJ mode, with a song that has a beat: decks and samples, or a co
   [ -f "$W/beat.ogg" ] || ffmpeg -v error -y -f lavfi -i "aevalsrc='0.7*sin(2*PI*(52*t+3*exp(-30*mod(t\,60/124))))*exp(-9*mod(t\,60/124))+0.12*sin(2*PI*330*t)*exp(-14*mod(t+30/124\,60/124))+0.05*(random(0)-0.5):s=44100:d=61'" -ac 2 -c:a vorbis -strict -2 -b:a 320k "$W/beat.ogg" || return 1
   OGG=$W/beat.ogg app "FAKE_MANY=1 FAKE_PIECES=30 FAKE_NET=40" ${1:-decks}; }
 party() { decks party; }
+drags() { decks drags; }
 pictures() { # as they were at the last release, to the pixel
   rm -rf "$O/new"; mkdir -p "$O/new/1x" "$O/new/2x"; ONE=1 "$W/shots" "$O/new/1x" > /dev/null 2>&1; "$W/shots" "$O/new/2x" > /dev/null 2>&1
   [ -d "$O/kept" ] || { cp -R "$O/new" "$O/kept"; echo "the first pictures are kept"; return; }
@@ -53,6 +54,7 @@ part first app "FAKE_MANY=1 FAKE_BUSY=2 FAKE_PIECES=30 FAKE_NET=40" first
 part search app "FAKE_PIECES=30 FAKE_NET=40" asking
 part decks decks
 part party party # not beside each other: both hear its controller
+part drags drags
 part hands app "FAKE_PIECES=30 FAKE_NET=40" go
 wait $c; grep -q "^BAD" "$O/connection.txt" && bad=1
 [ "$1" = mine ] && part mine mine

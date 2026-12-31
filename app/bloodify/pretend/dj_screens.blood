@@ -55,6 +55,12 @@ pub fn pretend_dj(mut s: State, name: str) {
             s.dj.look[0].low = 0.22
             s.dj.shelf = .Queue
         }
+        "dj-drag" | "dj-drag-small" => {
+            s.dj.shelf = .Liked
+            s.dj.row = .Some(1)
+            let n = if s.dj_rows().len() > 1 { s.dj_rows()[1] } else { 3u32 }
+            s.drag = .Some(Drag { songs: [n], label: s.lib.songs.get(n).name.clone(), x: s.w * 0.70, y: 290.0, live: true })
+        }
         "dj-find" => {
             s.dj.find = "night"
             s.found = Found { songs: [3u32, 9, 14, 22, 31, 40] }
@@ -64,13 +70,14 @@ pub fn pretend_dj(mut s: State, name: str) {
         "dj-coming" => {
             s.dj.look[1] = dj.Deck {}
             s.dj.waves[1] = []
+            s.dj.load[1].wanted = true
         }
         "dj-setup" => {
             s.dj.setup = true
             s.dj.outputs = [dj.Output { uid: "a", first: 0, name: "MacBook Pro Speakers" }, dj.Output { uid: "b", first: 2, name: "DDJ-FLX4 3/4" }]
             s.dj.controllers = ["DDJ-FLX4"]
         }
-        "dj-sample" | "dj-sample-small" | "dj-cuts" => {
+        "dj-sample" | "dj-sample-small" | "dj-cuts" | "dj-drag-sample" => {
             s.dj.tab = .Sample
             let d = s.dj.look[0]
             let from = d.anchor + 94.0 * d.period
@@ -89,6 +96,7 @@ pub fn pretend_dj(mut s: State, name: str) {
                 s.dj.cuts.push(Cut { uri: x.uri.clone(), name: x.name.clone(), from: 1_000_000 + i * 700_000, to: 1_180_000 + i * 740_000, key: if i == 1 { -3.0 } else { 0.0 } })
             }
             if name == "dj-cuts" { s.dj.shelf = .Cuts }
+            if name == "dj-drag-sample" { s.drag = .Some(Drag { songs: [3], label: s.lib.songs.get(3).name.clone(), x: 300.0, y: 300.0, live: true }) }
         }
         _ => {}
     }

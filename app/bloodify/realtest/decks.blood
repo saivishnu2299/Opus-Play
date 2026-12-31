@@ -49,8 +49,8 @@ fn Run.decks(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand, std.s
         7 => {
             r.says("L goes on again", !a.looping && a.playing, "${a.looping} ${a.playing}")
             // The record under the hand: it stands still, however long it is held.
-            press(0, 122.0, 100.0, 0)
-            press(1, 122.0, 100.0, 0)
+            press(0, 102.0, 85.0, 0)
+            press(1, 102.0, 85.0, 0)
         }
         8 => {
             r.says("a hand on the record stops it", a.touched, "${a.touched}")
@@ -59,12 +59,12 @@ fn Run.decks(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand, std.s
         9 => {
             r.says("and it stands still", close_to(a.pos, r.from, 400.0), "${a.pos} after ${r.from}")
             // A quarter of a turn on, clockwise.
-            for k in 1u64..=6 { let w = k.to_f64() / 6.0 * 1.5708; press(3, 122.0 + 57.0 * w.sin(), 157.0 - 57.0 * w.cos(), 0) }
+            for k in 1u64..=6 { let w = k.to_f64() / 6.0 * 1.5708; press(3, 102.0 + 50.0 * w.sin(), 135.0 - 50.0 * w.cos(), 0) }
             r.due = ms + 300
         }
         10 => {
             r.says("a turn of the record moves the song", a.touched && close_to(a.pos - r.from, 44_100.0 * 1.8 / 4.0, 3500.0), "${a.pos - r.from}")
-            press(2, 179.0, 157.0, 0)
+            press(2, 152.0, 135.0, 0)
             r.due = ms + 900
         }
         11 => {
@@ -271,7 +271,7 @@ fn Run.party(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand, std.s
         15 => {
             r.says("its button sets it next", s.queue.peek(true) is .Some(e) && s.lib.songs.get(e.song).uri == r.note && s.dj_song(.B) is .Some(x) && x.uri == r.note, if s.dj_song(.B) is .Some(x) { x.name.clone() } else { "nothing there" })
             // Near the end of the song.
-            click(28.0 + 752.0 * 0.78, 361.0)
+            click(28.0 + 466.0 * 0.78, 313.0)
             r.due = ms + 2500
         }
         16 => {
@@ -330,6 +330,125 @@ fn Run.party(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand, std.s
             r.due = ms + 2500
         }
         26 => r.says("D goes back", !s.dj.on && s.play.on && !s.play.loading, "${s.dj.on} ${s.play.on}")
+        _ => return false
+    }
+    true
+}
+
+/// A hand takes something and carries it there, without letting go.
+priv fn carry(x0: f64, y0: f64, x1: f64, y1: f64) needs { Hand } {
+    press(0, x0, y0, 0)
+    press(1, x0, y0, 0)
+    for k in 1u64..=8 { let w = k.to_f64() / 8.0; press(3, x0 + (x1 - x0) * w, y0 + (y1 - y0) * w, 0) }
+}
+priv fn row(i: u64) -> f64 { 543.0 + 54.0 * i.to_f64() }
+
+/// Songs are carried onto the decks: one that rests, one that plays, and in the samples.
+fn Run.drags(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand, std.sys.Stdio } {
+    if Hand.ready() == 0 { return true }
+    let (a, b) = (s.dj.deck(.A), s.dj.deck(.B))
+    // While A gets another song it never falls silent.
+    if r.step == 7 && !a.playing && !r.back {
+        r.back = true
+        r.says("the deck plays all the while", false, "it stopped at ${at(a)}")
+    }
+    if ms < r.due { return true }
+    r.due = ms + 400
+    r.step += 1
+    match r.step {
+        1 => {
+            click(100.0, line_of(s, bloodify.LIKED))
+            r.due = ms + 900
+        }
+        2 => {
+            click(600.0, row_y(s, 0))
+            Hand.mouse(1, 600.0, row_y(s, 0), 2, 0)
+            Hand.mouse(2, 600.0, row_y(s, 0), 2, 0)
+            r.due = ms + 2500
+        }
+        3 => {
+            r.says("a song plays", s.play.on && !s.play.loading, "${s.play.on} ${s.play.trouble}")
+            Hand.key("d", 2, 0)
+            r.due = ms + 9000
+        }
+        4 => {
+            click(242.0, 488.0)
+            r.due = ms + 700
+        }
+        5 => {
+            let rows = s.dj_rows()
+            r.note = if rows.len() > 2 { s.lib.songs.get(rows[2]).uri.clone() } else { "" }
+            carry(400.0, row(2), 950.0, 250.0)
+            r.due = ms + 200
+        }
+        6 => {
+            r.says("a row that is carried up is over deck B", s.drag is .Some(d) && d.live && s.dj_place(d) == .Deck(.B), "no")
+            press(2, 950.0, 250.0, 0)
+            r.due = ms + 4000
+        }
+        7 => {
+            r.says("let go, it is on deck B", s.dj_song(.B) is .Some(x) && x.uri == r.note && s.dj.has(.B) && !b.playing && s.dj.lead(.B) > 2.0, "${s.dj.has(.B)} ${b.playing} ${s.dj.lead(.B)} ${s.dj.of(.B).trouble}")
+            r.says("and deck A plays on", a.playing && at(a) > 12_000 && !a.held, "${a.playing} ${at(a)}")
+            let rows = s.dj_rows()
+            r.note = if rows.len() > 1 { s.lib.songs.get(rows[1]).uri.clone() } else { "" }
+            r.from = a.pos
+            carry(400.0, row(1), 200.0, 250.0)
+            press(2, 200.0, 250.0, 0)
+            r.due = ms + 4000
+        }
+        8 => {
+            r.says("on the deck that plays it takes over, from its start", a.playing && s.dj.has(.A) && s.dj_song(.A) is .Some(x) && x.uri == r.note && at(a) > 1000 && at(a) < 4500, "${a.playing} ${s.dj.has(.A)} ${at(a)} ${s.dj.of(.A).trouble}")
+            r.says("and is what plays", s.play.song is .Some(n) && s.lib.songs.get(n).uri == r.note && s.play.on && (s.dj.front is .A), "another one")
+            Hand.key(" ", 49, 0)
+        }
+        9 => {
+            r.says("Space pauses it, and it stays so", !a.playing, "${a.playing}")
+            // Over the word Sample on the way.
+            carry(400.0, row(0), 670.0, 30.0)
+        }
+        10 => {
+            r.says("held over Sample, that opens", (s.dj.tab is .Sample) && (s.drag is .Some(_)), "no")
+            let rows = s.dj_rows()
+            r.note = if !rows.is_empty() { s.lib.songs.get(rows[0]).uri.clone() } else { "" }
+            for k in 1u64..=5 { press(3, 670.0 + 50.0 * k.to_f64(), 30.0 + 40.0 * k.to_f64(), 0) }
+            press(2, 920.0, 230.0, 0)
+            r.due = ms + 6000
+        }
+        11 => {
+            r.says("there it can be cut on deck B", (s.dj.at is .B) && s.dj.has(.B) && s.dj_song(.B) is .Some(x) && x.uri == r.note && s.dj.lead(.B) > 3.0, "${s.dj.has(.B)} ${s.dj.lead(.B)}")
+            Hand.key("c", 8, 0)
+        }
+        12 => {
+            r.says("and chopped at once", !s.dj.of(.B).pads.any({ p => p is .None }), "not all pads")
+            Hand.key("l", 37, 0)
+        }
+        13 => Hand.key("k", 40, 0)
+        14 => {
+            r.says("a piece is kept", s.dj.cuts.len() == 1 && (s.dj.shelf is .Cuts), "${s.dj.cuts.len()}")
+            r.from = if s.dj.cuts.is_empty() { 0.0 } else { s.dj.cuts[0].from.to_f64() }
+            carry(400.0, row(0), 300.0, 250.0)
+            press(2, 300.0, 250.0, 0)
+            r.due = ms + 6000
+        }
+        15 => {
+            r.says("a cut that is carried onto deck A goes round there", a.playing && a.looping && close_to(a.start, r.from, 2.0) && (s.dj.at is .A), "${a.playing} ${a.looping} ${a.start} ${r.from}")
+            Hand.key(" ", 49, 0)
+            Hand.key("s", 1, 0)
+            // The playlists, and the first of them onto B.
+            click(143.0, 488.0)
+            r.due = ms + 700
+        }
+        16 => {
+            r.says("the playlists show", s.dj_shows_cards() && !s.dj_cards().is_empty(), "${s.dj_cards().len()}")
+            carry(100.0, 590.0, 950.0, 200.0)
+            press(2, 950.0, 200.0, 0)
+            r.due = ms + 5000
+        }
+        17 => {
+            let songs = [n for n in s.songs_of(s.dj_cards()[0].uri) if s.lib.songs.get(n).blocked.is_empty()]
+            r.says("a playlist's first song is on deck B", !songs.is_empty() && s.dj.of(.B).song == songs[0] && s.dj.has(.B), "${songs.len()} songs of ${s.dj_cards()[0].uri} ${s.dj_cards()[0].name}, ${s.dj.has(.B)}, drag ${s.drag is .Some(_)}, open ${s.dj.list}, ${std.text.join([x.text.clone() for x in s.toasts], ", ")}")
+            r.says("and its others come next", songs.len() < 2 || s.queue.peek(true) is .Some(e) && e.song == songs[1], "another one")
+        }
         _ => return false
     }
     true
