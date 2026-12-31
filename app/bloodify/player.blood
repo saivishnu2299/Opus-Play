@@ -48,6 +48,8 @@ pub struct Now {
     pub solo: bool = false
     /// A Soloist pause is asynchronous. Wait until the helper confirms it.
     pub solo_audible: bool = false
+    /// And so is its beginning.
+    pub solo_coming: bool = false
 }
 
 /// The nanoseconds of sound since then, at the moment `t`.

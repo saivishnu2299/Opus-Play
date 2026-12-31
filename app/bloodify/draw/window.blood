@@ -24,7 +24,7 @@ pub fn draw(mut v: ui.View<Msg>, look: Look, s: State) {
                         v.end_memo(move g)
                     }
                     // The lyrics glide by themselves.
-                    if !again || (s.right is .Lyrics) || (s.words is .Loading) { draw_right(mut v, look, s) } else {
+                    if !again || (s.right is .Lyrics) || (s.words is .Loading) || s.video_glide != 0 { draw_right(mut v, look, s) } else {
                         let verse = if s.words is .Timed(vs) { verse_at(vs, s.play.at_ms) ?? 0 } else { 0 }
                         if v.begin_memo("right", stamp([all, 3, bits(s.right_scroll), if s.right is .Now { verse } else { 0 }])) is .Some(g) {
                             draw_right(mut v, look, s)
@@ -34,8 +34,9 @@ pub fn draw(mut v: ui.View<Msg>, look: Look, s: State) {
                 }
             }
             v.col("low", ui.Box { h: .Fill, justify: .End }) { v => draw_bar(mut v, look, s) }
+            draw_theatre(mut v, s)
         }
-        if !(s.who is .Out | .Waiting) && !s.stage {
+        if !(s.who is .Out | .Waiting) && !s.stage && !s.theatre() {
             draw_edge(mut v, s, 1, s.side_w())
             if s.right_w() > 0.0 && !s.right_alone() { draw_edge(mut v, s, 2, s.w - s.right_w()) }
         }
@@ -51,6 +52,22 @@ pub fn draw(mut v: ui.View<Msg>, look: Look, s: State) {
         if s.drag is .Some(d) && d.live { draw_dragged(mut v, s, d) }
         draw_tip(mut v, s)
         keys(mut v, s)
+    }
+}
+
+/// The dark behind the large video. What it waits for is written there; its picture and buttons are the video's own view.
+fn draw_theatre(mut v: ui.View<Msg>, s: State) {
+    let dark = v.spring("theatre", if s.theatre() { 1.0 } else { 0.0 }, ui.motion.SETTLE)
+    if dark < 0.01 { return }
+    v.col("dark", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 6.0, style: v.style(ui.Style { opacity: dark, bg: .Some(ink(0x000000)) }) }) { v =>
+        v.on_click(.Nothing)
+        if !s.theatre() || s.on_screen() { return }
+        if s.song_now() is .Some(song) {
+            v.text("t", song.name, v.style(ui.Style { color: .Some(ink(TEXT)), font: ui.Font.aligned(40.0, TITLES, .Center) }))
+            v.text("b", song.by, v.style(ui.Style { color: .Some(ink(DIM)), font: ui.Font.aligned(17.0, MEDIUM, .Center) }))
+            gap(mut v, "g", 14.0)
+            spinner(mut v, "wait", 40.0, ink(BLOOD))
+        }
     }
 }
 
@@ -141,6 +158,7 @@ fn keys(mut v: ui.View<Msg>, s: State) {
     letter(mut v, s, 'q', .Show(.Queue))
     v.key(ch('e'), none, .Equalizer)
     if !s.stage { letter(mut v, s, 'p', .Show(.Now)) }
+    if !s.stage && (s.video.step == .Watching || s.video_big) { v.key(ch('f'), none, .LargeVideo) }
     letter(mut v, s, 's', .Shuffle)
     letter(mut v, s, 'r', .Repeat)
     v.key(ch('m'), none, .Mute)

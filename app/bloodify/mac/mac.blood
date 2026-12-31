@@ -59,11 +59,19 @@ pub extern service MacWindow {
     fn cpu() -> f64 = "bl_cpu"
     /// One visible YouTube player. Time is in the song's milliseconds.
     fn video_open(uri: [u8], title: [u8], by: [u8], duration: u64, options: i32) = "bl_video_open"
-    fn video_frame(left: f64, top: f64, width: f64, height: f64) = "bl_video_frame"
+    fn video_frame(width: f64, height: f64, x: f64, y: f64, wide: f64, zoom: f64, loud: f64, big: i32, shade: i32) = "bl_video_frame"
+    /// What was pressed on the picture itself.
+    fn video_wish(mut to: f64) -> i32 = "bl_video_wish"
+    fn video_lift(volume: f64) = "bl_video_lift"
+    /// Where the matches are kept.
+    fn video_home(dir: [u8]) = "bl_video_home"
+    /// Where the song is, for the video that runs after it unseen.
+    fn video_song(ms: u64, on: i32) = "bl_video_song"
+    fn video_nudge(ms: f64) = "bl_video_nudge"
+    fn video_leave() = "bl_video_leave"
     fn video_poll(mut ms: f64) -> i32 = "bl_video_poll"
     fn video_start(ms: u64, play: i32, volume: f64) = "bl_video_start"
     fn video_command(play: i32, seek: f64, volume: f64) = "bl_video_command"
-    fn video_silent() -> i32 = "bl_video_silent"
     fn video_close() = "bl_video_close"
     fn leave() = "bl_leave"
 }

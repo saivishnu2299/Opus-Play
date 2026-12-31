@@ -3,19 +3,200 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://www.youtube.com https://s.ytimg.com; style-src 'unsafe-inline'; frame-src https://www.youtube.com; connect-src https://www.youtube.com">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://www.youtube.com https://s.ytimg.com; style-src 'unsafe-inline'; font-src data:; frame-src https://www.youtube.com; connect-src https://www.youtube.com">
 <title>YouTube music video</title>
-<style>html,body,#player{width:100%;height:100%;margin:0;border:0;background:#0e0a0b;overflow:hidden}iframe{display:block}</style>
-<div id="player"></div>
+<style>
+/* FONT */
+/* The view lies over the whole window and can be seen through. The picture is always laid out at one size and only drawn
+   larger or smaller: growing out of the panel is one move, and YouTube's page never has to arrange itself anew. */
+html,body{height:100%;margin:0;overflow:hidden;background:transparent;font:600 13px Geist,-apple-system,sans-serif;color:#f6f0f0;cursor:default;-webkit-user-select:none;user-select:none}
+#stage{position:absolute;left:0;top:0;width:1280px;height:720px;overflow:hidden;background:#000;transform-origin:0 0;visibility:hidden}
+#stage.move{transition:transform .46s cubic-bezier(.3,.9,.25,1),border-radius .46s;will-change:transform}
+/* YouTube's own title and signs lie above and below the picture, outside of what shows. */
+#screen{position:absolute;left:0;top:-160px;width:1280px;height:1040px}
+#screen iframe,#player{display:block;width:100%;height:100%;border:0}
+#over{position:absolute;overflow:hidden;visibility:hidden;--k:1}
+#over>*{position:absolute;opacity:0;transition:opacity .2s;pointer-events:none}
+#over.awake>*{opacity:1;pointer-events:auto}
+#over.move>*{opacity:0!important;transition:none}
+#dark{left:0;right:0;bottom:0;height:calc(96px*var(--k));background:linear-gradient(transparent,rgba(0,0,0,.78));pointer-events:none!important}
+#over.big #dark{height:calc(330px*var(--k));background:linear-gradient(transparent,rgba(0,0,0,.6) 52%,rgba(0,0,0,.9))}
+#low{left:0;right:0;bottom:0}
+#names{display:none;padding:0 calc(36px*var(--k)) calc(14px*var(--k))}
+#over.big #names{display:block}
+#names b{display:block;font:400 calc(52px*var(--k))/1.25 Bloodify,Georgia,serif;color:#fff;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#names span{display:block;font-size:calc(17px*var(--k));line-height:1.45;color:#d9cfd0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+/* The song along the whole width, as at the window's lower edge. */
+#vein{display:none;position:relative;height:calc(16px*var(--k))}
+#over.big #vein{display:block}
+#vein u{position:absolute;left:0;right:0;top:50%;height:calc(3px*var(--k));margin-top:calc(-1.5px*var(--k));background:rgba(255,255,255,.16)}
+#vein u+u{right:auto;width:0;background:linear-gradient(90deg,#5e0716,#ff3550)}
+#vein s{position:absolute;top:50%;left:0;width:calc(8px*var(--k));height:calc(8px*var(--k));margin:calc(-4px*var(--k)) 0 0 calc(-4px*var(--k));border-radius:50%;background:#ff3550}
+#vein:hover u,#vein.held u{height:calc(6px*var(--k));margin-top:calc(-3px*var(--k))}
+#vein:hover s,#vein.held s{width:calc(14px*var(--k));height:calc(14px*var(--k));margin:calc(-7px*var(--k)) 0 0 calc(-7px*var(--k));background:#fff}
+#row{display:flex;align-items:center;gap:calc(2px*var(--k));padding:0 calc(8px*var(--k)) calc(6px*var(--k));font-size:calc(13px*var(--k))}
+#over.big #row{height:calc(72px*var(--k));padding:0 calc(28px*var(--k)) calc(8px*var(--k));font-size:calc(14.5px*var(--k))}
+#row div{display:flex;align-items:center;gap:calc(2px*var(--k))}
+#over.big #row div{flex:1 1 0;gap:calc(4px*var(--k))}
+#over.big #row #mid{flex:0 0 auto;gap:calc(10px*var(--k))}
+#over:not(.big) #row #mid{flex:1}
+#right{justify-content:flex-end}
+#time{display:none;font-weight:400;font-variant-numeric:tabular-nums;color:#c9bfc1}
+#over.big #time{display:block}
+#row em{font-style:normal;padding:0 calc(4px*var(--k));color:#d9cfd0}
+button{all:unset;box-sizing:border-box;display:flex;align-items:center;justify-content:center;height:calc(34px*var(--k));min-width:calc(34px*var(--k));border-radius:99px;color:#f6f0f0;transition:background .12s}
+#over.big button{height:calc(38px*var(--k));min-width:calc(38px*var(--k))}
+button:hover{background:rgba(255,255,255,.14)}
+button:active{background:rgba(255,255,255,.24)}
+button.word{padding:0 calc(12px*var(--k))}
+#over:not(.big) .only{display:none}
+#over.big #play{width:calc(46px*var(--k));height:calc(46px*var(--k));background:#f6f0f0;color:#0a0708}
+#over.big #play:hover{background:#fff}
+svg{width:calc(16px*var(--k));height:calc(16px*var(--k));fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#over.big svg{width:calc(18px*var(--k));height:calc(18px*var(--k))}
+svg .full{fill:currentColor;stroke-width:1}
+#over.big .out,#over:not(.big) .in,#over.on .play,#over:not(.on) .pause,#over.still .loud,#over:not(.still) .mute{display:none}
+#level{-webkit-appearance:none;appearance:none;width:calc(84px*var(--k));height:calc(20px*var(--k));margin:0 calc(8px*var(--k)) 0 0;background:transparent;--at:50%}
+#level::-webkit-slider-runnable-track{height:calc(4px*var(--k));border-radius:9px;background:linear-gradient(90deg,#f6f0f0 var(--at),rgba(255,255,255,.24) var(--at))}
+#level::-webkit-slider-thumb{-webkit-appearance:none;width:calc(12px*var(--k));height:calc(12px*var(--k));margin-top:calc(-4px*var(--k));border-radius:50%;background:#f6f0f0;opacity:0}
+#level:hover::-webkit-slider-thumb{opacity:1}
+/* YouTube's sign on a picture that stands still lies under this one. */
+#still{left:50%;top:50%;width:calc(52px*var(--k));height:calc(52px*var(--k));margin:calc(-26px*var(--k));border-radius:50%;background:#f6f0f0;color:#0a0708;display:flex;align-items:center;justify-content:center;pointer-events:none!important}
+#over.big #still{width:calc(96px*var(--k));height:calc(96px*var(--k));margin:calc(-48px*var(--k))}
+#over.big #still svg{width:calc(34px*var(--k));height:calc(34px*var(--k))}
+#over.on #still{opacity:0!important}
+@media (prefers-reduced-motion:reduce){#stage.move,#over>*{transition:none}}
+</style>
+<div id="stage"><div id="screen"><div id="player"></div></div></div>
+<div id="over">
+  <div id="dark"></div>
+  <div id="still"><svg viewBox="0 0 16 16"><path class="full" d="M5 3v10l8-5z"/></svg></div>
+  <div id="low">
+    <div id="names"><b id="title"></b><span id="by"></span></div>
+    <div id="vein"><u></u><u id="done"></u><s id="head"></s></div>
+    <div id="row">
+      <div id="left"><span id="time"></span></div>
+      <div id="mid">
+        <button data-do="before" class="only" title="Previous"><svg viewBox="0 0 16 16"><path class="full" d="M8 3.4v9.2L1.4 8zM14.6 3.4v9.2L8 8z"/></svg></button>
+        <button data-do="play" id="play" aria-label="Play or pause"><svg viewBox="0 0 16 16"><path class="full play" d="M4.4 2.6v10.8L13.2 8z"/><path class="full pause" d="M4 2.8h2.4v10.4H4zM9.6 2.8H12v10.4H9.6z"/></svg></button>
+        <button data-do="next" class="only" title="Next"><svg viewBox="0 0 16 16"><path class="full" d="M8 3.4v9.2L14.6 8zM1.4 3.4v9.2L8 8z"/></svg></button>
+      </div>
+      <div id="right">
+        <em>Sync</em>
+        <button data-do="back" title="The song half a second back"><svg viewBox="0 0 16 16"><path d="M3.5 8h9"/></svg></button>
+        <button data-do="on" title="The song half a second on"><svg viewBox="0 0 16 16"><path d="M3.5 8h9M8 3.5v9"/></svg></button>
+        <button data-do="match" class="word only" title="Choose another video">Match…</button>
+        <button data-do="mute" class="only" title="Mute"><svg viewBox="0 0 16 16"><path class="full" d="M2 6h2.4L8 3v10L4.4 10H2z"/><path class="loud" d="M10.4 6a3 3 0 0 1 0 4M12.4 4a5.8 5.8 0 0 1 0 8"/><path class="mute" d="M10.6 6.2l3.6 3.6M14.2 6.2l-3.6 3.6"/></svg></button>
+        <input id="level" class="only" type="range" min="0" max="1" step="0.01" aria-label="Volume">
+        <button data-do="big" id="grow" title="Fill the window"><svg viewBox="0 0 16 16"><path class="out" d="M9.5 2.5h4v4M13.5 2.5l-4.7 4.7M6.5 13.5h-4v-4M2.5 13.5l4.7-4.7"/><path class="in" d="M13 7H9V3M9 7l4.7-4.7M3 9h4v4M7 9l-4.7 4.7"/></svg></button>
+      </div>
+    </div>
+  </div>
+</div>
 <script>
 /* MATCH */
 /* PLAYER */
-function onYouTubeIframeAPIReady() {
+const post = data => window.webkit.messageHandlers.bloodify.postMessage(data);
+// The page is loaded while the search still runs; whichever of the two comes last makes the player.
+let api = false, id = '';
+const early = [];
+function make() {
+  if (!api || !id || window.bridge) return;
   window.bridge = bloodifyPlayer(YT, BloodifyVideo,
-    data => window.webkit.messageHandlers.bloodify.postMessage(data),
+    data => { heard(data); post(data); },
     {origin:document.baseURI.split('/').slice(0,3).join('/'),now:Date.now,
-     setInterval:window.setInterval.bind(window),clearInterval:window.clearInterval.bind(window)});
+     setInterval:window.setInterval.bind(window),clearInterval:window.clearInterval.bind(window)}, id);
+  for (const [name, args] of early.splice(0)) window.bridge[name](...args);
 }
+function show(video) { id = video; make(); }
+function tell(name, args) {
+  if (window.bridge) window.bridge[name](...args);
+  else { if (name === 'song') { const k = early.findIndex(e => e[0] === 'song'); if (k >= 0) early.splice(k, 1); } early.push([name, args]); }
+}
+function onYouTubeIframeAPIReady() { api = true; make(); }
+
+// ---- where it lies, and what lies over it
+
+const $ = name => document.getElementById(name);
+let big = false, placed = false, begun = false, on = true, moving = 0, sleep = 0, click = 0, moved = 0, total = 0, at = 0, held = null;
+// {w, h} is the window; {x, y, wide} the place in the panel; `k` how large the window's things are; `loud` the volume's place.
+function look(o) {
+  const wide = o.big ? Math.min(o.w, o.h * 16 / 9) : o.wide, high = wide * 9 / 16;
+  const x = o.big ? (o.w - wide) / 2 : o.x, y = o.big ? (o.h - high) / 2 : o.y;
+  const stage = $('stage'), over = $('over');
+  if (placed && o.big !== big) {
+    stage.classList.add('move'); over.classList.add('move'); rest();
+    clearTimeout(moving);
+    moving = setTimeout(() => { stage.classList.remove('move'); over.classList.remove('move'); if (!on || o.big) wake(); }, 480);
+  }
+  big = o.big; placed = true;
+  stage.style.transform = `translate(${x}px,${y}px) scale(${wide / 1280})`;
+  stage.style.borderRadius = big ? '0' : 10 * o.k * 1280 / wide + 'px';
+  // Small, what lies over it is as large as the picture; large, as large as the window.
+  over.style.cssText = (big ? 'left:0;top:0;right:0;bottom:0;' : `left:${x}px;top:${y}px;width:${wide}px;height:${high}px;border-radius:${10 * o.k}px;`) + `--k:${o.k}`;
+  over.classList.toggle('big', big);
+  over.classList.toggle('still', !o.loud);
+  $('level').value = o.loud; $('level').style.setProperty('--at', o.loud * 100 + '%');
+  $('grow').title = big ? 'Back to the panel' : 'Fill the window';
+  stage.style.visibility = over.style.visibility = 'visible';
+}
+function names(title, by, ms) { $('title').textContent = title; $('by').textContent = by; total = ms; }
+function heard(data) {
+  if (data.state !== 2 && data.state !== 3) return;
+  at = data.ms;
+  if (big) draw();
+  const is = data.state === 2;
+  if (is === on && begun) return;
+  begun = true;
+  on = is;
+  $('over').classList.toggle('on', on);
+  // YouTube draws its own sign for three seconds whenever it begins: these stay with it, and go when it goes.
+  wake(2900);
+}
+const clock = ms => Math.floor(ms / 60000) + ':' + String(Math.floor(ms / 1000) % 60).padStart(2, '0');
+function draw() {
+  const part = held === null ? (total ? Math.min(1, at / total) : 0) : held;
+  $('done').style.width = $('head').style.left = part * 100 + '%';
+  const text = clock(part * total) + ' / ' + clock(total);
+  if ($('time').textContent !== text) $('time').textContent = text;
+}
+function awake(is) {
+  if ($('over').classList.contains('awake') === is) return;
+  $('over').classList.toggle('awake', is);
+  document.documentElement.style.cursor = !is && big ? 'none' : '';
+  if (big) post({awake: is});
+}
+function rest() { clearTimeout(sleep); $('over').classList.remove('awake'); document.documentElement.style.cursor = ''; }
+function wake(ms = 2400) {
+  if ($('over').classList.contains('move')) return;
+  if (big) draw();
+  awake(true);
+  clearTimeout(sleep);
+  if (on && held === null) sleep = setTimeout(() => awake(false), ms);
+}
+if (typeof addEventListener === 'function') {
+  const over = $('over'), vein = $('vein'), level = $('level');
+  over.classList.add('on');
+  over.addEventListener('mousemove', e => { if (e.movementX || e.movementY || Date.now() - moved > 600) wake(); moved = Date.now(); });
+  over.addEventListener('mouseleave', () => { if (on && held === null) { clearTimeout(sleep); awake(false); } });
+  over.addEventListener('click', e => {
+    const button = e.target.closest('button');
+    if (button) { post({do: button.dataset.do}); wake(); return; }
+    if (e.target.closest('#vein') || e.target === level) return;
+    // A press makes the small picture large. On the large one it is a pause; two make it small again.
+    if (!big) { post({do: 'big'}); return; }
+    clearTimeout(click);
+    if (e.detail > 1) post({do: 'big'}); else click = setTimeout(() => post({do: 'play'}), 230);
+  });
+  const where = e => Math.max(0, Math.min(1, e.clientX / innerWidth));
+  vein.addEventListener('pointerdown', e => { vein.setPointerCapture(e.pointerId); vein.classList.add('held'); held = where(e); wake(); });
+  vein.addEventListener('pointermove', e => { if (held !== null) { held = where(e); draw(); } });
+  vein.addEventListener('pointerup', () => { if (held === null) return; at = held * total; post({do: 'seek', to: held}); held = null; vein.classList.remove('held'); wake(); });
+  vein.addEventListener('pointercancel', () => { held = null; vein.classList.remove('held'); wake(); });
+  level.addEventListener('input', () => { level.style.setProperty('--at', level.value * 100 + '%'); post({do: 'level', to: +level.value}); wake(); });
+  addEventListener('contextmenu', e => e.preventDefault());
+}
+post({loaded:1});
 </script>
 <script src="https://www.youtube.com/iframe_api"></script>
 </html>

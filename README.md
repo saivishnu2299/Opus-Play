@@ -10,7 +10,7 @@ It is written in [Blood](https://blood-lang.org), including the Spotify connecti
 
 ## Experimental video branch
 
-See [YouTube video mode](app/bloodify/video/README.md) for source builds, automatic matching, timing adjustments, privacy and platform restrictions. The original releases linked below do not include this experiment.
+**Song | Video** in Now Playing shows the official music video in the place of the cover, or over the whole window (**F**). It finds and lines up the video by itself, without an API key. [How it works, and what it cannot do](app/bloodify/video/README.md). The original releases linked below do not include it.
 
 ## What you need
 
@@ -94,7 +94,7 @@ The library in these pictures is made up.
 - Settings and your library's last state: `~/Library/Application Support/Bloodify`
 - Covers and heard songs: `~/Library/Caches/Bloodify`
 
-The optional video feature contacts Google and YouTube when requested. [Video mode](app/bloodify/video/README.md) explains the data shared and stored.
+Video mode, once you turn it on, asks YouTube, SponsorBlock and at times Wikidata, and keeps the matches in `videos.json` beside the settings. [What it tells them](app/bloodify/video/README.md#what-leaves-the-mac).
 
 To remove everything: sign out in Settings, delete the app and those two folders.
 

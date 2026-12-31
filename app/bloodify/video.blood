@@ -1,3 +1,6 @@
+/// The song's video in the place of its cover. The song plays on while its video is looked for and runs after it unheard;
+/// then the two change places, and back the same way.
+///
 /// The active ticket, never a track id, owns a handoff. A repeated song has a new ticket.
 namespace bloodify
 
@@ -7,156 +10,309 @@ pub enum VideoStep { Off, Request, Looking, Pausing, Watching, Returning }
 pub struct VideoMode {
     pub step: VideoStep = .Off
     pub ticket: u64 = 0
+    /// To choose one by hand; after this video, when one is playing.
     pub options: bool = false
+    pub again: bool = false
+    /// Nobody pressed for it: the mode was on when the song began. Then nothing is said when there is none.
+    pub quiet: bool = false
     pub cancel: bool = false
     pub toggle: bool = false
     pub seek: bool = false
     pub level: bool = false
+    pub nudge: i64 = 0
     pub since: u64 = 0
-    pub blocked: bool = false
+    /// On the way back: where the song takes over, and when it was told to.
+    pub land: u64 = 0
+    pub told: u64 = 0
+    /// The window went out of sight: nothing is drawn, so nobody looks often enough to wait for the moment.
+    pub blind: bool = false
 }
 
 fn State.for_video(s: State) -> bool {
-    s.video.ticket == s.playing && (s.video.step is .Pausing | .Watching | .Returning)
+    s.video.step != .Off && s.video.ticket == s.playing && (s.video.step is .Pausing | .Watching | .Returning)
 }
 
-fn State.video_width(s: State) -> f32 {
-    std.f32.min(s.right_w() - 40.0, 640.0)
+/// How wide the cover is in the song's panel, and where it begins below the window's top: the video stands in its middle.
+fn State.art_w(s: State) -> f32 {
+    if s.right_alone() { std.f32.min(s.right_w() - 40.0, std.f32.clamp(s.h - BAR_H - 150.0, 260.0, 480.0)) } else { s.right_w() - 40.0 }
+}
+const ART_TOP: f32 = 102.0
+fn State.video_h(s: State) -> f32 { s.art_w() * 0.5625 }
+
+fn State.has_place(s: State) -> bool { s.right_shows() == .Now && s.art_w() >= 200.0 && s.main_h() >= ART_TOP + s.video_h() }
+fn State.video_fits(s: State) -> bool { s.video_big || s.has_place() }
+
+/// The whole window is dark and belongs to the video: also between two songs, while the next one's is found.
+fn State.theatre(s: State) -> bool { s.video_big && !s.stage && !(s.who is .Out | .Waiting) && s.play.song is .Some(_) }
+/// The panel shows the picture where the cover was.
+fn State.on_screen(s: State) -> bool { s.video.step == .Watching }
+
+/// Something of ours lies over the panel. The video is a view above our picture, and has to step aside.
+fn State.covered(s: State) -> bool {
+    s.solo.open || (s.halt is .Some(_)) || (s.menu is .Some(_)) || (s.dialog is .Some(_)) || (s.palette is .Some(_)) || (s.adder is .Some(_))
 }
 
-fn State.video_height(s: State) -> f32 {
-    std.f32.max(201.0 / s.zoom, s.video_width() * 0.5625)
-}
+fn State.can_watch(s: State) -> bool { s.may_have_video() && s.playing != 0 && !s.play.loading && s.play.trouble.is_empty() }
 
-fn State.video_fits(s: State) -> bool {
-    s.video_width() * s.zoom >= 201.0 && s.main_h() >= s.video_height() + 74.0
-}
-
-fn State.can_watch(s: State) -> bool {
-    if s.in_panel || s.playing == 0 || s.play.loading || !s.play.trouble.is_empty() { return false }
+/// Songs of Spotify's have videos; podcasts and one's own files don't.
+fn State.may_have_video(s: State) -> bool {
+    if s.in_panel { return false }
     let .Some(x) = s.song_now() else { return false }
     x.uri.starts_with("spotify:track:") && x.ms > 0 && !x.name.is_empty() && !x.by.is_empty()
 }
 
+/// Which side of the switch is lit.
+fn State.wants_video(s: State) -> bool { s.watches && (s.playing == 0 || s.no_video != s.playing) }
+
 fn State.ask_video(mut s: State, options: bool, mut cmds: ui.Cmds<Msg>) {
     if s.video.step != .Off {
         s.video.cancel = true
+        s.video.again = options && !s.video.options
+        s.watches = false
         return
     }
-    if !s.can_watch() { return }
+    if !options && s.wants_video() {
+        s.watches = false
+        return
+    }
+    if !s.may_have_video() { return }
     if !s.video_fits() {
         s.say("Make the window larger to watch a video", .Plain, mut cmds)
+        return
+    }
+    s.no_video = 0
+    s.watches = true
+    // A song that is still on its way, or doesn't play yet, gets it when it begins.
+    if !s.can_watch() {
+        s.video_wanted = !options
         return
     }
     s.video = VideoMode { step: .Request, ticket: s.playing, options }
 }
 
-fn State.return_audio(mut s: State) {
-    if s.for_video() && s.play.song is .Some(_) && s.play.trouble.is_empty() {
-        // Pausing can be cancelled before the first frame. The original player is already in place.
-        if (s.video.step is .Watching | .Returning) || s.video.seek { s.orders.push(.Seek(s.play.at_ms)) }
-        if s.play.on { s.orders.push(.Resume) }
-    }
-    s.video = VideoMode {}
+/// The panel takes the other shape; the next look at the video says until when.
+priv fn State.glide(mut s: State) { s.video_glide = 1 }
+
+/// Over: the song has the word again, or nobody. `again` opens the choice.
+priv fn State.end_video(mut s: State) needs { MacWindow } {
+    MacWindow.video_close()
+    if s.video.step is .Watching | .Returning { s.glide() }
+    let again = s.video.again && s.can_watch()
+    s.video = if again { VideoMode { step: .Request, ticket: s.playing, options: true } } else { VideoMode {} }
+    if again { s.watches = true }
     s.stirs += 1
 }
 
-priv fn State.video_level(s: State) -> f64 {
-    if s.muted { 0.0 } else { s.volume.to_f64() * 100.0 }
+/// The orders that bring the song back at once, at the place where the video is.
+fn State.resume_song(mut s: State) {
+    s.orders.push(.Seek(s.play.at_ms))
+    if s.play.on { s.orders.push(.Resume) }
 }
 
-fn State.video_turn(mut s: State, n: Now, sent: u64, now: u64, visible: bool, mut cmds: ui.Cmds<Msg>) -> bool needs { MacWindow } {
-    if s.video.step == .Off { return false }
-    // A skip, repeat, sign-out or failure must never resume the previous ticket.
-    if s.playing != s.video.ticket || !s.can_watch() {
-        MacWindow.video_close()
-        s.video = VideoMode {}
-        s.stirs += 1
+/// From the video to the song. It is made ready a little further on, and begins as the video arrives there.
+priv fn State.go_back(mut s: State, now: u64, visible: bool) needs { MacWindow } {
+    if !s.play.on {
+        s.resume_song()
+        s.end_video()
+        return
+    }
+    // Soloist's sound takes a way through our own speaker. After the first time it is known.
+    if s.video_lag == 0 { s.video_lag = if s.solo.now { 420 } else { 60 } }
+    s.video.blind = !visible
+    s.video.land = std.num.min(s.play.at_ms + if visible { std.num.max(400, s.video_lag + 250) } else { s.video_lag }, std.num.max(s.total(), 1500) - 1500)
+    s.orders.push(.Seek(s.video.land))
+    MacWindow.video_leave()
+    s.video_big = false
+    s.video.step = .Returning
+    s.video.since = now
+    s.video.told = 0
+    if !visible {
+        s.orders.push(.Resume)
+        s.video.told = now
+    }
+    s.stirs += 1
+}
+
+priv fn State.turn_back(mut s: State, n: Now, sent: u64, now: u64) -> bool needs { MacWindow } {
+    if s.video.seek || !s.play.on {
+        // Another place, or a pause, while the two change over.
+        if s.video.told > 0 { s.orders.push(.Pause) }
+        s.resume_song()
+        s.end_video()
         return true
     }
-    if s.video.step == .Returning {
-        if MacWindow.video_silent() != 0 {
-            s.return_audio()
-            return true
-        }
-        if now > s.video.since + 4_000_000_000 {
-            s.play.on = false
-            s.return_audio()
-            s.say("Video took too long to stop. Audio is paused", .Plain, mut cmds)
-            return true
-        }
-        return false
+    let ms = 0.0f64
+    let status = MacWindow.video_poll(mut ms)
+    if s.video.told == 0 {
+        if status == 2 { s.play.at_ms = ms.to_u64() }
+        if s.play.at_ms + s.video_lag < s.video.land && status == 2 && now < s.video.since + 1_500_000_000 { return false }
+        s.orders.push(.Resume)
+        s.video.told = now
+        return true
     }
-    let close = s.video.cancel || !visible || s.stage || s.right_shows() != .Now || !s.video_fits() || (s.who is .Out | .Waiting) || s.solo.open || (s.halt is .Some(_)) || (s.menu is .Some(_)) || (s.dialog is .Some(_)) || (s.palette is .Some(_)) || (s.adder is .Some(_))
-    if s.video.step == .Request && !close {
+    let at = n.ms + n.since(now) / 1_000_000
+    if s.orders.is_empty() && n.nth == sent && n.ticket == s.playing && n.solo == s.solo.now && n.playing && !n.solo_coming && (s.video.blind || at >= s.video.land) {
+        // By so much it came late, or early: the next time it is told so much sooner.
+        if status == 2 && !s.video.blind {
+            let ought = s.video_lag + ms.to_u64()
+            s.video_lag = (s.video_lag + std.num.clamp(if ought > at { ought - at } else { 0 }, 10, 1500)) / 2
+        }
+        s.end_video()
+        return true
+    }
+    if now > s.video.told + 4_000_000_000 {
+        s.end_video()
+        return true
+    }
+    false
+}
+
+fn State.video_level(s: State) -> f64 {
+    if s.muted { 0.0 } else { loudness(s.volume).to_f64() * 100.0 }
+}
+
+priv fn why_no_video(status: i32) -> str {
+    match status {
+        -2 => ""
+        -3 => "No official video found. Choose one with Match…"
+        -4 => "That is no YouTube link, or the sync points don't fit"
+        -5 => "The video is shorter than the song and ends before this place"
+        -6 => "YouTube can't be reached"
+        -7 => "This video can only be watched on YouTube. Choose another one with Match…"
+        _ => "The video doesn't play now"
+    }
+}
+
+/// One look at the video, once a round. Answers whether the window has something new to show.
+fn State.video_turn(mut s: State, n: Now, sent: u64, now: u64, visible: bool, mut cmds: ui.Cmds<Msg>) -> bool needs { MacWindow } {
+    if s.video_glide == 1 { s.video_glide = now + 900_000_000 } else if s.video_glide != 0 && now > s.video_glide { s.video_glide = 0 }
+    // Nothing more to come that the dark window could wait for.
+    if s.video_big && s.video.step == .Off && (!s.watches || s.no_video == s.playing || !s.play.on && !s.play.loading || s.stage || s.play.song is .None) {
+        s.video_big = false
+        s.stirs += 1
+    }
+    if s.video.step == .Off {
+        // The mode stays on from song to song, and while the window was elsewhere.
+        if !s.watches || !visible || !s.play.on || s.no_video == s.playing || s.stage || s.covered() || !s.can_watch() || !s.video_fits() { return false }
+        s.video = VideoMode { step: .Request, ticket: s.playing, quiet: !s.video_wanted }
+        s.video_wanted = false
+    }
+    // A skip, repeat, sign-out or failure must never resume the previous ticket.
+    if s.playing != s.video.ticket || !s.can_watch() {
+        s.video.again = false
+        s.end_video()
+        return true
+    }
+    if s.video.step == .Returning { return s.turn_back(n, sent, now) }
+    if s.video.cancel || !visible || s.stage || !s.video_fits() || (s.who is .Out | .Waiting) {
+        if s.video.step == .Watching {
+            s.go_back(now, visible)
+            return true
+        }
+        // The song had been asked to pause, but nothing took its place.
+        if s.video.step == .Pausing { s.resume_song() }
+        s.end_video()
+        return true
+    }
+    if s.video.step == .Request {
         if s.song_now() is .Some(x) { MacWindow.video_open(x.uri, x.name, x.by, x.ms, if s.video.options { 1 } else { 0 }) }
         s.video.step = .Looking
         s.stirs += 1
     }
     let z = s.zoom.to_f64()
-    let w = s.video_width()
-    if !close {
-        MacWindow.video_frame((s.w - (s.right_w() + w) * 0.5).to_f64() * z, 54.0 * z, w.to_f64() * z, s.video_height().to_f64() * z)
-    }
+    let w = s.art_w()
+    // Without a panel to go back to it shrinks into the corner where that would be.
+    let there = s.has_place()
+    let wide: f32 = if there { w } else { 332.0 }
+    let x: f32 = if there { s.w - (s.right_w() + w) * 0.5 } else { s.w - 352.0 }
+    MacWindow.video_frame(s.w.to_f64() * z, s.h.to_f64() * z, x.to_f64() * z, ART_TOP.to_f64() * z, wide.to_f64() * z, z, if s.muted { 0.0 } else { s.volume.to_f64() }, if s.video_big { 1 } else { 0 }, if s.covered() { 1 } else { 0 })
     let ms = 0.0f64
     let status = MacWindow.video_poll(mut ms)
-    let was = s.play.at_ms
-    let ran = s.play.on
-    if s.video.step == .Watching && !s.video.seek && (status == 2 || status == 3 || status == 4 || status == 5) {
-        s.play.at_ms = ms.to_u64()
-        if !s.video.toggle && (status == 2 || status == 3 || status == 5) { s.play.on = status == 2 }
-        if status == 5 && !s.video.blocked {
-            s.video.blocked = true
-            s.say("Press Play in the YouTube player", .Plain, mut cmds)
-            s.stirs += 1
-        }
-    }
-    let late = s.video.step == .Pausing && now > s.video.since + 4_000_000_000
-    if close || status < 0 || status == 4 || late {
-        MacWindow.video_close()
-        if !close && status == 4 {
-            s.video = VideoMode {}
-            s.stirs += 1
+    if status < 0 || status == 4 || status == 6 {
+        if s.video.step == .Watching && status == 4 {
+            s.play.at_ms = s.total()
+            s.video.again = false
+            s.end_video()
             s.skip(false, mut cmds)
             return true
         }
-        if s.video.step == .Watching && MacWindow.video_silent() == 0 {
-            s.video.step = .Returning
+        if status == 6 { s.play.at_ms = ms.to_u64() }
+        if s.video.step is .Pausing | .Watching { s.resume_song() }
+        let quiet = s.video.quiet
+        // Not once more for this song; and the mode ends with the press that found nothing.
+        s.no_video = s.playing
+        if !quiet && status < 0 { s.watches = false }
+        s.end_video()
+        let why = why_no_video(status)
+        if !quiet && status < 0 && !why.is_empty() { s.say(why, .Plain, mut cmds) }
+        return true
+    }
+    match s.video.step {
+        .Looking => {
+            MacWindow.video_song(s.play.at_ms, if s.play.on { 1 } else { 0 })
+            if status != 1 { return false }
+            // The video runs beside the song by now, at the same place, without a sound.
+            if s.play.on {
+                s.orders.push(.Pause)
+                MacWindow.video_lift(s.video_level())
+            }
+            s.video.step = .Pausing
             s.video.since = now
             s.stirs += 1
-        } else { s.return_audio() }
-        if !close && status != -2 {
-            let why = if status == -3 { "Check the YouTube API key and quota in Match" } else if status == -4 { "Check the video link and timing in Match" } else if late { "Audio did not pause in time" } else { "YouTube unavailable. Try another video in Match" }
-            s.say(why, .Plain, mut cmds)
+            true
         }
-        return true
+        .Pausing => {
+            let silent = s.orders.is_empty() && n.nth == sent && n.ticket == s.playing && n.solo == s.solo.now && !n.playing && !n.solo_audible
+            if silent {
+                MacWindow.video_start(s.play.at_ms, if s.play.on { 1 } else { 0 }, s.video_level())
+                // A pause meanwhile is in that already; another place isn't.
+                if s.video.seek { MacWindow.video_command(-1, s.play.at_ms.to_f64(), -1.0) }
+                s.video = VideoMode { step: .Watching, ticket: s.video.ticket }
+                s.glide()
+                s.stirs += 1
+                return true
+            }
+            if now > s.video.since + 4_000_000_000 {
+                s.resume_song()
+                s.no_video = s.playing
+                s.end_video()
+                return true
+            }
+            false
+        }
+        .Watching => {
+            let to = 0.0f64
+            match MacWindow.video_wish(mut to) {
+                1 => { s.video_big = !s.video_big; s.stirs += 1 }
+                2 => s.toggle(mut cmds)
+                3 => s.video.nudge -= 500
+                4 => s.video.nudge += 500
+                5 => s.ask_video(true, mut cmds)
+                6 => on(mut s, .Previous, mut cmds)
+                7 => on(mut s, .Next, mut cmds)
+                8 => on(mut s, .Mute, mut cmds)
+                9 => on(mut s, .Seek(to.to_f32()), mut cmds)
+                10 => on(mut s, .Volume(to.to_f32()), mut cmds)
+                _ => {}
+            }
+            let (was, ran) = (s.play.at_ms, s.play.on)
+            if !s.video.seek { s.play.at_ms = ms.to_u64() }
+            if !s.video.toggle { s.play.on = status == 2 }
+            if s.video.toggle || s.video.seek || s.video.level {
+                MacWindow.video_command(if !s.video.toggle { -1 } else if s.play.on { 1 } else { 0 },
+                    if s.video.seek { s.play.at_ms.to_f64() } else { -1.0 },
+                    if s.video.level { s.video_level() } else { -1.0 })
+                s.video.toggle = false
+                s.video.seek = false
+                s.video.level = false
+                return true
+            }
+            if s.video.nudge != 0 {
+                MacWindow.video_nudge(s.video.nudge.to_f64())
+                s.video.nudge = 0
+            }
+            was != s.play.at_ms || ran != s.play.on
+        }
+        _ => false
     }
-    if s.video.step == .Looking && status == 1 {
-        // Only stop audio once lookup and iframe initialization have both succeeded.
-        s.orders.push(.Pause)
-        s.video.step = .Pausing
-        s.video.since = now
-        s.stirs += 1
-        return true
-    }
-    if s.video.step == .Pausing && s.orders.is_empty() && n.nth == sent && n.ticket == s.playing && n.solo == s.solo.now && !n.playing && !n.solo_audible && MacWindow.video_silent() != 0 {
-        if !s.video.seek { s.play.at_ms = n.ms }
-        MacWindow.video_start(s.play.at_ms, if s.play.on { 1 } else { 0 }, s.video_level())
-        s.video.step = .Watching
-        s.video.toggle = false
-        s.video.seek = false
-        s.video.level = false
-        s.stirs += 1
-        return true
-    }
-    if s.video.step == .Watching && (s.video.toggle || s.video.seek || s.video.level) {
-        MacWindow.video_command(if !s.video.toggle { -1 } else if s.play.on { 1 } else { 0 },
-            if s.video.seek { s.play.at_ms.to_f64() } else { -1.0 },
-            if s.video.level { s.video_level() } else { -1.0 })
-        s.video.toggle = false
-        s.video.seek = false
-        s.video.level = false
-        return true
-    }
-    was != s.play.at_ms || ran != s.play.on
 }

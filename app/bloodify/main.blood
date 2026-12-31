@@ -20,6 +20,8 @@ pub struct Mode {
     pub hidden: bool = false
     /// With `quiet`: a real window all the same, for a test that keeps it out of sight and presses real buttons.
     pub window: bool = false
+    /// With `window`: the videos too, which come from YouTube.
+    pub video: bool = false
     /// How often `each` is called at least, in ms.
     pub beat: u64 = 16
     /// For a test: the player hears of everything this many ms late.
@@ -162,6 +164,7 @@ priv fn window_loop(
     let r = if bare { ui.app.Runner.open_headless<ui.app.Main, Msg>() } else { ui.app.Runner.open<ui.app.Main, Msg>() }
     defer r.close()
     defer MacWindow.video_close()
+    MacWindow.video_home(d.state)
     let kind: Type = .SerifGeist
     let look = Look { covers: Covers.new(), visual: ui.ImageId.none(), level: 0.0, title: kind.title_scale() }
     defer look.close()
@@ -237,7 +240,8 @@ priv fn window_loop(
                 if scripted { sh.every("script", std.time.millis(mode.beat.to_i64()), .Nothing) }
                 if s.solo.open && (s.solo.state is .Unpaired) { sh.every("pair", std.time.seconds(1), .SoloWaited) }
                 if fading { sh.every("fade", std.time.millis(8), .Nothing) }
-                if s.video.step is .Pausing | .Returning { sh.every("video-pause", std.time.millis(50), .Tick) }
+                if s.video.step is .Looking { sh.every("video-look", std.time.millis(100), .Tick) }
+                if s.video.step is .Pausing | .Returning { sh.every("video-turn", std.time.millis(16), .Tick) }
                 if s.play.loading { sh.every("load", std.time.seconds(1), .Waited) }
                 if ticking { sh.every("clock", std.time.millis(if bare { 250 } else { 125 }), .Tick) }
             },
@@ -315,7 +319,7 @@ priv fn window_loop(
             s.news(move x, mut cmds)
             changed = true
         }
-        if !mode.quiet && s.video.step != .Off {
+        if !mode.quiet || mode.video {
             if s.video_turn(n, if s.solo.now { l.solo_nth } else { l.hands.nth }, std.sys.Clock.now(), MacAny.visible() != 0, mut cmds) { changed = true }
         }
         // Messages that these want later go the usual way.
@@ -493,12 +497,12 @@ priv fn Lines.tell_line(mut l: Lines, s: State, d: Dirs, what: i32, anew: bool, 
 
 /// What of the song's place the layers show. Not under anything that lies over the bar, and not where the pointer is.
 priv fn State.line_of_mac(s: State, bare: bool) -> i32 needs { MacWindow } {
-    if bare || s.for_video() || !s.play.on || s.play.loading || s.stage || s.total() == 0 || (s.who is .Out | .Waiting) { return 0 }
+    if bare || s.for_video() || s.theatre() || !s.play.on || s.play.loading || s.stage || s.total() == 0 || (s.who is .Out | .Waiting) { return 0 }
     if s.menu is .Some(_) || s.side_menu || s.adder is .Some(_) || s.palette is .Some(_) || s.dialog is .Some(_) || s.tip.shown || s.drag is .Some(d) && d.live { return 0 }
     let y = MacWindow.pointer_up() / s.zoom.to_f64()
     (if s.play.held is .Some(_) || y > 74.0 && y < 98.0 { 0 } else { 1 }) + (if s.w >= 1200.0 { 2 } else { 0 })
 }
-priv fn State.total(s: State) -> u64 { if s.song_now() is .Some(x) { x.ms } else { 0 } }
+fn State.total(s: State) -> u64 { if s.song_now() is .Some(x) { x.ms } else { 0 } }
 
 /// Tells the visuals' thread what it needs to know when it changes.
 priv fn Lines.follow(mut l: Lines, mut s: State, look: Look, screen: std.sync.Channel<ToScreen>, quiet: bool) needs { MacWindow } {

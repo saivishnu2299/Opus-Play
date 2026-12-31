@@ -34,6 +34,8 @@ fn commands(s: State) -> Vec<Hit> {
         Hit { label: "Repeat", note: match s.queue.repeat { .Off => "off now", .All => "the list now", .One => "this song now" }, symbol: "repeat", keys: "R", msg: .Repeat },
         Hit { label: "Like this song", symbol: "heart", msg: .LikeNow },
         Hit { label: "Now playing", symbol: "play.square", keys: "P", msg: .Show(.Now) },
+        Hit { label: if s.video.step == .Off { "Music video" } else { "Only the song" }, symbol: "play.tv", msg: .WatchVideo(false) },
+        Hit { label: if s.video_big { "Video in the panel" } else { "Video fills the window" }, symbol: "arrow.up.left.and.arrow.down.right", keys: "F", msg: .LargeVideo },
         Hit { label: "Lyrics", symbol: "quote.bubble", keys: "L", msg: .Show(.Lyrics) },
         Hit { label: "Queue", symbol: "queue", keys: "Q", msg: .Show(.Queue) },
         Hit { label: "Equalizer", symbol: "slider.vertical.3", keys: "E", msg: .Equalizer },

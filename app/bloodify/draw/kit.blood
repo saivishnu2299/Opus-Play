@@ -199,7 +199,7 @@ fn tip_of(e: ui.InputEvent, label: str, hot: bool) -> ui.Reply<Msg> {
 fn key_of(label: str) -> str {
     match label {
         "Play" | "Pause" => "Space", "Next" => "⌘→", "Previous" => "⌘←", "Shuffle" | "Shuffle is on" => "S", "Repeat" => "R", "Mute" => "M", "Add to playlist" => "A", "Lyrics" => "L", "Queue" => "Q", "Equalizer" => "E", "Now playing" => "P",
-        "Visualizer" | "Back to the library" => "V", "Commands" => "⌘K", "New playlist" => "⌘N", "Find in this list" => "⌘F", "Back" => "⌘[", "Forward" => "⌘]", "Full screen" => "⌃⌘F", "Sliders" => "O", "The next visual" => "N",
+        "Visualizer" | "Back to the library" => "V", "Commands" => "⌘K", "New playlist" => "⌘N", "Find in this list" => "⌘F", "Back" => "⌘[", "Forward" => "⌘]", "Full screen" => "⌃⌘F", "Fill the window" => "F", "Sliders" => "O", "The next visual" => "N",
         "Delete" => "⌫", "Settings" => "⌘,", _ => "",
     }
 }

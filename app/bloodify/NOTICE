@@ -5,4 +5,7 @@ It comes with two typefaces, both under the SIL Open Font License 1.1; the licen
 - Instrument Serif, (c) 2022 The Instrument Serif Project Authors, https://github.com/Instrument/instrument-serif
 - Geist, (c) 2024 The Geist Project Authors, https://github.com/vercel/geist-font
 
+The video mode asks SponsorBlock (https://sponsor.ajay.app) where a music video has no music. That data is under
+CC BY-NC-SA 4.0, https://creativecommons.org/licenses/by-nc-sa/4.0/, by its contributors. None of it is in the app.
+
 `fonts/make.py` made the files here from theirs. What the packages it uses are made from is in their own NOTICE.

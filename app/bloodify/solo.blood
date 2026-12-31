@@ -47,6 +47,8 @@ priv linear struct Solo {
     looks: u64 = 0
     /// A place it was sent to and has not told of yet: until then this is where the song is, not where it was before.
     sought: Option<u64>
+    /// When it was told to go on last.
+    woken: u64 = 0
     sought_at: u64 = 0
     sought_from: u64 = 0
     before: str = ""
@@ -184,6 +186,7 @@ priv fn Solo.obey(mut p: Solo, o: Order) needs { SoloWorld } {
         }
         .Resume => {
             p.on = true
+            p.woken = std.sys.Clock.now()
             if p.speaker is .Some(x) { x.resume() }
             // Asleep, or not begun: it has forgotten what it played.
             if p.begun && (p.s.state() is .Ready { .. }) { p.s.resume() } else if !p.uri.is_empty() { p.play() }
@@ -250,8 +253,8 @@ priv fn Solo.heard_of(mut p: Solo, n: soloist.Now, told: std.sync.Channel<Told>)
         p.over(told)
         return
     }
-    // The person did that on another device.
-    if (n.status is .Paused) && p.on {
+    // The person did that on another device. Not when it was just told to go on: then it tells of what was before.
+    if (n.status is .Paused) && p.on && std.sys.Clock.now() - p.woken > 1_200_000_000 {
         if n.ms > 0 && n.at_ms + 1500 > n.ms { p.over(told) } else {
             p.on = false
             let _ = told.try_send(.Elsewhere(false))
@@ -464,7 +467,7 @@ pub fn solo_on(silent: bool, config: soloist.Config, inbox: std.sync.Channel<ToS
         }
         let new = p.look(news, told, ring)
         let heard = if p.speaker is .Some(x) { x.heard() } else { 0 }
-        let n = Now { ticket: p.ticket, ms: p.place(), playing: p.begun && p.on, heard, turn: p.turn, nth: p.nth, at_ns: std.sys.Clock.now(), solo: true, solo_audible: !p.on && !(p.s.now().status is .Paused | .Idle) }
+        let n = Now { ticket: p.ticket, ms: p.place(), playing: p.begun && p.on, heard, turn: p.turn, nth: p.nth, at_ns: std.sys.Clock.now(), solo: true, solo_audible: !p.on && !(p.s.now().status is .Paused | .Idle), solo_coming: p.on && (!(p.s.now().status is .Playing) || (p.sought is .Some(_))) }
         now.with { mut x => if x.solo { x = n } }
         if new { wake() }
     }

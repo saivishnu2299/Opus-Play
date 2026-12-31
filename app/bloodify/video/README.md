@@ -1,70 +1,63 @@
 # YouTube video mode on macOS
 
-This experimental fork adds **Video** and **Match…** to Now Playing for a loaded Spotify song. It leaves audio active during lookup, then hands playback to a visible, standard YouTube player. Returning to **Audio** uses the latest mapped song position. Only the active player supplies its own soundtrack. Local files, podcasts and the remote panel keep their existing behavior.
+**Song | Video** at the top of Now Playing puts the song's official music video in the place of its cover. No API key, no account and nothing to set up. The song plays on while the video is looked for and lined up without sound; then the two change places. **Song** brings the song back where the video is.
 
-**Platform constraint.** Spotify’s [Developer Policy, section III](https://developer.spotify.com/policy) prohibits combining its platform with streams or other content from a different service and synchronizing recordings to visual media. A sequential handoff does not remove the integration restriction. This is experimental source code, with no claim of platform approval. Do not distribute an integrated player without resolving that restriction. YouTube’s [developer policies](https://developers.google.com/youtube/terms/developer-policies) and [embedded player requirements](https://developers.google.com/youtube/terms/required-minimum-functionality) also apply.
+This is an experiment for personal use. Spotify's [Developer Policy, section III](https://developer.spotify.com/policy) does not allow combining its content with another service's or setting recordings to pictures. The search below is the one YouTube's own page uses, not a documented interface, and YouTube's [terms](https://www.youtube.com/t/terms) do not provide for it. Settle both before giving an app with this in it to anyone.
 
-## Build from this branch
+## Using it
 
-Use an Apple silicon Mac, macOS 15 or later, Xcode and the Blood 0.0.23 toolchain specified by the workspace. Upstream prebuilt releases do not include this feature. From the repository root, run the following.
-
-~~~sh
-git switch feature/youtube-video-mode
-source env.sh
-blood test bloodify
-bash app/bloodify/build.sh
-open out/Bloodify.app
-~~~
-
-The build script signs the app with the upstream local signing convention. It uses the same app identifier and data folders as the original. Quit any existing Bloodify instance first. Use a separate macOS test account for isolation. Avoid the release script when testing.
-
-## Try it
-
-1. Play a Spotify song. Press **P** to show Now Playing if needed.
-2. Choose **Video**. For automatic matching, enter your own key for [YouTube Data API v3](https://developers.google.com/youtube/v3/getting-started), restricted to that API. The key goes into macOS Keychain under “Bloodify YouTube Data API”. Alternatively, paste an HTTPS YouTube link or 11-character video ID to use a specific video without a key.
-3. When a search is ambiguous, pick a version or paste a link. **Cancel** leaves normal audio playing. The first lookup takes time and the iframe can require a second click to start.
-4. **Audio** switches back. Leaving Now Playing, hiding the window or starting the visualizer also returns to audio. A new song starts in audio mode. Video ending advances through the existing queue, including repeat rules.
-5. To correct a match, return to audio and choose **Match…**. Replace the link or enter sync points. Clear both the link and timing with a configured key to search again. **Forget settings** removes this track's saved choice, clears the in-memory match cache and deletes the shared API key. Other explicit per-track choices remain.
-
-Automatic search happens only on request. It sends artist and title to Google, then requests metadata for up to eight candidate IDs. No Spotify credential or local file path is sent. The app uses the Mac region as an approximate local filter. Playback availability can still vary. The visible embed contacts YouTube and its providers in a nonpersistent WebKit data store. Automatic matches live in memory for the current run. A manual match saves the video ID and timing under a per-track preference in the app's user defaults. Never commit a key or paste one in a bug report.
-
-## Timing corrections
-
-Use seconds in the form **song=video**. Decimal values up to three places are accepted. Blank means the same elapsed time in both versions.
-
-| Timing field | Effect |
+| | |
 | --- | --- |
-| Blank | Song 1:24 maps to video 1:24 |
-| 0=15 | Song 1:24 maps to video 1:39 |
-| 0=15, 90=125 | A 15-second intro and an extra 20-second scene at song 1:30. Song 2:07 maps to video 2:42 |
+| **Video** / **Song** | On and off. It stays on from song to song; a song without a video plays as a song. |
+| **Fill the window**, or **F** | The picture grows over the whole window, without macOS full screen. A click on the small picture does the same. |
+| On the large picture | Click: pause. Double-click, **F** or **Esc**: back to the panel. The controls go when the pointer rests. |
+| **Sync − +** | The song half a second back or on against the video. Remembered for this song. |
+| **Match…** | Choose another of the videos found, paste a link, type sync points, or go back to the automatic match. |
 
-During an inserted scene the song clock holds at the cut. Points must begin at song time zero and increase without reducing the cumulative delay. Shortened edits, tempo changes and rearranged verses need a different version. Matching uses metadata and cannot infer the exact edits in a video. Keyframes, buffering, ads and the sampling interval make switching approximate. The audio equalizer does not process YouTube output.
+Queue, skip, repeat, seek, volume and mute work as they do for a song. Hiding or covering the window, the visualizer and closing the panel bring the song back. The video returns with the window.
 
-## Verification
+## How the video is found
 
-The portable tests use synthetic metadata, a mock player and an in-memory clock. They do not access either service. Run from the repository root with Node 20 or newer.
+1. `videos.json`, if this song had one before. Automatic matches are looked up again after 60 days, choices by hand never.
+2. YouTube's search, asked as somebody who is not signed in. `match.js` ranks the answers by title, artist, channel, length and what kind of video it is. Covers, live takes, reactions and the like are left out unless the song itself is one; a lyric video comes last.
+3. If the search refuses: the video that [Wikidata](https://www.wikidata.org) names for the song (P1651), checked with YouTube's oEmbed. It knows far fewer songs.
+
+If a video may not be shown outside YouTube, the next one is tried.
+
+## How it is kept together
+
+Videos have openings, scenes without music, and endings. [SponsorBlock](https://sponsor.ajay.app) lists where, for many of them; from that comes a map between the song's time and the video's. A video nobody has marked is taken to begin with the song. **Sync** and **Match…** are for those.
+
+Sync points are written **song=video**, in seconds: `0=15` is an opening of 15 seconds, `0=15, 90=125` has a further scene of 20 seconds at 1:30. They begin at 0 and never go backwards.
+
+The video starts muted and unseen and runs after the song's clock: it jumps when it is behind and stands for a moment when it is ahead, until both agree. On the way back the song starts early by as much as its sound was late the last time. A window that cannot be seen is too slow for this, so there it changes at once.
+
+## What leaves the Mac
+
+- YouTube: the song's title and artist, and whatever its player asks for. Nothing of the Spotify account. Cookies are not kept.
+- SponsorBlock: the first five digits of a hash of the video's id.
+- Wikidata: title and artist, only when YouTube refuses.
+
+`~/Library/Application Support/Bloodify/videos.json` keeps the matches, 3000 at most. Delete it to forget them.
+
+## What it cannot do
+
+- The search can change or refuse at any time. Then only kept matches, Wikidata and links by hand work.
+- A video with another edit of the song, and no marks, runs apart from it.
+- The equalizer and the visualizers do not get the video's sound.
+- YouTube draws its own sign on the picture for about three seconds at the start, and may show an advertisement.
+
+## The files
+
+`match.js` finds, ranks and maps time; the app and the page both run it. `player.js` drives YouTube's player and lines it up. `player.html` is the picture and what lies over it. `../mac/video.m` owns the view, the requests and the file; `../video.blood` decides who plays.
 
 ~~~sh
+source env.sh
 node --test app/bloodify/video/video.test.js
+blood test bloodify
+bash app/bloodify/build.sh   # out/Bloodify.app
 ~~~
 
-On macOS, run the Blood tests and build above. Check that all three assets exist under the app's Contents/Resources/Video folder. Run the normal fake-player regression checks with the prerequisites in the [app notes](../README.md). For live verification, use permitted material and a test account. Record the OS, Blood version, backend and measured differences. Check each case on native playback and Soloist.
+The tests use made-up answers and a made-up player, and ask nobody. By hand, try: on and off while playing and paused; a video with an opening; seeking in both; the next song; the large picture; hiding the window; a song without a video.
 
-- Enter while playing and paused. Switch repeatedly at 0:00, mid-song and near the end. Verify no double audio, no unrequested resume and no queue reset.
-- Seek in both directions using the bar, keys, timed lyrics and iframe. Verify the position after returning, including during an inserted scene. Change volume, pause, and use the media keys.
-- Try cancellation, rapid next/previous, repeat, sign-out, failed lookup, denied autoplay, an unavailable embed, and disconnection during playback. Late responses must never start a previous track.
-- Resize the pane and window, change zoom and test Retina. Cover or hide the window and open the queue or visualizer. Verify that no detached video keeps playing.
-- Inspect the network for a cold request and a cached match. Keep credentials out of URLs, diagnostics and the web page. Test **Forget settings**.
-
-## Keep the fork current
-
-GitHub's **Sync fork** can fast-forward the fork's main branch. It does not update the feature branch automatically. In a clean clone with origin pointing at your fork, add upstream once if absent.
-
-~~~sh
-git remote add upstream https://github.com/awesamarth/bloodify.git
-git fetch --prune upstream
-git switch feature/youtube-video-mode
-git merge upstream/main
-~~~
-
-Review any conflicts and repeat the checks before pushing the feature branch. Never force-push or merge untested feature work into main.
+An app signed without an Apple certificate is a new program to the Keychain after every build. macOS asks once for each; **Always Allow** settles it for that build.

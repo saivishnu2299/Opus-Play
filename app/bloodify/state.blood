@@ -77,7 +77,12 @@ pub enum Msg {
     /// Plays a list from its start (or anywhere, when mixed).
     PlayList { uri: str, mixed: bool }
     Toggle
+    /// The song's video, or the song again. With `true` the video is chosen by hand.
     WatchVideo(bool)
+    /// The song is this many ms further than its video says.
+    NudgeVideo(i64)
+    /// The video large, or in the panel again.
+    LargeVideo
     Next
     Previous
     Seek(f32)
@@ -486,6 +491,17 @@ pub struct State {
     pub cursor: Option<u64> = .None
     pub play: Play = Play {}
     pub video: VideoMode = VideoMode {}
+    /// Videos are wanted, also for the songs to come; but not once more for this playing, which has none.
+    pub watches: bool = false
+    pub no_video: u64 = 0
+    /// It was pressed for before the song had begun.
+    pub video_wanted: bool = false
+    /// The video fills the window above the bar. It stays so from song to song.
+    pub video_big: bool = false
+    /// Until then the panel moves between the cover's shape and the video's.
+    pub video_glide: u64 = 0
+    /// How long the song takes to be heard after it is told to, in ms; 0 before the first time.
+    pub video_lag: u64 = 0
     /// The slider's place; `loudness` tells what it does.
     pub volume: f32 = 0.85
     /// How much larger than usual everything is.

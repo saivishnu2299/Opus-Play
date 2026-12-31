@@ -22,7 +22,7 @@ A change shows at once and is sent after. If Spotify refuses it, it is taken bac
 
 ## Where it keeps things
 
-- `~/Library/Application Support/Bloodify`: `state.json` (where it was), `library.json` (what it showed), `Visuals` (your own `.wgsl` files)
+- `~/Library/Application Support/Bloodify`: `state.json` (where it was), `library.json` (what it showed), `videos.json` (the videos found for songs), `Visuals` (your own `.wgsl` files)
 - `~/Library/Caches/Bloodify`: covers, and songs that were heard, as Spotify sends them (at most 500 MB; Settings clears them)
 - the Keychain, entry "Bloodify": the sign-in
 

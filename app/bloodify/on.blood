@@ -96,6 +96,8 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
         .Open(on) => s.open(on, mut cmds)
         .PlayList { uri, mixed } => s.play_list(uri, .None, mixed, mut cmds)
         .WatchVideo(options) => s.ask_video(options, mut cmds)
+        .LargeVideo => if s.video.step == .Watching || s.video_big { s.video_big = !s.video_big }
+        .NudgeVideo(ms) => if s.video.step == .Watching { s.video.nudge += ms }
         .Toggle => s.toggle(mut cmds)
         .Next => s.skip(true, mut cmds)
         .Previous => {
@@ -379,7 +381,8 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
             else if s.side_find { s.happen(.SideFind(false), mut cmds) }
             else if s.eq_open { s.eq_open = false }
             else if s.stage { if s.stage_settings { s.stage_settings = false } else { s.stage = false } }
-            else if s.video.step != .Off { s.video.cancel = true }
+            else if s.theatre() { s.video_big = false }
+            else if s.video.step != .Off { s.ask_video(false, mut cmds) }
             else if s.right_alone() { s.leave_right() }
             else if s.asking || (s.place is .Search) { s.leave_search() }
             else if s.filtering {
@@ -773,7 +776,7 @@ pub fn State.prepare(mut s: State) {
     s.orders.push(.Ready { ticket: s.ticket, uri })
 }
 
-priv fn State.toggle(mut s: State, mut cmds: ui.Cmds<Msg>) {
+fn State.toggle(mut s: State, mut cmds: ui.Cmds<Msg>) {
     if s.play.song is .None {
         // Nothing yet: the page's list, or the songs that are liked.
         let uri = if s.place is .List(u) { u.clone() } else { LIKED.clone() }
