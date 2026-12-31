@@ -7,6 +7,7 @@ pub fn State.started(dir: str) -> State needs { std.sys.Fs, std.sys.Clock } {
     if (try std.sys.Fs.read_text("$dir/library.json")).ok() is .Some(t) { if (try std.json.decode<Kept>(t)).ok() is .Some(k) { s.recall(k) } }
     if (try std.sys.Fs.read_text("$dir/state.json")).ok() is .Some(t) { if (try std.json.decode<Saved>(t)).ok() is .Some(k) { s.restore(k) } }
     if (try std.sys.Fs.read_text("$dir/place.json")).ok() is .Some(t) { if (try std.json.decode<Standing>(t)).ok() is .Some(k) { s.stand(k) } }
+    if (try std.sys.Fs.read_text("$dir/dj.json")).ok() is .Some(t) { if (try std.json.decode<DjKept>(t)).ok() is .Some(k) { s.dj_recall(k) } }
     if s.lib.side.is_empty() { s.side_here([]) }
     s.shelve()
     s.sift()
@@ -18,6 +19,7 @@ pub fn State.ended(s: State, dir: str) needs { std.sys.Fs } {
     let _ = std.sys.Fs.remove("$dir/place.json") ?? {}
     std.sys.Fs.write_atomic("$dir/state.json", std.json.encode(s.saved())) ?? {}
     std.sys.Fs.write_atomic("$dir/library.json", std.json.encode(s.kept())) ?? {}
+    if s.dj.rev > 1 { std.sys.Fs.write_atomic("$dir/dj.json", std.json.encode(s.dj_kept())) ?? {} }
 }
 
 /// Writes down where things stand, so that a crash loses little.

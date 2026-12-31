@@ -1,0 +1,78 @@
+/// Between the window's rounds and the DJ mode's threads. `main.blood` calls these three once a round, and knows no more of it.
+namespace bloodify
+
+pub struct DjWires { hands: std.sync.Channel<ToHands>, desk: std.sync.Channel<ToDesk>, news: std.sync.Channel<DjNews> }
+
+fn DjWires.release(move w: DjWires) {
+    let DjWires { hands, desk, news } = move w
+    std.sync.Channel.release(move hands)
+    std.sync.Channel.release(move desk)
+    std.sync.Channel.release(move news)
+}
+
+fn DjWires.quit(w: DjWires) needs { dj.Mac } {
+    let _ = w.hands.try_send(.Quit)
+    let _ = w.desk.try_send(.Quit)
+    dj.wake()
+}
+
+/// What the window's thread remembers of it.
+struct DjLine {
+    priv on: bool = false
+    priv plugged: u64 = 0
+    priv rev: u64 = 0
+    priv kept_at: u64 = 0
+    priv beat: bool = false
+}
+
+/// What the threads told, and what is due.
+fn DjLine.turn(mut l: DjLine, mut s: State, w: DjWires, t: u64, mut cmds: ui.Cmds<Msg>) -> bool needs { dj.Mac } {
+    let news: Vec<DjNews> = []
+    let _ = w.news.drain(mut news)
+    let new = s.dj_turn(news, t, mut cmds)
+    if l.on && dj.midi_changes() != l.plugged {
+        l.plugged = dj.midi_changes()
+        s.dj.controllers = dj.controllers()
+        new = true
+    }
+    new
+}
+
+/// Hands on what the state wants of the decks and the threads. The sound is lent before the player gets its orders.
+fn DjLine.pass(mut l: DjLine, mut s: State, w: DjWires, solo: std.sync.Channel<ToSolo>, deck: std.sync.Channel<ToPlayer>, bare: bool) needs { dj.Mac } {
+    if s.dj.on != l.on {
+        l.on = s.dj.on
+        if l.on { dj.hear_pointer() }
+        // macOS tells of controllers on the window's thread.
+        if !bare { if l.on { let _ = dj.midi_open() } else { dj.midi_close() } }
+        l.plugged = 0
+    }
+    for d in move std.mem.replace(mut s.dj.does, []) { d.run() }
+    let some = !s.dj.hands.is_empty()
+    for m in move std.mem.replace(mut s.dj.hands, []) { let _ = w.hands.try_send(m) }
+    if some { dj.wake() }
+    for m in move std.mem.replace(mut s.dj.desk, []) { let _ = w.desk.try_send(m) }
+    if s.dj.lend is .Some(on) {
+        s.dj.lend = .None
+        if s.solo.now { let _ = solo.try_send(.Lend(on)) } else { let _ = deck.try_send(.Lend(on)) }
+    }
+}
+
+/// Writes down what is to stay; and asks for rounds where nobody sees the window: the next song has to come in all the same.
+fn DjLine.keep(mut l: DjLine, s: State, dir: str, chores: std.sync.Channel<Chore>, bare: bool, t: u64) needs { MacWindow, MacAny } {
+    if l.rev == 0 { l.rev = s.dj.rev }
+    if s.dj.rev != l.rev && t - l.kept_at > 5_000_000_000 {
+        l.rev = s.dj.rev
+        l.kept_at = t
+        let _ = chores.try_send(.Files(.Keep { path: "$dir/dj.json", text: std.json.encode(s.dj_kept()) }))
+    }
+    if bare { return }
+    let beat = s.dj.on && MacAny.visible() == 0
+    if beat != l.beat {
+        l.beat = beat
+        MacWindow.mini_beat(if beat { 30.0 } else { 0.0 })
+    }
+}
+
+/// Whether anything on the window moves by itself.
+fn Booth.moves(b: Booth) -> bool { b.opening || b.look.any({ d => d.playing || d.touched || d.armed }) || b.is_mixing() }

@@ -32,12 +32,17 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
     }
     if s.asking && !(m is .Tick | .Nothing | .Moved | .Quiet | .Go(.Search) | .Query(_) | .AskedMove(_) | .AskedPick | .TipOver { .. } | .TipOut(_) | .TipNow(_) | .TipCold(_) | .RollEnd(_) | .Hush(_) | .EdgeOver(_) | .DragTo { .. } | .RowOver(_) | .Close) { s.asking = false }
     if m is .Slide { .. } | .LookReset { s.looks.rev += 1 }
+    if m is .Dj(x) {
+        s.dj_on_(x, s.dj.now, mut cmds)
+        return
+    }
+    if s.dj.on && s.dj_takes(m, s.dj.now, mut cmds) { return }
     if m is .SoloOpen | .SoloClose | .SoloGo | .SoloText(_) | .SoloDeaf | .SoloUse(_) | .SoloRekey | .SoloRemove | .SoloWaited {
         s.solo_on_(m, mut cmds)
         return
     }
     match move m {
-        .Nothing | .Tick => {}
+        .Nothing | .Tick | .Dj(_) => {}
         .Go(p) => if p is .Search { s.ask(mut cmds) } else { s.go(p) }
         .Back => {
             let p = (try s.back.pop()).ok() ?? return
@@ -675,7 +680,7 @@ priv fn State.leave_search(mut s: State) {
     if s.place is .Search { s.show((try s.back.pop()).ok() ?? .Home) }
 }
 
-priv fn State.find(mut s: State) {
+fn State.find(mut s: State) {
     let t = s.query.trim()
     if t.is_empty() {
         s.found = Found {}
@@ -839,7 +844,7 @@ fn State.start_at(mut s: State, e: Entry, at: u64, mut cmds: ui.Cmds<Msg>) {
 
 /// The song from the last time and its place, while nobody has played anything yet.
 pub fn State.restored(s: State) -> Option<(str, u64)> {
-    if s.playing != 0 { return .None }
+    if s.playing != 0 || s.dj.on { return .None }
     let .Some(x) = s.song_now() else { return .None }
     if s.solo.on && !x.uri.starts_with("file:") { return .None }
     if !x.blocked.is_empty() { return .None }
@@ -871,6 +876,7 @@ pub fn State.place_told(mut s: State, n: Now, sent: u64, t: u64) {
 pub fn State.tell_volume(mut s: State) {
     if s.for_video() { s.video.level = true }
     s.orders.push(.Volume(if s.muted { 0.0 } else { loudness(s.volume) }))
+    if s.dj.on { s.dj.desk.push(.Volume((if s.muted { 0.0f32 } else { loudness(s.volume) }).to_f64())) }
 }
 
 /// The window can be made 0.8 to 1.8 times as large in all its parts.

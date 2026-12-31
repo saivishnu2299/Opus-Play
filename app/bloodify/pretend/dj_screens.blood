@@ -1,0 +1,94 @@
+/// The DJ mode's screens with a made-up song on each deck.
+namespace bloodify
+
+/// What a song of this kind of beat looks like to `Side.wave`: from a frame on, so many frames to a pair of bytes.
+priv fn made_wave(from: f64, step: f64, n: u64, d: dj.Deck) -> Vec<u8> {
+    let out: Vec<u8> = Vec.filled(n * 2, 0)
+    for k in 0..n {
+        let at = from + k.to_f64() * step
+        if at < 0.0 { continue }
+        let beat = (at - d.anchor) / d.period
+        let (part, whole) = (beat - std.f64.floor(beat), std.f64.floor(beat).to_i64())
+        let kick = if part < 0.22 { 1.0 - part * 3.0 } else { 0.0 }
+        let snare = if whole % 2 == 1 && part < 0.18 { 0.8 } else { 0.0 }
+        let sway = 0.30 + 0.12 * (at / 9000.0).sin() * (at / 2100.0).cos() + 0.10 * (at / 400_000.0).sin()
+        let loud = std.f64.clamp(std.f64.max(std.f64.max(kick, snare), sway), 0.02, 1.0)
+        out[k * 2] = (loud * 235.0).to_u8()
+        out[k * 2 + 1] = (std.f64.max(kick, 0.12) * 235.0).to_u8()
+    }
+    out
+}
+
+fn made_deck(mut s: State, side: dj.Side, song: u32, at_s: f64, bpm: f64, playing: bool) {
+    let i = side.index()
+    let total = s.lib.songs.get(song).ms * 441 / 10
+    s.dj.load[i] = DjLoad { ticket: 90 + i, song, total, ..DjLoad.new() }
+    let period = 60.0 * dj.RATE / bpm
+    let pos = at_s * dj.RATE
+    let d = dj.Deck { song: 90 + i, pos, lo: std.f64.max(pos - 90.0 * dj.RATE, 0.0), hi: std.f64.min(pos + 28.0 * dj.RATE, total.to_f64()), period, anchor: 11_000.0, loaded: true, playing, level: if playing { 0.7 } else { 0.0 } }
+    s.dj.look[i] = d
+    s.dj.seen[i] = pos
+    let step = WAVE_S * dj.RATE / BARS.to_f64()
+    s.dj.waves[i] = made_wave(std.f64.floor((pos - WAVE_S * 0.5 * dj.RATE) / step) * step, step, BARS + 1, d)
+    let whole = made_wave(0.0, total.to_f64() / OUTLINE.to_f64(), OUTLINE, d)
+    for k in 0..OUTLINE { if (k.to_f64() + 0.5) / OUTLINE.to_f64() * total.to_f64() < d.hi { s.dj.load[i].outline[k * 2] = std.num.max(whole[k * 2], 70) } }
+}
+
+pub fn pretend_dj(mut s: State, name: str) {
+    s.dj.on = true
+    if name.ends_with("-small") {
+        s.w = 960.0
+        s.h = 620.0
+    }
+    if name.starts_with("dj-empty") { return }
+    made_deck(mut s, .A, 0, 48.6, 118.0, true)
+    made_deck(mut s, .B, 8, 0.0, 122.0, false)
+    s.dj.auto = true
+    s.dj.look[1].phones = true
+    match name {
+        "dj-mixing" => {
+            s.dj.look[1].playing = true
+            s.dj.look[1].tempo = 0.967
+            s.dj.look[1].sync = true
+            s.dj.mix.cross = 0.46
+            s.dj.mix.fading = true
+            s.dj.look[0].low = 0.22
+            s.dj.shelf = .Queue
+        }
+        "dj-find" => {
+            s.dj.find = "night"
+            s.found = Found { songs: [3u32, 9, 14, 22, 31, 40] }
+        }
+        "dj-queue" => s.dj.shelf = .Queue
+        "dj-coming" => {
+            s.dj.look[1] = dj.Deck {}
+            s.dj.waves[1] = []
+        }
+        "dj-setup" => {
+            s.dj.setup = true
+            s.dj.outputs = [dj.Output { uid: "a", first: 0, name: "MacBook Pro Speakers" }, dj.Output { uid: "b", first: 2, name: "DDJ-FLX4 3/4" }]
+            s.dj.controllers = ["DDJ-FLX4"]
+        }
+        "dj-sample" | "dj-sample-small" | "dj-cuts" => {
+            s.dj.tab = .Sample
+            let d = s.dj.look[0]
+            let from = d.anchor + 94.0 * d.period
+            s.dj.look[0].start = from
+            s.dj.look[0].end = from + 8.0 * d.period
+            s.dj.look[0].looping = true
+            s.dj.look[0].key = -2.0
+            s.dj.look[0].pad = .Some(2)
+            for i in 0u64..6 { s.dj.load[0].pads[i] = .Some((from + i.to_f64() * d.period, from + (i + 1).to_f64() * d.period)) }
+            s.dj.mode = .Once
+            s.dj.span = 9.0
+            s.dj.view = from - 2.0 * dj.RATE
+            s.dj.closer = made_wave(s.dj.view, s.dj.span * dj.RATE / CLOSER.to_f64(), CLOSER, d)
+            for i in 0u64..3 {
+                let x = s.lib.songs.get((i * 5).to_u32())
+                s.dj.cuts.push(Cut { uri: x.uri.clone(), name: x.name.clone(), from: 1_000_000 + i * 700_000, to: 1_180_000 + i * 740_000, key: if i == 1 { -3.0 } else { 0.0 } })
+            }
+            if name == "dj-cuts" { s.dj.shelf = .Cuts }
+        }
+        _ => {}
+    }
+}

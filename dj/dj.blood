@@ -26,6 +26,7 @@ pub shareable extern service Mac {
     priv fn wave(deck: i32, from: f64, step: f64, mut out: [u8]) = "dj_wave"
     priv fn tape(deck: i32, frames: u64, at: f64) -> u8 = "dj_tape"
     priv fn put(deck: i32, samples: [f32]) -> u64 = "dj_put"
+    priv fn room(deck: i32) -> u64 = "dj_room"
     priv fn take(deck: i32, song: u64, at: f64, other: i32) = "dj_take"
     priv fn whole(deck: i32, on: i32) = "dj_whole"
     priv fn eject(deck: i32) = "dj_eject"
@@ -48,6 +49,8 @@ pub shareable extern service Mac {
     priv fn phones_open(uid: [u8], first: i32) -> i32 = "dj_phones_open"
     priv fn phones_close() = "dj_phones_close"
 
+    priv fn now() -> u64 = "dj_now"
+    priv fn pointer_open() = "dj_pointer_open"
     priv fn pointer_hold(deck: i32, per: f64) = "dj_pointer_hold"
     priv fn pointer_spin(deck: i32, x: f64, y: f64, per: f64) = "dj_pointer_spin"
     priv fn pointer_free() = "dj_pointer_free"
@@ -282,6 +285,8 @@ pub fn Side.wave(s: Side, from: f64, step: f64, mut out: [u8]) needs { Mac } { M
 pub fn Side.tape(s: Side, frames: u64, at: u64) -> bool needs { Mac } { Mac.tape(no(s), frames, at.to_f64()) != 0 }
 /// Answers how many frames there was room for.
 pub fn Side.put(s: Side, samples: [f32]) -> u64 needs { Mac } { Mac.put(no(s), samples) }
+/// So many frames it would take now. What the deck may go back to soon is never written over.
+pub fn Side.room(s: Side) -> u64 needs { Mac } { Mac.room(no(s)) }
 /// `other`: it is another song, and nothing of the last one counts any more.
 pub fn Side.take(s: Side, song: u64, at: u64, other: bool) needs { Mac } { Mac.take(no(s), song, at.to_f64(), if other { 1 } else { 0 }) }
 /// The song ends where the tape does.
@@ -313,6 +318,10 @@ pub fn phones_close() needs { Mac } { Mac.phones_close() }
 /// From now until the button is let go every step of the mouse moves the record: sideways, or around a point.
 pub fn Side.hold(s: Side, frames_per_point: f64) needs { Mac } { Mac.pointer_hold(no(s), frames_per_point) }
 pub fn Side.spin(s: Side, x: f64, y: f64, frames_per_turn: f64) needs { Mac } { Mac.pointer_spin(no(s), x, y, frames_per_turn) }
+/// The clock that the hand and the speaker go by, for a speaker that is only pretended.
+pub fn clock() -> u64 needs { Mac } { Mac.now() }
+/// From the window's thread, before anybody takes a record.
+pub fn hear_pointer() needs { Mac } { Mac.pointer_open() }
 pub fn let_go() needs { Mac } { Mac.pointer_free() }
 pub fn held() -> bool needs { Mac } { Mac.pointer_held() >= 0 }
 

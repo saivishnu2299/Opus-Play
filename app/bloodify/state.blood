@@ -31,6 +31,8 @@ pub enum Spot {
 
 pub enum Msg {
     Nothing
+    /// All of the DJ mode, `dj/`.
+    Dj(DjMsg)
     /// Once a second while a song is loading.
     Waited
     HaltAgain
@@ -498,6 +500,7 @@ pub struct State {
     pub cursor: Option<u64> = .None
     pub play: Play = Play {}
     pub video: VideoMode = VideoMode {}
+    pub dj: Booth = Booth.new()
     /// Videos are wanted, also for the songs to come; but not once more for this playing, which has none.
     pub watches: bool = false
     pub no_video: u64 = 0

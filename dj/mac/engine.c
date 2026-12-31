@@ -859,6 +859,7 @@ void dj_set(int32_t deck, int32_t c, double x) {
 void dj_split(int32_t on) { atomic_store(&g.split, on != 0); }
 
 static os_unfair_lock step_lock = OS_UNFAIR_LOCK_INIT;
+uint64_t dj_now(void) { return now_ns(); }
 void dj_scratch(int32_t deck, uint64_t at, double by) {
     if (deck < 0 || deck > 1 || !isfinite(by)) return;
     struct deck *d = &g.deck[deck];
@@ -988,6 +989,14 @@ static uint64_t room(int deck, const struct tape *t) {
     if (keep > hi) keep = hi;
     int64_t left = (int64_t)t->size - 8192 - (hi - keep);
     return left > 0 ? (uint64_t)left : 0;
+}
+
+uint64_t dj_room(int32_t deck) {
+    if (deck < 0 || deck > 1) return 0;
+    os_unfair_lock_lock(&g.tapes);
+    uint64_t n = g.on[deck] ? room(deck, g.on[deck]) : 0;
+    os_unfair_lock_unlock(&g.tapes);
+    return n;
 }
 
 uint64_t dj_put(int32_t deck, const float *in, size_t count) {

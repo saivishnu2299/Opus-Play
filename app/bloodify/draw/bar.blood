@@ -187,6 +187,7 @@ fn draw_parts(mut v: ui.View<Msg>, look: Look, s: State, side: f32) {
             switch(mut v, s.way(), "now", "play.square", "Now playing", lamp(s.right_shows() is .Now), 36.0, 18.0, .Show(.Now))
             switch(mut v, s.way(), "words", "quote.bubble", "Lyrics", lamp(s.right_shows() is .Lyrics), 36.0, 18.0, .Show(.Lyrics))
             switch(mut v, s.way(), "line", "queue", "Queue", lamp(s.right_shows() is .Queue), 36.0, 18.0, .Show(.Queue))
+            icon(mut v, s.way(), "dj", "record.circle", "DJ mode", 36.0, 18.0, DIM, .Dj(.Toggle))
             icon(mut v, s.way(), "stage", "sparkles.tv", "Visualizer", 36.0, 18.0, DIM, .Stage(true))
             if !s.in_panel { switch(mut v, s.way(), "mini", "pip", "Mini player", lamp(s.mini), 36.0, 18.0, .Mini) }
             v.spacer("s2", px(6.0), px(1.0))

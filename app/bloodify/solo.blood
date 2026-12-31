@@ -12,6 +12,8 @@ pub enum ToSolo {
     Off
     /// Removes the key, the pairing and the program.
     Forget
+    /// Its samples go to the DJ's decks, or to the speaker again. See `sound.lend`.
+    Lend(bool)
     Quit
 }
 
@@ -62,6 +64,8 @@ priv linear struct Solo {
     passed_at: u64 = 0
     nth: u64 = 0
     turn: u64 = 1_000_000_000_000
+    /// When the song was over, while the last of it is on its way here still. For whom it is lent to.
+    ending: u64 = 0
 }
 
 priv fn plain(s: soloist.State) -> SoloState {
@@ -142,6 +146,19 @@ priv fn Solo.seek(mut p: Solo, ms: u64) needs { SoloWorld } {
     p.sought_at = std.sys.Clock.now()
     p.sought_from = p.s.now().since_ms.to_u64()
     p.s.seek(ms)
+    p.ending = 0
+    sound.note(.About { ticket: p.ticket, frame: ms * 441 / 10 })
+}
+
+/// How many frames ago it was at that place.
+priv fn Solo.ago(p: Solo, ms: u64) -> u64 needs { SoloWorld } {
+    let at = p.s.now().place(std.time.wall_ns() / 1_000_000)
+    if at > ms { (at - ms) * 441 / 10 } else { 0 }
+}
+
+/// Hands the sound over in the middle of the song, or takes it back.
+priv fn Solo.lend(mut p: Solo, on: bool) needs { SoloWorld } {
+    if on && p.on && p.begun && p.sought is .None && (p.tap is .Some(_)) && p.speaker is .Some(s) { s.lend(p.ticket, p.place() * 441 / 10) } else { sound.lend(on) }
 }
 
 /// It has told of the new place, or never will.
@@ -150,7 +167,10 @@ priv fn Solo.arrive(mut p: Solo) needs { SoloWorld } {
     let n = p.s.now()
     let at = n.place(std.time.wall_ns() / 1_000_000)
     let near = at + 3000 > ms && at < ms + 3000
-    if n.since_ms.to_u64() != p.sought_from && near && !(n.status is .Buffering) || std.sys.Clock.now() - p.sought_at > 5_000_000_000 { p.sought = .None }
+    if n.since_ms.to_u64() != p.sought_from && near && !(n.status is .Buffering) || std.sys.Clock.now() - p.sought_at > 5_000_000_000 {
+        p.sought = .None
+        sound.note(.Arrived { ticket: p.ticket, ago: p.ago(ms) })
+    }
 }
 
 priv fn Solo.play(mut p: Solo) needs { SoloWorld } {
@@ -160,6 +180,8 @@ priv fn Solo.play(mut p: Solo) needs { SoloWorld } {
     p.before = p.s.now().uri
     if p.s.state() is .Off { p.s.start() }
     p.s.play(p.uri)
+    p.ending = 0
+    sound.note(.About { ticket: p.ticket, frame: p.from_ms * 441 / 10 })
 }
 
 priv fn Solo.obey(mut p: Solo, o: Order) needs { SoloWorld } {
@@ -215,7 +237,7 @@ priv fn Solo.heard_of(mut p: Solo, n: soloist.Now, told: std.sync.Channel<Told>)
         if !(n.status is .Playing) || (n.uri != p.uri && n.uri == p.before) { return }
         p.begun = true
         p.real = n.uri.clone()
-        if p.from_ms > 0 { p.seek(p.from_ms) }
+        if p.from_ms > 0 { p.seek(p.from_ms) } else { sound.note(.Arrived { ticket: p.ticket, ago: p.ago(0) }) }
         if !p.on { p.s.pause() }
         let _ = told.try_send(.Started { ticket: p.ticket, ms: (std.sys.Clock.now() - p.asked) / 1_000_000 })
         return
@@ -302,6 +324,7 @@ priv fn Solo.over(mut p: Solo, told: std.sync.Channel<Told>) needs { SoloWorld }
     p.begun = false
     p.uri = ""
     p.s.pause()
+    p.ending = std.sys.Clock.now()
     let _ = told.try_send(.Ended(p.ticket))
 }
 
@@ -368,6 +391,10 @@ priv fn Solo.look(mut p: Solo, news: std.sync.Channel<News>, told: std.sync.Chan
     }
     p.hear(ring)
     p.arrive()
+    if p.ending > 0 && std.sys.Clock.now() - p.ending > 400_000_000 {
+        p.ending = 0
+        sound.note(.Over)
+    }
     if p.begun && p.on {
         p.from_ms = p.place()
         let n = p.s.now()
@@ -458,6 +485,7 @@ pub fn solo_on(silent: bool, config: soloist.Config, inbox: std.sync.Channel<ToS
                     p.s.forget()
                     p.hears = .Unknown
                 }
+                .Lend(on) => p.lend(on)
                 .Player(m) => if m is .Order { o, nth } {
                     p.nth = nth
                     p.obey(o)

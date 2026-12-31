@@ -64,7 +64,7 @@ pub fn scene(name: str) -> Vec<(u64, Msg)> {
 namespace bloodify.fake
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, ui.WindowHost, ui.MacUnsafeHost, bloodify.MacAny, bloodify.MacWindow, visuals.metal.Mtl, std.tasks.PoolTasks, sound.Mac, librespot.MacCalls, soloist.Mac, librespot.Web.Mac } {
+    provide { std.sys.Host, ui.WindowHost, ui.MacUnsafeHost, bloodify.MacAny, bloodify.MacWindow, visuals.metal.Mtl, std.tasks.PoolTasks, sound.Mac, dj.Mac, librespot.MacCalls, soloist.Mac, librespot.Web.Mac } {
         let a = std.os.args()
         if a.len() < 3 { return 2 }
         let port = std.num.parse_u64(std.sys.Env.var("FAKE_PORT") ?? "") ?? 0

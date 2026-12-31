@@ -1,0 +1,182 @@
+/// The DJ mode in the real app: real keys and clicks, the real player against the pretended Spotify, the real decks into a
+/// speaker that nobody hears. The song is `beat.ogg`, 124 beats a minute.
+namespace bloodify.real
+
+priv const BEAT: f64 = 60.0 * 44_100.0 / 124.0
+priv fn at(d: dj.Deck) -> u64 { std.f64.max(d.pos, 0.0).to_u64() * 10 / 441 }
+priv fn close_to(a: f64, b: f64, by: f64) -> bool { std.f64.abs(a - b) < by }
+
+fn Run.decks(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand, std.sys.Stdio } {
+    if Hand.ready() == 0 { return true }
+    let (a, b) = (s.dj.deck(.A), s.dj.deck(.B))
+    if ms < r.due { return true }
+    r.due = ms + 400
+    r.step += 1
+    match r.step {
+        1 => {
+            click(100.0, line_of(s, bloodify.LIKED))
+            r.due = ms + 900
+        }
+        2 => {
+            click(600.0, row_y(s, 1))
+            Hand.mouse(1, 600.0, row_y(s, 1), 2, 0)
+            Hand.mouse(2, 600.0, row_y(s, 1), 2, 0)
+            r.due = ms + 3000
+        }
+        3 => {
+            r.says("a song plays", s.play.on && s.play.at_ms > 1000, "${s.play.on} ${s.play.at_ms} ${s.play.trouble}")
+            r.goal = s.play.at_ms
+            r.at = ms
+            Hand.key("d", 2, 0)
+            r.due = ms + 2000
+        }
+        4 => {
+            r.says("D opens the decks", s.dj.on && !s.dj.opening, "${s.dj.on} ${s.dj.opening}")
+            r.says("the song goes on there, at its place", a.playing && close_to(at(a).to_f64(), (r.goal + ms - r.at).to_f64(), 450.0), "${a.playing} at ${at(a)}, not ${r.goal + ms - r.at}, room ${s.dj.lead(.A)}")
+            r.due = ms + 9000
+        }
+        5 => {
+            r.says("without a gap", a.playing && close_to(at(a).to_f64(), (r.goal + ms - r.at).to_f64(), 450.0) && !a.held && !a.thirsty, "${a.playing} at ${at(a)}, not ${r.goal + ms - r.at}")
+            r.says("the beat is found", close_to(a.period, BEAT, BEAT * 0.004), "${a.period}, not $BEAT")
+            r.says("the queue's next song lies on the other deck", s.dj.has(.B) && !b.playing && s.dj.lead(.B) > 5.0, "${s.dj.has(.B)} ${b.playing} ${s.dj.lead(.B)} ${s.dj.of(.B).trouble}")
+            Hand.key("l", 37, 0)
+            r.due = ms + 3500
+        }
+        6 => {
+            r.says("L goes round in four beats", a.looping && close_to(a.end - a.start, 4.0 * BEAT, 300.0) && a.pos >= a.start - 100.0 && a.pos <= a.end + 100.0, "${a.looping} ${a.start} ${a.end} at ${a.pos}")
+            Hand.key("l", 37, 0)
+        }
+        7 => {
+            r.says("L goes on again", !a.looping && a.playing, "${a.looping} ${a.playing}")
+            // The record under the hand: it stands still, however long it is held.
+            press(0, 122.0, 100.0, 0)
+            press(1, 122.0, 100.0, 0)
+        }
+        8 => {
+            r.says("a hand on the record stops it", a.touched, "${a.touched}")
+            r.from = a.pos
+        }
+        9 => {
+            r.says("and it stands still", close_to(a.pos, r.from, 400.0), "${a.pos} after ${r.from}")
+            // A quarter of a turn on, clockwise.
+            for k in 1u64..=6 { let w = k.to_f64() / 6.0 * 1.5708; press(3, 122.0 + 57.0 * w.sin(), 157.0 - 57.0 * w.cos(), 0) }
+            r.due = ms + 300
+        }
+        10 => {
+            r.says("a turn of the record moves the song", a.touched && close_to(a.pos - r.from, 44_100.0 * 1.8 / 4.0, 3500.0), "${a.pos - r.from}")
+            press(2, 179.0, 157.0, 0)
+            r.due = ms + 900
+        }
+        11 => {
+            r.says("let go, it plays on", a.playing && !a.touched, "${a.playing} ${a.touched}")
+            r.note = if s.dj_song(.B) is .Some(x) { x.uri.clone() } else { "" }
+            r.off = s.queue.len().to_f32()
+            Hand.key("n", 45, 0)
+            r.due = ms + 3000
+        }
+        12 => {
+            r.says("N mixes the next one in", a.playing && b.playing && s.dj.mix.fading, "${a.playing} ${b.playing} ${s.dj.mix.fading}")
+            r.says("at the same tempo, beat on beat", close_to(b.period / b.tempo, a.period / a.tempo, 40.0) && b.sync, "${b.period / b.tempo} ${a.period / a.tempo} ${b.sync}")
+            let off = (b.pos - b.anchor) / b.period - (a.pos - a.anchor) / a.period
+            r.says("the beats fall together", close_to(off, std.f64.round(off), 0.03), "$off")
+            r.due = ms + 7000
+        }
+        13 => {
+            r.says("then the first one has gone", !a.playing && b.playing && s.dj.front is .B, "${a.playing} ${b.playing}")
+            r.says("and the queue has gone on", s.play.song is .Some(n) && s.lib.songs.get(n).uri == r.note, "another song")
+            Hand.key("s", 1, 0)
+        }
+        14 => {
+            r.says("S goes to the samples, of the deck that is heard", (s.dj.tab is .Sample) && (s.dj.at is .B), "no")
+            // Eight pads from the next eight beats, of what is here by now.
+            r.due = ms + 3000
+        }
+        15 => Hand.key("c", 8, 0)
+        16 => {
+            r.says("C chops eight pads", !s.dj.of(.B).pads.any({ p => p is .None }), "not all")
+            r.from = if s.dj.of(.B).pads[2] is .Some((x, _)) { x } else { 0.0 }
+            Hand.key("3", 20, 0)
+            r.due = ms + 120
+        }
+        17 => {
+            r.says("3 plays the third", b.pad == .Some(2) && b.pos >= r.from - 200.0 && b.pos < r.from + BEAT + 200.0, "${b.pos} from ${r.from}")
+            r.due = ms + 900
+        }
+        18 => {
+            // A piece, pulled out over the wave.
+            press(0, 300.0, 250.0, 0)
+            press(1, 300.0, 250.0, 0)
+            for k in 1u64..=6 { press(3, 300.0 + 60.0 * k.to_f64(), 250.0, 0) }
+            press(2, 660.0, 250.0, 0)
+        }
+        19 => {
+            let per = s.dj.span * 44_100.0 / 1224.0
+            let part = (b.start - b.anchor) / b.period * 2.0
+            r.says("a pull over the wave marks a piece", close_to(b.end - b.start, 360.0 * per, BEAT * 0.6), "${b.end - b.start}, about ${360.0 * per}")
+            r.says("that begins on a beat", close_to(part, std.f64.round(part), 0.02), "$part")
+            r.from = b.end
+            // Its end, a bit further.
+            let x = 28.0 + (b.end - s.dj.view) / per
+            press(0, x, 250.0, 0)
+            press(1, x, 250.0, 0)
+            for k in 1u64..=6 { press(3, x + 20.0 * k.to_f64(), 250.0, 0) }
+            press(2, x + 120.0, 250.0, 0)
+        }
+        20 => {
+            let per = s.dj.span * 44_100.0 / 1224.0
+            r.says("its end can be pulled", close_to(b.end - r.from, 120.0 * per, BEAT * 0.6), "${b.end - r.from}, about ${120.0 * per}")
+            Hand.key("k", 40, 0)
+        }
+        21 => {
+            r.says("K keeps the cut", s.dj.cuts.len() == 1 && (s.dj.shelf is .Cuts), "${s.dj.cuts.len()}")
+            r.says("a pad that plays once stops after it", !b.playing, "${b.playing}")
+            Hand.key("l", 37, 0)
+            Hand.key(" ", 49, 0)
+            r.due = ms + 5500
+        }
+        22 => {
+            r.says("L goes round in the piece", b.looping && b.playing && b.pos >= b.start - 100.0 && b.pos <= b.end + 100.0, "${b.looping} ${b.playing} ${b.start} ${b.end} at ${b.pos}")
+            Hand.key("l", 37, 0)
+            r.due = ms + 700
+        }
+        23 => {
+            r.goal = at(b)
+            r.at = ms
+            Hand.key("d", 2, 0)
+            r.due = ms + 3000
+        }
+        24 => {
+            r.says("D goes back", !s.dj.on, "still there")
+            r.says("and the player goes on at the place", s.play.on && !s.play.loading && close_to(s.play.at_ms.to_f64(), (r.goal + ms - r.at).to_f64(), 1200.0), "${s.play.on} ${s.play.loading} at ${s.play.at_ms}, not ${r.goal + ms - r.at}; ${s.play.trouble}")
+            r.at = s.play.at_ms
+            r.due = ms + 2000
+        }
+        25 => {
+            r.says("and is heard", close_to((s.play.at_ms - r.at).to_f64(), 2000.0, 400.0), "${s.play.at_ms - r.at}")
+            // And once more, paused.
+            Hand.key(" ", 49, 0)
+        }
+        26 => {
+            r.goal = s.play.at_ms
+            Hand.key("d", 2, 0)
+            r.due = ms + 3000
+        }
+        27 => {
+            r.says("a paused song waits on the deck", s.dj.on && s.dj.has(.A) && !a.playing && close_to(at(a).to_f64(), r.goal.to_f64(), 400.0), "${s.dj.has(.A)} ${a.playing} ${at(a)}, not ${r.goal} ${s.dj.of(.A).trouble}")
+            Hand.key(" ", 49, 0)
+            r.due = ms + 1500
+        }
+        28 => {
+            r.says("Space plays it", a.playing && at(a) > r.goal + 700, "${a.playing} ${at(a)}")
+            Hand.key(" ", 49, 0)
+        }
+        29 => {
+            r.says("and pauses it", !a.playing, "${a.playing}")
+            Hand.key("d", 2, 0)
+            r.due = ms + 1200
+        }
+        30 => r.says("back, it is still paused", !s.dj.on && !s.play.on, "${s.dj.on} ${s.play.on}")
+        _ => return false
+    }
+    true
+}

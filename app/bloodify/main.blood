@@ -83,12 +83,13 @@ struct Lines {
     mini_at: (u64, u64)
     /// When the pointer was at the song's line.
     near: u64 = 0
+    dj: DjLine = DjLine {}
 }
 /// Its cover's pixels, of Spotify's largest picture. A size of its own, as the window's are multiples of 64.
 const MINI_ART: u32 = 608
 
 /// `each` is called in every round with the milliseconds since the start and answers whether to go on; tests use it.
-pub fn run_app(move mode: Mode, each: (u64, State) -> bool) -> u8 needs { librespot.World, librespot.MacCalls, soloist.Mac, std.sys.Process, MacAny, MacWindow, ui.WindowHost, ui.MacUnsafeHost, visuals.metal.Mtl, sound.Mac, std.tasks.Tasks, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+pub fn run_app(move mode: Mode, each: (u64, State) -> bool) -> u8 needs { librespot.World, librespot.MacCalls, soloist.Mac, std.sys.Process, MacAny, MacWindow, ui.WindowHost, ui.MacUnsafeHost, visuals.metal.Mtl, sound.Mac, dj.Mac, std.tasks.Tasks, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     let began = std.sys.Clock.now()
     let d = dirs(mode)
     let news: std.sync.Channel<News> = std.sync.Channel.unbounded()
@@ -109,6 +110,8 @@ pub fn run_app(move mode: Mode, each: (u64, State) -> bool) -> u8 needs { libres
     defer std.sync.Channel.release(move solo)
     let screen: std.sync.Channel<ToScreen> = std.sync.Channel.unbounded()
     defer std.sync.Channel.release(move screen)
+    let booth = DjWires { hands: std.sync.Channel.unbounded(), desk: std.sync.Channel.unbounded(), news: std.sync.Channel.unbounded() }
+    defer DjWires.release(move booth)
     let now = std.sync.Mutex.new(Now {})
     defer { let _ = std.sync.Mutex.into_inner(move now) }
     let ring = std.sync.Mutex.new(Ring.new())
@@ -134,12 +137,15 @@ pub fn run_app(move mode: Mode, each: (u64, State) -> bool) -> u8 needs { libres
         let t5 = fork { solo_on(quiet, soloist.Config { name: device.clone(), folder: "${d.state}/soloist", cache: "${d.cache}/soloist", entry: if quiet { "Bloodify Soloist test" } else { "Bloodify Soloist" }, testing: quiet }, solo, news, told, now, ring) { MacAny.wake() } }
         let t7 = fork { provide { visuals.metal.Mtl } { screen_on(d.visuals, screen, news, now, ring, frame) { MacAny.wake() } } }
 
+        let t8 = fork { provide { dj.Mac, sound.Mac } { dj_hands_on(booth.hands, booth.news) { MacAny.wake() } } }
+        let t9 = fork { provide { dj.Mac, sound.Mac } { dj_desk_on(quiet, booth.desk, booth.news) { MacAny.wake() } } }
+
         if s.place is .List(u) { let _ = library.try_send(.Ask(.List(u.clone()))) }
         s.tell_volume()
         s.tell_eq()
         let _ = chores.try_send(.Files(.Folders(s.folders.clone())))
 
-        out = window_loop(mode, d, mut s, began, news, told, deck, late, library, chores, painted, screen, solo, now, frame, each)
+        out = window_loop(mode, d, mut s, began, news, told, deck, late, library, chores, painted, screen, solo, now, frame, booth, each)
 
         s.ended(d.state)
         // Nobody waits for the network when the person has said goodbye.
@@ -152,6 +158,7 @@ pub fn run_app(move mode: Mode, each: (u64, State) -> bool) -> u8 needs { libres
         let _ = library.try_send(.Quit)
         let _ = screen.try_send(.Quit)
         let _ = solo.try_send(.Quit)
+        booth.quit()
         std.sync.Channel.close(chores)
         std.sync.Channel.close(late)
         let _ = t0.join()
@@ -161,14 +168,16 @@ pub fn run_app(move mode: Mode, each: (u64, State) -> bool) -> u8 needs { libres
         let _ = t4.join()
         let _ = t7.join()
         let _ = t5.join()
+        let _ = t8.join()
+        let _ = t9.join()
     }
     out
 }
 
 priv fn window_loop(
     mode: Mode, d: Dirs, mut s: State, began: u64, news: std.sync.Channel<News>, told: std.sync.Channel<Told>, deck: std.sync.Channel<ToPlayer>, late: std.sync.Channel<ToPlayer>, library: std.sync.Channel<ToLibrary>, chores: std.sync.Channel<Chore>,
-    painted: std.sync.Channel<Painted>, screen: std.sync.Channel<ToScreen>, solo: std.sync.Channel<ToSolo>, now: std.sync.Mutex<Now>, frame: std.sync.Mutex<Frame>, each: (u64, State) -> bool,
-) -> u8 needs { MacAny, MacWindow, ui.WindowHost, ui.MacUnsafeHost, std.sys.Clock, std.sys.Stdio } {
+    painted: std.sync.Channel<Painted>, screen: std.sync.Channel<ToScreen>, solo: std.sync.Channel<ToSolo>, now: std.sync.Mutex<Now>, frame: std.sync.Mutex<Frame>, booth: DjWires, each: (u64, State) -> bool,
+) -> u8 needs { dj.Mac, MacAny, MacWindow, ui.WindowHost, ui.MacUnsafeHost, std.sys.Clock, std.sys.Stdio } {
     let bare = mode.quiet && !mode.window
     MacWindow.before()
     let r = if bare { ui.app.Runner.open_headless<ui.app.Main, Msg>() } else { ui.app.Runner.open<ui.app.Main, Msg>() }
@@ -257,6 +266,7 @@ priv fn window_loop(
                 if fading { sh.every("fade", std.time.millis(8), .Nothing) }
                 if s.video.step is .Looking { sh.every("video-look", std.time.millis(100), .Tick) }
                 if s.video.step is .Pausing | .Returning { sh.every("video-turn", std.time.millis(16), .Tick) }
+                if s.dj.on { sh.every("dj", std.time.millis(if s.dj.moves() { 16 } else { 100 }), .Tick) }
                 if s.play.loading { sh.every("load", std.time.seconds(1), .Waited) }
                 if ticking { sh.every("clock", std.time.millis(if bare { 250 } else { 125 }), .Tick) }
             },
@@ -324,7 +334,7 @@ priv fn window_loop(
         let _ = told.drain(mut ts)
         for x in ts {
             if x is .Primed && s.went[1] == 0 { s.went[1] = (t - began) / 1_000_000 }
-            s.told(x, mut cmds)
+            if s.dj.on { s.dj_told(x, t, mut cmds) } else { s.told(x, mut cmds) }
             changed = true
         }
         let ns: Vec<News> = []
@@ -341,6 +351,7 @@ priv fn window_loop(
         if !mode.quiet || mode.video {
             if s.video_turn(n, if s.solo.now { l.solo_nth } else { l.hands.nth }, std.sys.Clock.now(), MacAny.visible() != 0, mut cmds) { changed = true }
         }
+        if l.dj.turn(mut s, booth, t, mut cmds) { changed = true }
         // Messages that these want later go the usual way.
         while cmds.pop() is .Some(e) {
             if e is .After { delay_ns, msg } {
@@ -397,6 +408,7 @@ priv fn window_loop(
 
         // What the state wants of the others
         if s.asks.any({ a => a is .Library }) { look.covers.forget_missing() }
+        if mode.lag > 0 { l.dj.pass(mut s, booth, solo, late, bare) } else { l.dj.pass(mut s, booth, solo, deck, bare) }
         s.for_solo(solo, mut l.solo_nth)
         now.with { mut x => x.solo = s.solo.now }
         if mode.lag > 0 { l.hands.pass(mut s, library, late, chores) } else { l.hands.pass(mut s, library, deck, chores) }
@@ -454,6 +466,7 @@ priv fn window_loop(
         }
         if !mode.quiet { l.tell_mac(s, chores, t) }
         if !bare { l.tell_mini(mut s, d, chores, t) }
+        l.dj.keep(s, d.state, chores, bare, t)
         l.keeper.turn(s, d.state, chores, t)
         if l.keeper.is_quiet(t) && l.forgetter.turn(mut s) is .Some((lists, songs)) {
             let _ = library.try_send(.Forget { lists, songs })
@@ -686,7 +699,7 @@ pub fn pretend_on(inbox: std.sync.Channel<ToLibrary>, news: std.sync.Channel<New
 pub const KEEP_SONGS: u64 = 500_000_000
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.tasks.PoolTasks, sound.Mac, librespot.MacCalls, librespot.Web.Mac, librespot.Vault.Mac("Bloodify", false), soloist.Mac, ui.WindowHost, ui.MacUnsafeHost, MacAny, Trail, MacWindow, visuals.metal.Mtl } {
+    provide { std.sys.Host, std.tasks.PoolTasks, sound.Mac, dj.Mac, librespot.MacCalls, librespot.Web.Mac, librespot.Vault.Mac("Bloodify", false), soloist.Mac, ui.WindowHost, ui.MacUnsafeHost, MacAny, Trail, MacWindow, visuals.metal.Mtl } {
         if MacWindow.alone() == 0 { return 0 }
         let songs = "${std.sys.Env.var("HOME") ?? "/tmp"}/Library/Caches/Bloodify/songs"
         provide { librespot.Disk.Mac(songs, KEEP_SONGS) } { run_app(Mode {}, { _ms, _s => true }) }

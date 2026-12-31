@@ -77,6 +77,7 @@ uint64_t dj_guest(void);
 void dj_do(int32_t deck, int32_t op, double a, double b);
 void dj_set(int32_t deck, int32_t knob, double value); // 0 to 1 with the middle where it does nothing; key in semitones; tempo as a factor
 void dj_pad(int32_t deck, int32_t pad, double start, double end); // start < 0 takes it away
+uint64_t dj_now(void); // the clock that the steps of a hand are told by
 void dj_scratch(int32_t deck, uint64_t at_ns, double frames);     // the hand moved the record so far, at that time
 void dj_fade(int32_t to, double frames, int32_t bass, int32_t stop); // goes over to that deck; bass: changes places halfway; stop: the other pauses then
 void dj_deck_look(int32_t deck, struct dj_deck_state *out);
@@ -92,6 +93,7 @@ void dj_wave(int32_t deck, double from, double step, uint8_t *out, size_t bytes)
 // another song, and nothing of the last one counts any more.
 bool dj_tape(int32_t deck, uint64_t frames, double at);
 uint64_t dj_put(int32_t deck, const float *samples, size_t count);
+uint64_t dj_room(int32_t deck); // frames that `dj_put` would take now
 void dj_take(int32_t deck, uint64_t song, double at, int32_t other);
 void dj_whole(int32_t deck, int32_t on); // the song ends where the tape ends
 void dj_eject(int32_t deck);
@@ -120,6 +122,7 @@ uint32_t dj_phones_pull(float *out, uint32_t frames) REALTIME;
 bool dj_phones_on(void) REALTIME;
 
 // pointer.m: the mouse on the record, every step of it with its time.
+void dj_pointer_open(void); // on the main thread
 void dj_pointer_hold(int32_t deck, double frames_per_point); // from now until it is let go; sideways
 void dj_pointer_spin(int32_t deck, double x, double y, double frames_per_turn); // the same around a point, from the window's top left
 void dj_pointer_free(void);

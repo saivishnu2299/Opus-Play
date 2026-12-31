@@ -41,6 +41,8 @@ pub struct Feed {
     priv here: Option<u64> = .None
 }
 
+pub fn Feed.new() -> Feed { Feed {} }
+
 /// Begins to wait for `ticket`: its sound goes on `side` from `from` on. `on`: behind what is there already; or else on a new
 /// tape, which the deck gets as soon as there is a little on it.
 pub fn Feed.expect(mut f: Feed, side: Side, ticket: u64, from: u64, total: u64, on: bool, other: bool) needs { Mac } {
@@ -90,6 +92,9 @@ pub fn Feed.over(mut f: Feed) needs { Mac } {
     }
     f.state = .Idle
 }
+
+/// Whether the deck has it already.
+pub fn Feed.is_taken(f: Feed) -> bool { f.taken }
 
 priv fn Feed.hand_over(mut f: Feed, now: bool) needs { Mac } {
     if f.taken { return }

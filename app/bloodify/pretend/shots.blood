@@ -130,7 +130,7 @@ fn shots() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Stdio }
             load_cover(mut sh, mut look, "pretend:c$n", "app/bloodify/pretend/covers/c$n.jpg")
         }
         let base = pretend_state()
-        let pics: Vec<str> = ["home", "playlist", "liked", "album", "discs", "artist", "artist-wide", "artist-five", "artist-low", "row", "artist-foot", "artist-life", "liked-by", "shelf", "keys", "credits", "search", "search-albums", "search-songs", "lyrics", "lyrics-video", "lyrics-wait", "lyrics-lining", "lyrics-small", "now-video", "mini", "queue", "eq", "menu", "palette", "add", "drag", "dialog", "stage", "stage-words", "stage-look", "welcome", "no-entry", "guest", "search-none", "search-before", "no-list", "bright", "mosaic", "paused", "adder", "songmenu", "tip", "lib-all", "lib-custom", "lib-list", "lib-large", "lib-small", "lib-menu", "covers-only", "wide", "wide-now", "settings", "small", "scripts", "scrolled", "scrolling", "scrolled-narrow", "scrolled-panel", "scrolled-artist", "tint-light", "tint-grey", "folded", "solo-1", "solo-2", "solo-3", "solo-4", "solo-5", "solo-6", "halt-early", "early-page", "halt-account", "halt-now", "halt-slow", "pane", "pane-thin", "small-now"]
+        let pics: Vec<str> = ["home", "playlist", "liked", "album", "discs", "artist", "artist-wide", "artist-five", "artist-low", "row", "artist-foot", "artist-life", "liked-by", "shelf", "keys", "credits", "search", "search-albums", "search-songs", "lyrics", "lyrics-video", "lyrics-wait", "lyrics-lining", "lyrics-small", "now-video", "mini", "queue", "eq", "menu", "palette", "add", "drag", "dialog", "stage", "stage-words", "stage-look", "welcome", "no-entry", "guest", "search-none", "search-before", "no-list", "bright", "mosaic", "paused", "adder", "songmenu", "tip", "lib-all", "lib-custom", "lib-list", "lib-large", "lib-small", "lib-menu", "covers-only", "wide", "wide-now", "settings", "small", "scripts", "scrolled", "scrolling", "scrolled-narrow", "scrolled-panel", "scrolled-artist", "tint-light", "tint-grey", "folded", "solo-1", "solo-2", "solo-3", "solo-4", "solo-5", "solo-6", "halt-early", "early-page", "halt-account", "halt-now", "halt-slow", "pane", "pane-thin", "small-now", "dj-mix", "dj-mixing", "dj-coming", "dj-queue", "dj-find", "dj-empty", "dj-sample", "dj-cuts", "dj-setup", "dj-mix-small", "dj-sample-small"]
         for name in only { if name.starts_with("tip:") { pics.push(name.clone()) } }
         for name in only { if name.starts_with("film:") {
             let s = base.clone()
@@ -185,6 +185,7 @@ pub fn pretend_screen(mut s: State, name: str) {
 }
 
 priv fn screen_of(mut s: State, name: str) {
+    if name.starts_with("dj-") { pretend_dj(mut s, name) }
     match name {
         "playlist" => {
             s.place = .List("spotify:playlist:p0")

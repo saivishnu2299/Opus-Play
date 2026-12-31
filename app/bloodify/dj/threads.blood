@@ -1,0 +1,270 @@
+/// The DJ mode's two threads. The one is the hands: it hears the controllers and takes the player's samples to the tapes, and
+/// never does anything that lasts. The other one is the desk: the speaker, files, the beat, the headphones.
+namespace bloodify
+
+/// What the hands are told.
+pub enum ToHands {
+    On { on: bool, solo: bool }
+    /// A song's sound is about to come, see `dj.Feed.expect`. With `play` the deck starts as soon as it has it.
+    Expect { side: dj.Side, ticket: u64, from: u64, total: u64, on: bool, other: bool, play: bool }
+    Halt
+    /// What was learned of the controllers.
+    Controls(Vec<str>)
+    Learn(Option<(dj.Control, dj.Side)>)
+    Quit
+}
+
+pub enum ToDesk {
+    Open { volume: f64 }
+    Close
+    Volume(f64)
+    /// A song of this Mac, whole. The deck begins at the frame `at`.
+    File { side: dj.Side, ticket: u64, path: str, at: u64 }
+    /// The beat of what has this number is known, and not looked for.
+    Known { side: dj.Side, ticket: u64, beat: dj.Beat }
+    /// Where the headphones are; "" for nowhere.
+    Phones { uid: str, first: u64 }
+    Outputs
+    Quit
+}
+
+pub enum DjNews {
+    /// The decks sound from now on.
+    Ready
+    Trouble(str)
+    Unplugged
+    Act(dj.Act)
+    Controls(Vec<str>)
+    /// How the stream stands that was asked for last.
+    Stream { ticket: u64, state: dj.FeedState }
+    Beat { side: dj.Side, ticket: u64, beat: dj.Beat }
+    NoFile { ticket: u64, why: str }
+    Outputs(Vec<dj.Output>)
+    PhonesFailed
+}
+
+priv const PIECE: u64 = 4096
+
+pub fn dj_hands_on(inbox: std.sync.Channel<ToHands>, news: std.sync.Channel<DjNews>, wake: () -> ()) needs { dj.Mac, sound.Mac } {
+    let hands = dj.Hands.new([])
+    let feed = dj.Feed.new()
+    let (on, solo, play) = (false, false, false)
+    let was: (u64, dj.FeedState) = (0, .Idle)
+    let buf: Vec<f32> = Vec.filled(PIECE * 2, 0.0)
+    loop {
+        // A controller's message ends the wait at once.
+        if on { dj.wait(if play { 1_000_000 } else { 5_000_000 }) }
+        let m = inbox.recv_timeout(if on { 0 } else { 3_600_000_000_000 })
+        if m is .Err(.Closed) { return }
+        let got = std.Result.ok(move m)
+        // What is expected has to be known before the first of it is read.
+        for _ in 0u64..24 {
+            while move got is .Some(x) {
+                match move x {
+                    .Quit => return
+                    .On { on: is, solo: its } => {
+                        on = is
+                        solo = its
+                        play = false
+                        feed.stop()
+                    }
+                    .Expect { side, ticket, from, total, on: goes_on, other, play: at_once } => {
+                        feed.expect(side, ticket, from, total, goes_on, other)
+                        play = at_once
+                    }
+                    .Halt => {
+                        feed.stop()
+                        play = false
+                    }
+                    .Controls(lines) => hands = dj.Hands.new(dj.read(lines))
+                    .Learn(what) => hands.learning = what
+                }
+                got = std.Result.ok(inbox.try_recv())
+            }
+            if !on { break }
+            // Our own player waits until there is room; Soloist goes on whether we listen or not.
+            if feed.state is .Flowing && feed.side.room() < 2 * PIECE { if solo { feed.stop() } else { break } }
+            match sound.lent_read(mut buf) {
+                .Nothing => break
+                .Samples(n) => feed.put(buf[0..n * 2])
+                .Note(n) => feed.note(n)
+            }
+            if play && feed.is_taken() {
+                feed.side.does(.Play { on_beat: false })
+                play = false
+            }
+            got = std.Result.ok(inbox.try_recv())
+        }
+        if !on { continue }
+        let new = false
+        for a in hands.turn() {
+            if a is .Learned { let _ = news.try_send(.Controls(dj.written(hands.mine))) }
+            let _ = news.try_send(.Act(a))
+            new = true
+        }
+        let is = (feed.ticket, feed.state)
+        if is.0 != was.0 || is.1 != was.1 {
+            // A feed that was stopped has forgotten whose it was.
+            let _ = news.try_send(.Stream { ticket: if is.0 == 0 { was.0 } else { is.0 }, state: is.1 })
+            was = is
+            new = true
+        }
+        if new { wake() }
+    }
+}
+
+/// What the desk knows of the beat on one deck.
+priv struct Ear { ticket: u64 = 0, beat: dj.Beat = dj.Beat {}, sure: bool = false, looked: f64 = 0.0 }
+
+/// Listens for the beat until it has heard it in half a minute of sound.
+priv fn Ear.turn(mut e: Ear, side: dj.Side) -> bool needs { dj.Mac } {
+    let d = side.look()
+    if d.song != e.ticket { e = Ear { ticket: d.song } }
+    if d.song == 0 || e.sure || d.touched { return false }
+    let has = std.f64.min(d.hi - d.lo, 31.0 * dj.RATE)
+    // A few seconds more each time.
+    if has < 6.0 * dj.RATE || has < e.looked * 1.25 && has < 30.0 * dj.RATE { return false }
+    e.looked = has
+    let b = side.listen()
+    e.sure = has >= 30.0 * dj.RATE || d.whole
+    if b.period <= 0.0 || b.sure < 0.12 || e.beat.keeps(b) { return false }
+    e.beat = b
+    side.grid(b)
+    true
+}
+
+priv linear struct Plinth { speaker: Option<sound.Speaker> }
+priv fn Plinth.shut(mut k: Plinth) needs { dj.Mac, sound.Mac } {
+    dj.phones_close()
+    if k.speaker is .Some(s) { s.guest(0) }
+    dj.close()
+    let old = std.mem.replace(mut k.speaker, .None)
+    if move old is .Some(o) { sound.Speaker.close(move o) }
+}
+priv fn Plinth.close(move k: Plinth) needs { dj.Mac, sound.Mac } {
+    k.shut()
+    let Plinth { speaker } = move k
+    if move speaker is .Some(o) { sound.Speaker.close(move o) }
+}
+
+pub fn dj_desk_on(silent: bool, inbox: std.sync.Channel<ToDesk>, news: std.sync.Channel<DjNews>, wake: () -> ()) needs { dj.Mac, sound.Mac, std.sys.Clock } {
+    let k = Plinth { speaker: .None }
+    let ears = [Ear {}, Ear {}]
+    let next: u64 = 0
+    let clock = std.sys.Clock.now()
+    let out: Vec<f32> = Vec.filled(4410 * 2, 0.0)
+    defer Plinth.close(move k)
+    loop {
+        let m = inbox.recv_timeout(if k.speaker is .None { 3_600_000_000_000 } else if silent { 8_000_000 } else { 120_000_000 })
+        if m is .Err(.Closed) { return }
+        let got = std.Result.ok(move m)
+        while move got is .Some(x) {
+            match move x {
+                .Quit => return
+                .Open { volume } => if k.speaker is .None {
+                    let made = try { Option.Some(if silent { sound.Speaker.silent(sound.ROOM)? } else { sound.Speaker.open(sound.ROOM)? }) } catch { e => {
+                        let _ = news.try_send(.Trouble("$e"))
+                        .None
+                    } }
+                    if move made is .Some(s) {
+                        s.volume(volume)
+                        dj.open(s)
+                        s.resume()
+                        let old = std.mem.replace(mut k.speaker, .Some(move s))
+                        if move old is .Some(o) { sound.Speaker.close(move o) }
+                        ears = [Ear {}, Ear {}]
+                        clock = std.sys.Clock.now()
+                        let _ = news.try_send(.Ready)
+                    }
+                    wake()
+                }
+                .Close => {
+                    if k.speaker is .Some(s) {
+                        // It goes softly.
+                        s.pause()
+                        std.sys.Clock.sleep(std.time.millis(40))
+                    }
+                    k.shut()
+                }
+                .Volume(x) => if k.speaker is .Some(s) { s.volume(x) }
+                .File { side, ticket, path, at } => {
+                    if read_whole(side, ticket, path, at) is .Some(why) { let _ = news.try_send(.NoFile { ticket, why }) }
+                    wake()
+                }
+                .Known { side, ticket, beat } => {
+                    ears[side.index()] = Ear { ticket, beat, sure: true }
+                    side.grid(beat)
+                }
+                .Phones { uid, first } => if uid.is_empty() { dj.phones_close() } else if dj.phones_open(uid, first) != 0 {
+                    let _ = news.try_send(.PhonesFailed)
+                    wake()
+                }
+                .Outputs => {
+                    let _ = news.try_send(.Outputs(dj.outputs()))
+                    wake()
+                }
+            }
+            got = std.Result.ok(inbox.try_recv())
+        }
+        let t = std.sys.Clock.now()
+        if silent {
+            let n = std.num.min((t - clock) * 441 / 10_000_000, 4410)
+            clock += n * 10_000_000 / 441
+            if n > 0 && k.speaker is .Some(s) { s.pull(mut out.items.slice_mut(0, n * 2), dj.clock()) }
+        }
+        let .Some(s) = k.speaker else { continue }
+        if s.state().unplugged {
+            // Nobody's ears are there any more. The next Play finds the new output.
+            for side in [dj.Side.A, dj.Side.B] { side.does(.Pause) }
+            s.resume()
+            let _ = news.try_send(.Unplugged)
+            wake()
+        }
+        if t < next { continue }
+        next = t + 250_000_000
+        dj.tidy()
+        for side in [dj.Side.A, dj.Side.B] {
+            let i = side.index()
+            if ears[i].turn(side) {
+                let _ = news.try_send(.Beat { side, ticket: ears[i].ticket, beat: ears[i].beat })
+                wake()
+            }
+        }
+    }
+}
+
+/// Takes a file to the deck, as far as it goes. The deck has it after the first seconds. Answers what went wrong.
+priv fn read_whole(side: dj.Side, ticket: u64, path: str, at: u64) -> Option<str> needs { dj.Mac, sound.Mac } {
+    let made = try { Option.Some(sound.File.open(path)?) } catch { e => return .Some("$e") }
+    let why: Option<str> = .None
+    if move made is .Some(f) {
+        // Of a very long one the part around the place.
+        let long = f.length()
+        let from = if long <= dj.FILE_MOST || at < dj.FILE_MOST / 2 { 0 } else { std.num.min(at - dj.FILE_MOST / 2, long - dj.FILE_MOST) }
+        if from > 0 { f.seek(from) ?? {} }
+        if side.tape(std.num.min(long, dj.FILE_MOST) + 44_100, from) {
+            let block: Vec<f32> = Vec.filled(8192, 0.0)
+            let (taken, n): (bool, u64) = (false, 0)
+            loop {
+                let got: Result<u64, sound.Error> = try f.read(mut block)
+                let k = match got { .Ok(k) => k, .Err(e) => {
+                    why = .Some("$e")
+                    0
+                } }
+                if k == 0 || side.put(block[0..k * 2]) < k {
+                    if k == 0 { side.whole(true) }
+                    break
+                }
+                n += k
+                if !taken && from + n > at + 88_200 {
+                    side.take(ticket, at, true)
+                    taken = true
+                }
+            }
+            if !taken && n > 0 { side.take(ticket, std.num.min(at, from + n - 1), true) }
+            if n == 0 && why is .None { why = .Some("There is no sound in it") }
+        } else { why = .Some("Not enough memory") }
+        sound.File.close(move f)
+    }
+    why
+}

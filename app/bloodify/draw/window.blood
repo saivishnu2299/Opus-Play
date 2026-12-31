@@ -7,6 +7,8 @@ pub fn draw(mut v: ui.View<Msg>, look: Look, s: State) {
     v.stack("window", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ink(BACK)) }) }) { v =>
         if s.who is .Out | .Waiting {
             draw_welcome(mut v, look, s)
+        } else if s.dj.on {
+            draw_dj(mut v, look, s)
         } else if s.stage {
             draw_stage(mut v, look, s)
         } else {
@@ -37,7 +39,7 @@ pub fn draw(mut v: ui.View<Msg>, look: Look, s: State) {
             v.col("low", ui.Box { h: .Fill, justify: .End }) { v => draw_bar(mut v, look, s) }
             draw_theatre(mut v, s)
         }
-        if !(s.who is .Out | .Waiting) && !s.stage && !s.theatre() {
+        if !(s.who is .Out | .Waiting) && !s.stage && !s.dj.on && !s.theatre() {
             draw_edge(mut v, s, 1, s.side_w())
             if s.right_w() > 0.0 && !s.right_alone() { draw_edge(mut v, s, 2, s.w - s.right_w()) }
         }
@@ -60,6 +62,8 @@ fn draw_over(mut v: ui.View<Msg>, look: Look, s: State) {
     if s.adder is .Some(a) { draw_adder(mut v, look, s, a, adder) }
     let palette = opens(mut v, "palette-open", s.palette is .Some(_))
     if s.palette is .Some(p) { draw_palette(mut v, look, s, p, palette) }
+    let setup = opens(mut v, "dj-open", s.dj.on && s.dj.setup)
+    if s.dj.on && s.dj.setup { draw_dj_setup(mut v, s, setup) }
     let solo = opens(mut v, "solo-open", s.solo.open)
     if s.solo.open { draw_solo(mut v, look, s, solo) }
     let dialog = opens(mut v, "dialog-open", s.dialog is .Some(_))
@@ -161,6 +165,11 @@ fn keys(mut v: ui.View<Msg>, s: State) {
         v.key(ch('/'), cmd, .AllKeys)
     }
     if s.palette is .Some(_) || s.dialog is .Some(_) || s.adder is .Some(_) { return }
+    if s.dj.on {
+        dj_keys(mut v, s)
+        return
+    }
+    v.key(ch('d'), none, .Dj(.Toggle))
     v.key(.Space, none, .Toggle)
     v.key(.Left, cmd, .Previous)
     v.key(.Right, cmd, .Next)

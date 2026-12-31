@@ -19,6 +19,8 @@ pub enum ToPlayer {
     NotOpened { uri: str, why: str, passing: bool, refused: Refused = .No }
     /// Only Pi's engine asks for it (`away.blood`).
     Away { gain: f64, hz: f64, slowly: bool }
+    /// Its samples go to the DJ's decks, or to the speaker again. See `sound.lend`.
+    Lend(bool)
     Quit
 }
 
@@ -277,6 +279,7 @@ pub fn Deck.take(mut d: Deck, move m: ToPlayer, ring: std.sync.Mutex<Ring>, erra
     d.tend_next_at = 0
     match move m {
         .Quit => return false
+        .Lend(on) => d.lend(on)
         .Prime { uri, ms } => {
             let idle = (if d.reel is .Some(r) { r.ticket == 0 } else { true }) && (if d.want is .Some(w) { w.ticket == 0 } else { true })
             let has = d.primed == .Some((uri.clone(), ms)) && (d.reel is .Some(_) || d.want is .Some(_))
@@ -575,11 +578,24 @@ priv fn Reel.gain(r: Reel) -> f32 {
     if g.track_peak > 0.01 { std.f32.min(k, 1.0 / g.track_peak) } else { std.f32.min(k, 1.0) }
 }
 
+/// Hands the sound over in the middle of the song, or takes it back.
+priv fn Deck.lend(mut d: Deck, on: bool) needs { sound.Mac } {
+    if on && d.playing && d.started && d.follows is .None && d.speaker is .Some(s) {
+        let heard = s.heard()
+        s.lend(d.heard_ticket, d.base + (if heard > d.began { heard - d.began } else { 0 }))
+        // What was written until now is theirs, and the speaker counts from 0 again.
+        d.base += d.written - d.began
+        d.written = 0
+        d.began = 0
+    } else { sound.lend(on) }
+}
+
 /// Fills the speaker as far as it goes, over the end of one song into the next.
 pub fn Deck.fill(mut d: Deck, ring: std.sync.Mutex<Ring>, errands: std.sync.Channel<ToLibrary>, told: std.sync.Channel<Told>) needs { DeckWorld } {
     // Enough for the speaker's room, and an end to it should a song be made of nothing.
     for _ in 0u64..64 {
         if d.sent < d.block.len() {
+            if d.written == 0 && d.sent == 0 && d.speaker is .Some(s) { s.note(.From { ticket: d.heard_ticket, frame: d.base }) }
             let took: u64 = if d.speaker is .Some(s) { if d.from_away.is_empty() { s.write(d.block[d.sent..d.block.len()]) } else { s.write(d.from_away[d.sent..d.block.len()]) } } else { return }
             if took > 0 { ring.with { mut r => r.add(d.block[d.sent..d.sent + took * 2]) } }
             d.sent += took * 2
