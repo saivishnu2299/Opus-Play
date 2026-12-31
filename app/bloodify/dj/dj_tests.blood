@@ -141,3 +141,22 @@ test "what lies on the decks and what was cut is not forgotten with the lists it
     assert s.dj_song(.B) is .Some(x) && x.uri == had[0]
     assert s.lib.songs.find(had[1]) is .Some(_)
 }
+
+test "a song that plays as fast as it comes gives the stream away when the next one is to be mixed in" {
+    let s = at_decks()
+    let c = ui.Cmds.new<Msg>()
+    s.solo.on = true
+    s.dj_on_(.Load(.A, 1), 1, mut c)
+    s.dj_flow(1_000_000_000)
+    assert s.dj.stream is .Some(x) && (x.side is .A)
+    // It plays, a quarter of a second behind what has come.
+    s.dj.look[0] = dj.Deck { song: s.dj.of(.A).ticket, playing: true, loaded: true, pos: 441_000.0, hi: 452_000.0 }
+    s.dj_on_(.Load(.B, 2), 1, mut c)
+    s.dj_has_enough(.A)
+    s.dj_flow(5_000_000_000)
+    assert s.dj.stream is .Some(x) && (x.side is .A)
+    s.dj_on_(.Mix, 1, mut c)
+    s.dj_has_enough(.A)
+    s.dj_flow(6_000_000_000)
+    assert s.dj.stream is .Some(x) && (x.side is .B)
+}

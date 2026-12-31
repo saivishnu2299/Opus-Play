@@ -78,7 +78,7 @@ fn DjLoad.new() -> DjLoad { DjLoad { outlined: (0, 0), pads: [Option.None for _ 
 pub const OUTLINE: u64 = 400
 
 /// Whose the stream is.
-@derive(Copy) priv struct DjStream { side: dj.Side, ticket: u64, since: u64, state: dj.FeedState, on: bool }
+@derive(Copy) pub struct DjStream { pub side: dj.Side, ticket: u64, since: u64, state: dj.FeedState, on: bool }
 
 @derive(Copy) priv struct Mixing { to: dj.Side, since: u64, ready: u64, fading: bool, faded: u32 }
 
@@ -172,7 +172,7 @@ pub struct Booth {
     /// Where the waves are drawn: the decks tell their place some 90 times a second, and the screen wants it smoother.
     pub seen: [f64; 2] = [0.0, 0.0]
     priv room: [u64; 2] = [0, 0]
-    priv stream: Option<DjStream> = .None
+    pub stream: Option<DjStream> = .None
     priv mixing: Option<Mixing> = .None
     pub auto: bool = true
     pub beats_long: u64 = 16
@@ -480,7 +480,14 @@ priv fn State.dj_stop_stream(mut s: State) {
     if s.solo.now { s.orders.push(.Pause) }
 }
 
-priv fn State.dj_flow(mut s: State, t: u64) {
+/// Whoever was asked for by hand has what it needs once it is well ahead, or plays: Soloist's sound comes no faster than it
+/// is played, so that one never gets ahead, and would keep the stream from the next song for good.
+fn State.dj_has_enough(mut s: State, side: dj.Side) {
+    let d = s.dj.deck(side)
+    if s.dj.has(side) && (d.whole || d.playing || s.dj.lead(side) >= s.dj_enough()) { s.dj.load[side.index()].wanted = false }
+}
+
+fn State.dj_flow(mut s: State, t: u64) {
     if s.dj.opening || s.dj.halted || t < s.dj.quiet_until { return }
     let need = [s.dj_needs(.A), s.dj_needs(.B)]
     if s.dj.stream is .Some(x) {
@@ -698,7 +705,7 @@ priv fn State.dj_tends(mut s: State, side: dj.Side, was: dj.Deck, t: u64, dt: f6
         s.dj.desk.push(.File { side, ticket: s.dj.load[i].ticket, path, at: s.dj.load[i].from })
     }
     if s.dj.load[i].ticket == 0 || !s.dj.has(side) { return }
-    if s.dj.load[i].wanted && (d.whole || s.dj.lead(side) >= s.dj_enough()) { s.dj.load[i].wanted = false }
+    s.dj_has_enough(side)
     if was.song != d.song {
         // It is here. If its beat was found once, nobody has to look for it.
         s.dj.load[i].tries = 0
