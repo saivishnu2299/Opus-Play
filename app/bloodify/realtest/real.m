@@ -587,3 +587,16 @@ void brt_mini_save(const uint8_t *path, uint64_t n) {
         [[r representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:[[NSString alloc] initWithBytes:path length:n encoding:NSUTF8StringEncoding] atomically:YES];
     }
 }
+
+// ---- a controller that isn't there
+#include <CoreMIDI/CoreMIDI.h>
+#include <mach/mach_time.h>
+void brt_midi(int32_t status, int32_t number, int32_t value) {
+    static MIDIClientRef c; static MIDIEndpointRef from;
+    if (!c) { MIDIClientCreate(CFSTR("Opus Play test"), NULL, NULL, &c); MIDISourceCreateWithProtocol(c, CFSTR("Opus Play test deck"), kMIDIProtocol_1_0, &from); }
+    if (!status) return;
+    MIDIEventList l; MIDIEventPacket *p = MIDIEventListInit(&l, kMIDIProtocol_1_0);
+    UInt32 w = 0x20000000u | (UInt32)status << 16 | (UInt32)number << 8 | (UInt32)value;
+    MIDIEventListAdd(&l, sizeof l, p, mach_absolute_time(), 1, &w);
+    MIDIReceivedEventList(from, &l);
+}

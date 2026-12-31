@@ -180,3 +180,157 @@ fn Run.decks(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand, std.s
     }
     true
 }
+
+/// A party: a controller, the queue, and songs that go over into each other by themselves.
+fn Run.party(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand, std.sys.Stdio } {
+    if Hand.ready() == 0 { return true }
+    let (a, b) = (s.dj.deck(.A), s.dj.deck(.B))
+    if ms < r.due { return true }
+    r.due = ms + 400
+    r.step += 1
+    match r.step {
+        1 => {
+            click(100.0, line_of(s, bloodify.LIKED))
+            r.due = ms + 900
+        }
+        2 => {
+            click(600.0, row_y(s, 0))
+            Hand.mouse(1, 600.0, row_y(s, 0), 2, 0)
+            Hand.mouse(2, 600.0, row_y(s, 0), 2, 0)
+            r.due = ms + 2500
+        }
+        3 => {
+            r.says("a song plays", s.play.on && !s.play.loading, "${s.play.on} ${s.play.loading} ${s.play.trouble} ${s.row_count()} rows in ${s.place.key()}, ${if s.song_now() is .Some(x) { x.name.clone() } else { "none" }}")
+            if r.bad > 0 { return false }
+            Hand.key("d", 2, 0)
+            Hand.midi(0, 0, 0)
+            r.due = ms + 9000
+        }
+        4 => {
+            r.says("the decks play", a.playing && s.dj.has(.B), "${a.playing} ${s.dj.has(.B)}")
+            r.says("a controller is there as soon as it is plugged in", s.dj.controllers.contains("Opus Play test deck"), std.text.join(s.dj.controllers, ", "))
+            // The volume of B, and A's bass all the way down.
+            Hand.midi(0xB1, 0x13, 64)
+            Hand.midi(0xB0, 0x0F, 0)
+        }
+        5 => {
+            r.says("its knobs turn ours", close_to(b.volume.to_f64(), 0.5, 0.02) && a.low < 0.01, "${b.volume} ${a.low}")
+            Hand.midi(0xB1, 0x13, 127)
+            Hand.midi(0xB0, 0x0F, 64)
+            // Its wheel: a hand on it, and a twelfth of a turn on.
+            Hand.midi(0x90, 0x36, 127)
+        }
+        6 => {
+            r.says("a hand on its wheel holds the song", a.touched, "${a.touched}")
+            r.from = a.pos
+            for _ in 0u64..60 { Hand.midi(0xB0, 0x22, 65) }
+        }
+        7 => {
+            r.says("and turns it", close_to(a.pos - r.from, 1.8 * 44_100.0 / 12.0, 300.0), "${a.pos - r.from}")
+            Hand.midi(0x90, 0x36, 0)
+            Hand.midi(0x90, 0x0B, 127)
+            Hand.midi(0x90, 0x0B, 0)
+        }
+        8 => {
+            r.says("its Play pauses", !a.playing && !a.touched, "${a.playing}")
+            // Which button is Play can be learned: the window with the names, and Play in it.
+            click(1053.0, 30.0)
+            r.due = ms + 900
+        }
+        9 => {
+            r.says("the slider's button opens the settings", s.dj.setup, "no")
+            click(256.0, 374.0)
+        }
+        10 => {
+            r.says("a name waits for its button", s.dj.learning is .Some(_), "no")
+            Hand.midi(0x92, 0x30, 127)
+            Hand.midi(0x92, 0x30, 0)
+        }
+        11 => {
+            r.says("the button is learned", s.dj.controls.len() == 1 && (s.dj.learning is .None), "${s.dj.controls.len()}")
+            Hand.key("\u{1b}", 53, 0)
+            Hand.midi(0x92, 0x30, 127)
+            Hand.midi(0x92, 0x30, 0)
+            r.due = ms + 700
+        }
+        12 => {
+            r.says("Escape closes the settings", s.dj.on && !s.dj.setup, "${s.dj.on} ${s.dj.setup}")
+            r.says("and it plays", a.playing, "${a.playing}")
+            // Liked Songs, to the third with the knob, over the end.
+            click(242.0, 488.0)
+            r.due = ms + 700
+        }
+        13 => for x in [1i32, 1, 1, 1] { Hand.midi(0xB6, 0x40, x) }
+        14 => {
+            r.says("its knob chooses a song", (s.dj.shelf is .Liked) && s.dj.row == .Some(2), "${s.dj.row ?? 99}")
+            let rows = s.dj_rows()
+            r.note = if rows.len() > 2 { s.lib.songs.get(rows[2]).uri.clone() } else { "" }
+            Hand.midi(0x96, 0x41, 127)
+            r.due = ms + 7000
+        }
+        15 => {
+            r.says("its button sets it next", s.queue.peek(true) is .Some(e) && s.lib.songs.get(e.song).uri == r.note && s.dj_song(.B) is .Some(x) && x.uri == r.note, if s.dj_song(.B) is .Some(x) { x.name.clone() } else { "nothing there" })
+            // Near the end of the song.
+            click(28.0 + 752.0 * 0.78, 361.0)
+            r.due = ms + 2500
+        }
+        16 => {
+            r.says("a press on the song's line goes there, though it wasn't here yet", a.playing && at(a) > 45_000 && at(a) < 53_000, "${a.playing} ${at(a)}")
+            r.due = ms + 15_000
+        }
+        17 => {
+            r.says("near its end the next one comes in by itself", !a.playing && b.playing && (s.dj.front is .B) && s.play.song is .Some(n) && s.lib.songs.get(n).uri == r.note, "${a.playing} ${b.playing}")
+            r.says("and the one after that lies ready", s.dj.has(.A) && s.dj.lead(.A) > 5.0 && s.dj_song(.A) is .Some(x) && x.uri != r.note, "${s.dj.has(.A)} ${s.dj.lead(.A)}")
+            Hand.key("s", 1, 0)
+            Hand.key("l", 37, 0)
+        }
+        18 => {
+            r.from = b.start
+            Hand.key("k", 40, 0)
+            Hand.key("l", 37, 0)
+            r.due = ms + 600
+        }
+        19 => {
+            r.says("four beats of it are kept", s.dj.cuts.len() == 1, "${s.dj.cuts.len()}")
+            Hand.key("n", 45, 0)
+            r.due = ms + 13_000
+        }
+        20 => {
+            // In Sample the next song isn't put there by itself: the deck still has the one that went.
+            r.says("the third song plays", a.playing && !b.playing, "${a.playing} ${b.playing}")
+            // Mix, and the first song next, so that the other deck gets that; then its cut again.
+            Hand.key("s", 1, 0)
+            click(242.0, 488.0)
+            r.due = ms + 700
+        }
+        21 => {
+            Hand.midi(0xB6, 0x40, 1)
+            Hand.midi(0x96, 0x41, 127)
+            r.due = ms + 4500
+        }
+        22 => {
+            r.says("the deck has been cleared for the next one", s.dj_song(.B) is .Some(x) && x.uri != r.note, "the same")
+            Hand.key("s", 1, 0)
+            r.due = ms + 500
+        }
+        23 => {
+            // The last one of the tabs is Cuts.
+            click(422.0, 488.0)
+            r.due = ms + 500
+        }
+        24 => {
+            r.says("the cuts are listed", s.dj_shows_cuts(), "no")
+            click(1215.0, 543.0)
+            r.due = ms + 7000
+        }
+        25 => {
+            r.says("a cut brings its song back and goes round in it", b.looping && b.playing && s.dj_song(.B) is .Some(x) && x.uri == r.note && close_to(b.start, r.from, 2.0), "${b.looping} ${b.playing} ${b.start} ${r.from}")
+            r.says("and is heard over the other song", a.playing && s.dj.mix.cross > 0.3 && s.dj.mix.cross < 0.7, "${a.playing} ${s.dj.mix.cross}")
+            Hand.key("d", 2, 0)
+            r.due = ms + 2500
+        }
+        26 => r.says("D goes back", !s.dj.on && s.play.on && !s.play.loading, "${s.dj.on} ${s.play.on}")
+        _ => return false
+    }
+    true
+}

@@ -60,6 +60,7 @@ pub fn pretend_dj(mut s: State, name: str) {
             s.found = Found { songs: [3u32, 9, 14, 22, 31, 40] }
         }
         "dj-queue" => s.dj.shelf = .Queue
+        "dj-keys" => s.dialog = .Some(.Keys)
         "dj-coming" => {
             s.dj.look[1] = dj.Deck {}
             s.dj.waves[1] = []

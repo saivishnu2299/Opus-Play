@@ -121,6 +121,7 @@ pub fn said(what: i32, value: f64, s: State) -> Msg {
         // What lies over the window goes away first, as with Escape.
         42 => if s.stage || s.dialog is .Some(_) || s.palette is .Some(_) || s.adder is .Some(_) || s.menu is .Some(_) { .Close } else { .Back }
         43 => if s.stage || s.dialog is .Some(_) || s.palette is .Some(_) || s.adder is .Some(_) || s.menu is .Some(_) { .Nothing } else { .Ahead }
+        35 => .Dj(.Toggle)
         36 => .Zoom(1)
         37 => .Zoom(-1)
         38 => .Zoom(0)

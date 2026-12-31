@@ -4,7 +4,7 @@ A Spotify player for the Mac. It plays your Spotify library and the songs on you
 
 It is written in [Blood](https://blood-lang.org), including the Spotify connection and the Ogg Vorbis decoder. The parts only macOS offers (sound output, Keychain, media keys) are C and Objective-C.
 
-Opus Play is a fork of [Bloodify](https://github.com/awesamarth/bloodify) by Awesamarth. It adds music videos with lyrics, and a mini player.
+Opus Play is a fork of [Bloodify](https://github.com/awesamarth/bloodify) by Awesamarth. It adds music videos with lyrics, a mini player, and a DJ mode.
 
 ![Home](docs/home.jpg)
 
@@ -13,6 +13,22 @@ Opus Play is a fork of [Bloodify](https://github.com/awesamarth/bloodify) by Awe
 ## Music videos
 
 **Song | Video** in Now Playing shows the official music video in the place of the cover, or over the whole window (**F**). It finds and lines up the video by itself, without an API key. The lyrics follow the video too: below it, or over it like subtitles. This is still an experiment: [how it works, and what it cannot do](app/bloodify/video/README.md).
+
+## DJ mode
+
+**D** turns the whole window into two decks, and back. What plays goes over to them without a gap, and goes on in the player when you leave.
+
+![Mix](docs/dj-mix.jpg)
+
+- **Mix**, for a party. The next song of the queue lies ready on the other deck. **N** mixes it in on the beat, at the same tempo, bass swapped halfway; with *Auto mix* that happens by itself near the end of each song. Below are your playlists, liked songs, queue and the search, each song with *Set next*, *Sample* and *Play now*.
+- **Sample**, for listening closely. Pull over the wave to mark a piece, loop it, chop it onto eight pads (keys 1 to 8), play it higher or lower without making it faster, or faster without making it higher. *Keep cut* remembers the song and the place, not the sound.
+- The record can be held, turned and scratched, with the mouse or a controller.
+- **MIDI controllers** work when they are plugged in. Pioneer DJ's small ones (DDJ-200, 400, FLX4) are known; every other one learns: press a name, move the part that should do it.
+- The next song can be heard first in headphones: on a second output, or on one ear.
+
+What the decks play is kept in memory only, about a minute and a half of each song, and is gone when you leave. Spotify sends one song at a time, and Soloist no faster than it plays: a song needs some ten seconds before it can be mixed in, and only what was heard or lies ahead by then can be looped at once. When a deck runs out of sound it goes round in its last beats until there is more. Songs from your Mac are there as a whole.
+
+![Sample](docs/dj-sample.jpg)
 
 ## What you need
 
@@ -80,6 +96,7 @@ The library in these pictures is made up.
 | ⌘ L or / | search |
 | ⌘ F | find in this list |
 | V | the visualizer, and back |
+| D | the DJ mode, and back; **?** there shows its own keys |
 | L Q E P | lyrics, queue, equalizer, now playing |
 | S R M | shuffle, repeat, mute |
 | ⇧ ⌘ M | the mini player, and back |
@@ -127,7 +144,7 @@ You need Xcode and Blood 0.0.23 ([how to install Blood](https://blood-lang.org))
     app/bloodify/build.sh          # makes out/Opus Play.app
     app/bloodify/release.sh        # packs it into out/release
 
-[app/bloodify](app/bloodify/README.md) tells how the app is put together. The parts are packages of their own: [librespot](librespot/README.md) (Spotify), [vorbis](vorbis/README.md) (the decoder), [sound](sound/README.md) (speaker, equalizer, files on the Mac) and [visuals](visuals/README.md).
+[app/bloodify](app/bloodify/README.md) tells how the app is put together. The parts are packages of their own: [librespot](librespot/README.md) (Spotify), [vorbis](vorbis/README.md) (the decoder), [sound](sound/README.md) (speaker, equalizer, files on the Mac), [dj](dj/README.md) (the two decks) and [visuals](visuals/README.md).
 
 ## Licence and thanks
 

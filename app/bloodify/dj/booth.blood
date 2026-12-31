@@ -310,12 +310,13 @@ priv fn State.dj_ready(mut s: State, t: u64) {
         s.orders.push(.NoNext)
         return
     }
-    let at = s.play.at_ms
+    // Still loading, it plays as soon as the deck has it.
+    let (at, plays) = (s.play.at_ms, s.play.on && s.play.loading)
     s.play.loading = false
     s.play.on = false
     s.dj.lend = .Some(true)
     s.orders.push(.Stop)
-    let _ = s.dj_put(.A, n, at, false)
+    let _ = s.dj_put(.A, n, at, plays)
 }
 
 /// The player goes on where the deck is; the deck sounds until it does.
@@ -662,7 +663,7 @@ priv fn State.dj_tends(mut s: State, side: dj.Side, was: dj.Deck, t: u64, dt: f6
         s.dj.do_(side, .Jump(c.from.to_f64()))
         s.dj.do_(side, .SetCue(c.from.to_f64()))
         s.dj.do_(side, .Play { on_beat: false })
-        if !s.dj.deck(side.other()).playing { s.dj.does.push(.FadeIn { to: side, frames: 256.0, bass: false, stop: false }) }
+        s.dj_opens(side)
         s.dj_show(c.from.to_f64(), c.to.to_f64())
     }
     // While the stream comes a dry moment is short; while the other deck has it four beats are easier on the ear than one.
@@ -829,7 +830,7 @@ priv fn State.dj_news(mut s: State, x: DjNews, t: u64, mut cmds: ui.Cmds<Msg>) {
     }
 }
 
-priv fn State.dj_keep_beat(mut s: State, uri: str, beat: dj.Beat, exact: bool) {
+fn State.dj_keep_beat(mut s: State, uri: str, beat: dj.Beat, exact: bool) {
     if s.dj.beats.len() > 4000 { s.dj.beats = Map.new() }
     s.dj.beats.insert(uri.clone(), BeatKept { uri: uri.clone(), period: beat.period, anchor: beat.anchor, exact })
     s.dj.rev += 1
@@ -1000,7 +1001,10 @@ fn State.dj_on_(mut s: State, m: DjMsg, t: u64, mut cmds: ui.Cmds<Msg>) {
             if i >= dj.PADS || !s.dj.has(side) { return }
             if s.dj.of(side).pads[i] is .Some((from, _)) {
                 let d = s.dj.deck(side)
-                if from < d.lo || from >= d.hi { s.dj_reach(side, from) } else { s.dj.do_(side, .PadDown(i)) }
+                if from < d.lo || from >= d.hi { s.dj_reach(side, from) } else {
+                    if s.dj.tab is .Sample { s.dj_opens(side) }
+                    s.dj.do_(side, .PadDown(i))
+                }
             } else { s.dj_set_pad(side, i) }
         }
         .PadClear(i) => {
@@ -1110,12 +1114,23 @@ priv fn State.dj_play(mut s: State, side: dj.Side) {
     }
     if s.dj.has(side) {
         let d = s.dj.look[i]
-        if !d.playing && !s.dj.deck(side.other()).playing { s.dj.does.push(.FadeIn { to: side, frames: 256.0, bass: false, stop: false }) }
+        if !d.playing && (s.dj.tab is .Sample || !s.dj.deck(side.other()).playing) { s.dj_opens(side) }
         s.dj.do_(side, .Toggle { on_beat: d.sync })
     } else if s.dj.load[i].ticket != 0 { s.dj.load[i].play = !s.dj.load[i].play } else if s.dj_stage(side) {
         s.dj.load[i].wanted = true
         s.dj.load[i].play = true
     }
+}
+
+/// Whoever plays a sample wants to hear it: alone, or over the song on the other deck. In Mix the crossfader is in the
+/// person's hands.
+priv fn State.dj_opens(mut s: State, side: dj.Side) {
+    if !s.dj.deck(side.other()).playing {
+        if !s.dj.deck(side).playing { s.dj.does.push(.FadeIn { to: side, frames: 256.0, bass: false, stop: false }) }
+        return
+    }
+    let x = s.dj.mix.cross
+    if if side is .A { x > 0.95 } else { x < 0.05 } { s.dj.does.push(.Turn(side, .Cross, 0.5)) }
 }
 
 /// Goes to a frame. Where nothing is in memory the stream goes there first, and the deck plays on until it is here.

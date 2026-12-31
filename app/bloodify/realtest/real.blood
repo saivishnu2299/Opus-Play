@@ -40,6 +40,8 @@ pub shareable extern service Hand {
     fn shown() -> i32 = "brt_shown"
     /// The mini player, when it is open: how wide and high, and how much shows of each of its buttons.
     fn mini(mut out: [f64]) -> i32 = "brt_mini"
+    /// A controller that isn't there says something; with 0 it only gets plugged in.
+    fn midi(status: i32, number: i32, value: i32) = "brt_midi"
     fn mini_press(button: i32) = "brt_mini_press"
     fn mini_point(x: f64, y: f64) = "brt_mini_point"
     fn mini_pull(dx: f64, dy: f64) = "brt_mini_pull"
@@ -1528,6 +1530,7 @@ pub fn main() -> u8 {
         let soak = a.len() > 2 && a[1] == "soak"
         let again = a.len() > 2 && a[1] == "again"
         let decks = a.len() > 1 && a[1] == "decks"
+        let party = a.len() > 1 && a[1] == "party"
         let mode = bloodify.Mode { beat: if rest || limits { 700 } else { 16 }, from_ms: if rest { 9000 } else if lining { 14_000 } else { 0 }, w: if lining { 1470.0 } else if soak || roll { 1662.0 } else if rest { 2560.0 } else { 1280.0 }, h: if lining { 860.0 } else if soak || roll { 961.0 } else if rest { 1300.0 } else { 820.0 }, shot: if rest { std.sys.Env.var("SHOT") ?? "" } else { "" }, lag: if seek { 300 } else { 0 }, quiet: true, window: true, home: a[0].clone(), until_ms: if stall || solo { 400_000 } else if soak { (std.num.parse_u64(a[2]) ?? 5) * 60_000 } else if rest { 39_000 } else if lining { 22_000 } else { 100_000 }, config: if mine { librespot.Config {} } else { librespot.Config { access_point_key: std.sys.Env.var("FAKE_KEY") ?? "" } } }
         let r = std.sync.Mutex.new(Run { note: if tug || lining { a[2].clone() } else if soak && a.len() > 3 { a[3].clone() } else if rest { std.sys.Env.var("LAYERS") ?? "/dev/null" } else { "" }, from: if stall && a.len() > 3 { 1.0 } else { 0.0 }, due: if mine { 12_000 } else if limits { 15_000 } else if !tug && !stall && !solo && a.len() > 3 { std.num.parse_u64(a[3]) ?? 3500 } else { 3500 }, goal: if stall { std.num.parse_u64(a[2]) ?? 60 } else if tug { std.num.parse_u64(a[3]) ?? 0 } else if again || fields && a.len() > 2 { std.num.parse_u64(a[2]) ?? 0 } else { 0 } })
         defer { let _ = std.sync.Mutex.into_inner(move r) }
@@ -1538,7 +1541,7 @@ pub fn main() -> u8 {
             }
         } else { provide { Beside(port, if solo { a[2].clone() } else { "" }), librespot.Disk.Mac("${a[0]}/cache/songs", bloodify.KEEP_SONGS), bloodify.VaultFile("${a[0]}/vault"), librespot.Journal.Stderr(again) } {
             Hand.beat(if rest || roll || tug || limits { 700 } else { 16 })
-            let _ = bloodify.run_app(mode, { ms, s => r.with { mut x => if limits { x.limits(ms, s) } else if seek { x.seek(ms, s) } else if lyrics { x.lyrics(ms, s) } else if stall { x.stall(ms, s) } else if solo { x.solo(ms, s) } else if keys { x.keys(ms, s) } else if mini { x.mini(ms, s) } else if tug { x.tug(ms, s) } else if lining { x.lining(ms, s) } else if sticking { x.sticking(ms, s) } else if asking { x.asking(ms, s) } else if sizing { x.sizing(ms, s) } else if first { x.first(ms, s) } else if sorting { x.sorting(ms, s) } else if fields { x.fields(ms, s) } else if art { x.art(ms, s, again_art) } else if resize { x.resize(ms, s) } else if roll { x.roll(ms, s) } else if soak { x.soak(ms, s) } else if rest { x.rest(ms, s) } else if again { x.again(ms, s) } else if decks { x.decks(ms, s) } else { x.go(ms, s) } } })
+            let _ = bloodify.run_app(mode, { ms, s => r.with { mut x => if limits { x.limits(ms, s) } else if seek { x.seek(ms, s) } else if lyrics { x.lyrics(ms, s) } else if stall { x.stall(ms, s) } else if solo { x.solo(ms, s) } else if keys { x.keys(ms, s) } else if mini { x.mini(ms, s) } else if tug { x.tug(ms, s) } else if lining { x.lining(ms, s) } else if sticking { x.sticking(ms, s) } else if asking { x.asking(ms, s) } else if sizing { x.sizing(ms, s) } else if first { x.first(ms, s) } else if sorting { x.sorting(ms, s) } else if fields { x.fields(ms, s) } else if art { x.art(ms, s, again_art) } else if resize { x.resize(ms, s) } else if roll { x.roll(ms, s) } else if soak { x.soak(ms, s) } else if rest { x.rest(ms, s) } else if again { x.again(ms, s) } else if decks { x.decks(ms, s) } else if party { x.party(ms, s) } else { x.go(ms, s) } } })
         } }
         let bad = r.with { mut x => x.bad }
         if bad == 0 { 0 } else { 1 }

@@ -361,6 +361,8 @@ test "whatever is pressed, typed and rolled, on every page: nothing breaks" (see
     let d = Queue { seed: seed * 7919 + 13 }
     let places: [Place; 6] = [.Home, .Search, .Settings, .List(LIKED), .List("spotify:playlist:p1"), .List("spotify:artist:a1")]
     let (x, y) = (600.0f32, 400.0f32)
+    // Every other time with songs on the decks.
+    if seed % 2 == 1 { pretend_dj(mut r.s, if seed % 4 == 1 { "dj-mix" } else { "dj-sample" }) }
     for i in 0u64..400 {
         if i % 50 == 0 { on(mut r.s, .Go(places[d.dice(6)].clone()), mut ui.Cmds.new<Msg>()) }
         if i % 7 == 0 {

@@ -129,7 +129,7 @@ static void build_menus(void) {
     NSMenu *view = [bar itemAtIndex:3].submenu;
     [view insertItem:[NSMenuItem separatorItem] atIndex:0];
     int at = 0;
-    struct { __unsafe_unretained NSString *t; int tag; } vs[] = { { @"Visualizer", 30 }, { @"Lyrics", 31 }, { @"Queue", 32 }, { @"Equalizer", 33 }, { @"Commands", 34 } };
+    struct { __unsafe_unretained NSString *t; int tag; } vs[] = { { @"Visualizer", 30 }, { @"DJ Mode", 35 }, { @"Lyrics", 31 }, { @"Queue", 32 }, { @"Equalizer", 33 }, { @"Commands", 34 } };
     NSString *zoom[] = { @"Larger", @"Smaller", @"Usual Size" }, *keys[] = { @"+", @"-", @"0" };
     for (int k = 0; k < 3; k++) {
         NSMenuItem *i = [[NSMenuItem alloc] initWithTitle:zoom[k] action:@selector(pick:) keyEquivalent:keys[k]];
@@ -137,8 +137,8 @@ static void build_menus(void) {
         [view insertItem:i atIndex:k];
     }
     [view insertItem:[NSMenuItem separatorItem] atIndex:3];
-    for (int k = 0; k < 5; k++) {
-        NSMenuItem *i = [[NSMenuItem alloc] initWithTitle:vs[k].t action:@selector(pick:) keyEquivalent:k == 4 ? @"k" : @""];
+    for (int k = 0; k < 6; k++) {
+        NSMenuItem *i = [[NSMenuItem alloc] initWithTitle:vs[k].t action:@selector(pick:) keyEquivalent:k == 5 ? @"k" : @""];
         i.target = g_menu; i.tag = vs[k].tag;
         [view insertItem:i atIndex:at++];
     }

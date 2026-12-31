@@ -1,0 +1,43 @@
+namespace bloodify
+
+priv fn at_decks() -> State {
+    let s = pretend_state()
+    s.dj.on = true
+    s.orders = []
+    s
+}
+
+test "a deck that plays keeps its song, and the other one takes it" {
+    let s = at_decks()
+    let c = ui.Cmds.new<Msg>()
+    s.dj.look[0] = dj.Deck { song: 5, playing: true, pos: 0.0, hi: 1e6 }
+    s.dj.load[0] = DjLoad { ticket: 5, song: 0, total: 9_000_000, ..DjLoad.new() }
+    s.dj_on_(.Load(.A, 3), 1, mut c)
+    assert s.dj.of(.A).song == 0 && s.dj.does.is_empty()
+    s.dj_on_(.Sample(3), 1, mut c)
+    assert s.dj.of(.A).song == 0 && s.dj.of(.B).song == 3 && (s.dj.at is .B) && (s.dj.tab is .Sample)
+}
+
+test "without the permission to hear Soloist the decks ask for it, and nothing stops" {
+    let s = pretend_state()
+    let c = ui.Cmds.new<Msg>()
+    s.solo.on = true
+    s.solo.settled = .No
+    s.orders = []
+    s.dj_on_(.Toggle, 1, mut c)
+    assert !s.dj.on && s.solo.open && s.play.on && s.orders.is_empty()
+}
+
+test "cuts, beats and what a controller has learned are there the next time, with their songs" {
+    let s = at_decks()
+    let uri = s.lib.songs.get(4).uri.clone()
+    s.dj.cuts.push(Cut { uri: uri.clone(), name: "x", from: 441_000, to: 529_200, key: -2.0, tempo: 0.97 })
+    s.dj.controls = ["146 48 A play button"]
+    s.dj_keep_beat(uri, dj.Beat { period: 21_000.0, anchor: 88.0, sure: 1.0 }, true)
+    let text = std.json.encode(s.dj_kept())
+    let t = State { lib: Library {} }
+    t.dj_recall(std.json.decode<DjKept>(text) ?? DjKept {})
+    assert t.dj.cuts.len() == 1 && t.dj.cuts[0].from == 441_000 && t.dj.cuts[0].key == -2.0
+    assert t.dj.controls.len() == 1 && t.dj_known_bpm(uri) == "126"
+    assert t.lib.songs.find(uri) is .Some(_)
+}

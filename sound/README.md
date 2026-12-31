@@ -28,6 +28,9 @@ provide { sound.Mac } {
 - **`tap/`** is another process's sound, for playing through Spotify's Soloist: taken before it is heard, passed through
   equalizer and speaker, kept nowhere. `CaptureCheck` asks macOS for permission, `Tap.open(pid)` and `Tap.flow` do the
   rest. A refusal, a failure or our own crash leaves that process audible by itself. macOS 14.2 or later.
+- **`lend/`** hands the samples to somebody else in the program instead of the speaker, with notes between them that say
+  which song and place comes next: the DJ mode's decks take them from there. `Speaker.guest` lets their callback add its
+  sound to ours.
 - **`tone/`** is all that on the command line: `blood build tone.main -o tone && ./tone --help`.
 
 ## Good to know

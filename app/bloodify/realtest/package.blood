@@ -15,6 +15,6 @@ Package {
     ]
     ffi: Ffi {
         symbols: ["brt_*"]
-        macos: Link { c_sources: ["real.m"], c_flags: ["-std=c17", "-fobjc-arc", "-O1", "-Wall", "-Wextra"], frameworks: ["Cocoa", "QuartzCore", "Metal"] }
+        macos: Link { c_sources: ["real.m"], c_flags: ["-std=c17", "-fobjc-arc", "-O1", "-Wall", "-Wextra"], frameworks: ["Cocoa", "QuartzCore", "Metal", "CoreMIDI"] }
     }
 }
