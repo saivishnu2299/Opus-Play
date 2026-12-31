@@ -92,3 +92,66 @@ test "the large video goes back into the panel first, then to the song" {
     on(mut s, .Close, mut c)
     assert s.video.cancel
 }
+
+/// A song that plays with its video, and its words.
+priv fn watched() -> State {
+    let s = pretend_state()
+    let n = s.lib.songs.put(Song { uri: "spotify:track:test", name: "Test", by: "Aster", ms: 123_000 })
+    s.play = Play { song: .Some(n), on: true, at_ms: 20_000 }
+    s.playing = 12
+    s.watches = true
+    s.words_of = .Some(n)
+    s.words = .Timed([Verse { ms: 10_000, words: "One" }, Verse { ms: 24_000, words: "Two" }, Verse { ms: 40_000, words: "Three" }])
+    s.video = VideoMode { step: .Watching, ticket: 12 }
+    s
+}
+
+test "a press on the line that is heard lines the video up, and leaves the song where it is" {
+    let s = watched()
+    let c = ui.Cmds.new<Msg>()
+    s.orders = []
+    on(mut s, .LineUp, mut c)
+    assert s.lining && s.right is .Lyrics
+    on(mut s, .WordsAt(1), mut c)
+    // The finger is a little late.
+    assert !s.lining && s.video.nudge == 4_150
+    assert s.play.at_ms == 20_000 && s.orders.is_empty()
+    // Without it a press on a line goes there.
+    on(mut s, .WordsAt(2), mut c)
+    assert s.play.at_ms == 40_000 && s.video.nudge == 4_150
+    // Escape ends it before anything else closes.
+    on(mut s, .LineUp, mut c)
+    on(mut s, .Close, mut c)
+    assert !s.lining && !s.video.cancel && s.right is .Lyrics
+}
+
+test "the video keeps playing with the words below it, as long as both have room" {
+    let s = watched()
+    s.w = 1440.0
+    s.h = 900.0
+    s.right = .Now
+    assert s.has_place() && !s.on_shelf()
+    s.right = .Lyrics
+    assert s.has_place() && s.on_shelf() && s.video_fits()
+    s.right = .Queue
+    assert !s.has_place() && !s.video_fits()
+    s.right = .Lyrics
+    s.h = 430.0
+    assert !s.has_place() && !s.on_shelf()
+}
+
+test "the mini player takes the video along, gives it back, and is found again where it was" {
+    let s = watched()
+    let c = ui.Cmds.new<Msg>()
+    s.video_big = true
+    on(mut s, .Mini, mut c)
+    assert s.mini && !s.video_big && !s.theatre() && !s.on_screen()
+    assert s.video.step == .Watching && !s.video.cancel && s.video_fits()
+    on(mut s, .Mini, mut c)
+    assert !s.mini && s.on_screen() && !s.video.cancel
+    s.mini_at = [x.to_f64() for x in 0u64..13]
+    s.captions = false
+    let next = pretend_state()
+    next.restore(s.saved())
+    assert next.mini_at.len() == 13 && next.mini_at[12] == 12.0 && !next.captions
+}

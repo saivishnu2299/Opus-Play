@@ -10,6 +10,7 @@
 extern NSWindow *bl_video_window(void);
 extern void bl_wake(void);
 extern void bl_lights(int32_t on);
+extern NSView *bl_mini_stage(void);
 
 // What `bl_video_poll` answers; the page tells the ones from READY on.
 enum { LOADING = 0, READY = 1, PLAYING = 2, PAUSED = 3, ENDED = 4, OVER_EARLY = 6,
@@ -40,6 +41,8 @@ enum { LOADING = 0, READY = 1, PLAYING = 2, PAUSED = 3, ENDED = 4, OVER_EARLY = 
 @property(nonatomic, strong) NSAlert *sheet;
 @property(nonatomic) NSRect frame, solid;
 @property(nonatomic, copy) NSDictionary *look;
+@property(nonatomic, copy) NSArray *words; // what is sung, [ms, words], and whether it shows over the picture
+@property(nonatomic) BOOL captions, mini;
 @property(nonatomic) int32_t wish;
 @property(nonatomic) double wished;
 @property(nonatomic) int32_t state;
@@ -260,11 +263,19 @@ static NSString *escaped(NSString *s) {
     _early = NSMutableArray.new;
     [self js:@"names" args:@[_song[@"title"], _song[@"artist"], _song[@"ms"]]];
     if (_look) [self js:@"look" args:@[_look]];
-    [bl_video_window().contentView addSubview:_view positioned:NSWindowAbove relativeTo:nil];
+    if (_words) [self js:@"words" args:@[_words, @(_captions)]];
+    [self hang:_mini && bl_mini_stage() ? bl_mini_stage() : bl_video_window().contentView];
     // YouTube requires the native app ID as the base URL for a local wrapper.
     NSString *base = [NSString stringWithFormat:@"https://%@/", NSBundle.mainBundle.bundleIdentifier ?: @"com.awesamarth.bloodify"];
     [_view loadHTMLString:html baseURL:[NSURL URLWithString:base]];
     return YES;
+}
+// Into one of the windows. In the mini player it is always as large as its place there, which grows and shrinks while the
+// large window's clock may rest.
+- (void)hang:(NSView *)parent {
+    if (_view.superview != parent) [parent addSubview:_view positioned:NSWindowAbove relativeTo:nil];
+    _view.autoresizingMask = _mini ? NSViewWidthSizable | NSViewHeightSizable : NSViewNotSizable;
+    if (_mini) _view.frame = _frame = parent.bounds;
 }
 - (void)load:(NSString *)video {
     NSString *checked = [[self rule:@"videoID" args:@[video ?: @""]] toString];
@@ -319,7 +330,7 @@ static NSString *escaped(NSString *s) {
         return;
     }
     if ([msg.body[@"do"] isKindOfClass:NSString.class]) {
-        NSUInteger k = [@[@"big", @"play", @"back", @"on", @"match", @"before", @"next", @"mute", @"seek", @"level"] indexOfObject:msg.body[@"do"]];
+        NSUInteger k = [@[@"big", @"play", @"back", @"on", @"match", @"before", @"next", @"mute", @"seek", @"level", @"words"] indexOfObject:msg.body[@"do"]];
         NSNumber *to = msg.body[@"to"];
         if (k != NSNotFound && _view.shown) {
             _wish = (int32_t)k + 1;
@@ -464,11 +475,32 @@ void bl_video_open(const uint8_t *uri, uint64_t un, const uint8_t *title, uint64
     });
 }
 // The view is as large as the window, `width` by `height`. The picture lies in it at `x`, `y`, `wide`, or, when it is `big`,
-// as large as it can be. `loud` is the place of the volume's slider. `shade`: something of the window's own lies over it, and is to be seen.
+// as large as it can be; with 2 for `big` it fills the picture's place in the mini player. `loud` is the place of the volume's
+// slider. `shade`: something of the window's own lies over it, and is to be seen.
 void bl_video_frame(double width, double height, double x, double y, double wide, double zoom, double loud, int32_t big, int32_t shade) {
     BlVideo *v = current;
-    NSView *parent = bl_video_window().contentView;
+    NSView *parent = big == 2 ? bl_mini_stage() : bl_video_window().contentView;
     if (!v || !parent) return;
+    // From one window into the other it goes as it is, and runs on.
+    v.mini = big == 2;
+    if (v.view && v.view.superview != parent) {
+        v.frame = NSZeroRect;
+        [v hang:parent];
+    }
+    if (v.mini) {
+        // The mini player lays it out, and its buttons are its own: nothing on the picture hears the pointer.
+        if (v.view && !NSEqualRects(v.view.frame, parent.bounds)) v.view.frame = v.frame = parent.bounds;
+        v.view.solid = v.solid = NSZeroRect;
+        NSDictionary *look = @{@"mini": @YES, @"w": @0, @"h": @0, @"x": @0, @"y": @0, @"wide": @0, @"k": @1, @"loud": @(round(loud * 100) / 100), @"big": @NO};
+        if (![look isEqual:v.look]) {
+            if ([v.look[@"big"] boolValue]) bl_lights(1);
+            v.look = look;
+            if (v.view) [v js:@"look" args:@[look]];
+        }
+        v.shaded = NO;
+        [v show];
+        return;
+    }
     width = floor(width); height = floor(height);
     NSRect frame = NSMakeRect(0, parent.isFlipped ? 0 : NSHeight(parent.bounds) - height, width, height);
     double high = wide * 9 / 16;
@@ -485,7 +517,8 @@ void bl_video_frame(double width, double height, double x, double y, double wide
     [v show];
 }
 // What was pressed on the picture, once: 1 larger or smaller, 2 play or pause, 3 and 4 the song back and on, 5 another
-// video, 6 and 7 the song before and the next, 8 mute, 9 a place in the song and 10 a volume, both `to` 0 to 1.
+// video, 6 and 7 the song before and the next, 8 mute, 9 a place in the song and 10 a volume, both `to` 0 to 1, 11 the words
+// over the picture or none.
 int32_t bl_video_wish(double *to) {
     int32_t wish = current.wish;
     *to = current.wished;
@@ -523,5 +556,18 @@ void bl_video_command(int32_t play, double seek, double volume) {
     [current tell:@"command" args:@[@(play), @(seek), @(volume)]];
 }
 void bl_video_nudge(double ms) { if (current.started) [current tell:@"nudge" args:@[@(ms)]]; }
+// The words of the song, a line each: its ms, a tab, what is sung. None takes them away. `on`: they show over the picture.
+void bl_video_words(const uint8_t *text, uint64_t n, int32_t on) {
+    BlVideo *v = current;
+    if (!v) return;
+    NSMutableArray *all = NSMutableArray.new;
+    for (NSString *l in [stringOf(text, n) componentsSeparatedByString:@"\n"]) {
+        NSRange tab = [l rangeOfString:@"\t"];
+        if (tab.location != NSNotFound) [all addObject:@[@([l substringToIndex:tab.location].longLongValue), [l substringFromIndex:tab.location + 1]]];
+    }
+    v.words = all;
+    v.captions = on != 0;
+    if (v.view) [v js:@"words" args:@[all, @(v.captions)]];
+}
 // The picture goes; its sound stays until the song is heard again.
 void bl_video_leave(void) { current.left = YES; [current show]; }

@@ -263,6 +263,8 @@ pub fn State.told(mut s: State, t: Told, mut cmds: ui.Cmds<Msg>) {
                 s.playing = k
                 s.ready = .None
                 s.play = Play { song: .Some(e.song), on: s.play.on }
+                s.step = 1
+                s.lining = false
                 s.want_words()
                 s.prepare()
             }

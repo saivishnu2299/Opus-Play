@@ -522,3 +522,68 @@ void brt_layers(const uint8_t *path, uint64_t n) {
 }
 double brt_width(void) { return g_w.contentView.bounds.size.width; }
 double brt_height(void) { return g_w.contentView.bounds.size.height; }
+
+// ---- the mini player, a window of its own
+//
+// Under test it opens where nobody sees it. Its buttons are pressed where they stand.
+extern NSView *bl_mini_view(void);
+@protocol MiniTest
+- (NSRect)boxOf:(int)b;
+- (double)strength:(int)b;
+- (void)mouseMoved:(NSEvent *)e;
+@end
+static void mini_send(NSEventType kind, NSPoint at) { // from the upper left corner
+    NSView *v = bl_mini_view();
+    NSEvent *e = [NSEvent mouseEventWithType:kind location:NSMakePoint(at.x, v.bounds.size.height - at.y) modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:v.window.windowNumber context:nil eventNumber:0 clickCount:1 pressure:kind == NSEventTypeLeftMouseUp ? 0 : 1];
+    // A move is sent by what tells where the real pointer is, and that is somewhere else.
+    if (kind == NSEventTypeMouseMoved) [(id<MiniTest>)v mouseMoved:e]; else [v.window sendEvent:e];
+}
+// Whether it is open; how large, and how much shows of each of its six buttons.
+int32_t brt_mini(double *out) {
+    NSView *v = bl_mini_view();
+    if (!v || !v.window) return 0;
+    out[0] = v.window.frame.size.width; out[1] = v.window.frame.size.height;
+    for (int i = 0; i < 6; i++) out[2 + i] = [(id<MiniTest>)v strength:i];
+    return 1;
+}
+void brt_mini_press(int32_t b) {
+    NSView *v = bl_mini_view();
+    if (!v) return;
+    NSRect r = [(id<MiniTest>)v boxOf:b];
+    NSPoint at = NSMakePoint(NSMidX(r), NSMidY(r));
+    mini_send(NSEventTypeMouseMoved, at);
+    mini_send(NSEventTypeLeftMouseDown, at);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ if (bl_mini_view()) mini_send(NSEventTypeLeftMouseUp, at); });
+}
+void brt_mini_point(double x, double y) { if (bl_mini_view()) mini_send(NSEventTypeMouseMoved, NSMakePoint(x, y)); }
+// Its lower right corner is pulled so far, in sixteen steps.
+void brt_mini_pull(double dx, double dy) {
+    NSView *v = bl_mini_view();
+    if (!v) return;
+    NSPoint from = NSMakePoint(NSMaxX(v.window.frame) - 2, NSMinY(v.window.frame) + 2);
+    for (int i = 0; i <= 17; i++) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, i * 16 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        double k = fmin(i, 16) / 16.0;
+        NSPoint at = [v.window convertPointFromScreen:NSMakePoint(from.x + dx * k, from.y - dy * k)];
+        mini_send(i == 0 ? NSEventTypeLeftMouseDown : i == 17 ? NSEventTypeLeftMouseUp : NSEventTypeLeftMouseDragged, NSMakePoint(at.x, v.bounds.size.height - at.y));
+    });
+}
+void brt_mini_key(const uint8_t *s, uint64_t n, int32_t code) {
+    NSView *v = bl_mini_view();
+    if (!v) return;
+    NSString *t = [[NSString alloc] initWithBytes:s length:n encoding:NSUTF8StringEncoding];
+    [v.window sendEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:v.window.windowNumber context:nil characters:t charactersIgnoringModifiers:t isARepeat:NO keyCode:(uint16_t)code]];
+}
+void brt_mini_save(const uint8_t *path, uint64_t n) {
+    mkdir("/tmp/bloodify-tests", 0755);
+    @autoreleasepool {
+        NSView *v = bl_mini_view();
+        if (!v) return;
+        double w = v.bounds.size.width, h = v.bounds.size.height, k = 2;
+        NSBitmapImageRep *r = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:(NSInteger)(w * k) pixelsHigh:(NSInteger)(h * k) bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+        CGContextRef c = [NSGraphicsContext graphicsContextWithBitmapImageRep:r].CGContext;
+        CGContextScaleCTM(c, k, k);
+        CGContextTranslateCTM(c, 0, h); CGContextScaleCTM(c, 1, -1);
+        [v.layer renderInContext:c];
+        [[r representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:[[NSString alloc] initWithBytes:path length:n encoding:NSUTF8StringEncoding] atomically:YES];
+    }
+}

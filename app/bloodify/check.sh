@@ -32,10 +32,10 @@ pictures() { # as they were at the last release, to the pixel
 mine() {
   local was=; if pgrep -x Bloodify > /dev/null; then
     [ "$(pmset -g assertions | grep -c audio-out)" = 0 ] || { echo "BAD   Bloodify is playing: not disturbed"; return 1; }
-    was=1; osascript -e 'tell application "System Events" to tell process "Bloodify" to click menu item "Quit Bloodify" of menu 1 of menu bar item 2 of menu bar 1' > /dev/null; for i in $(seq 40); do pgrep -x Bloodify > /dev/null || break; sleep 0.5; done; fi
-  [ -n "$was" ] && trap "open -g /Applications/Bloodify.app" EXIT # also when this is stopped halfway
-  # The sign-in in the Keychain opens to Bloodify only, so that is its name. macOS asks for the password once for a new build.
-  local H; H=$(mktemp -d); cp "$W/real" "$H/real"; codesign --force --sign "Bloodify Local" --identifier com.awesamarth.bloodify "$H/real" 2> /dev/null
+    was=1; osascript -e 'tell application "System Events" to tell process "Bloodify" to click menu item "Quit Opus Play" of menu 1 of menu bar item 2 of menu bar 1' > /dev/null; for i in $(seq 40); do pgrep -x Bloodify > /dev/null || break; sleep 0.5; done; fi
+  [ -n "$was" ] && trap "open -g -b com.awesamarth.bloodify" EXIT # also when this is stopped halfway
+  # The sign-in in the Keychain opens to Bloodify only, so that is its name. Without a certificate from Apple macOS asks for the password after each build (sign.sh).
+  local H; H=$(mktemp -d); cp "$W/real" "$H/real"; ./sign.sh com.awesamarth.bloodify "$H/real" 2> /dev/null
   MallocSpaceEfficient=1 lim 170 "$H/real" "$H" mine; local r=$?; rm -rf "$H"; return $r; }
 
 [ "$1" = keep ] && { rm -rf "$O/kept"; mv "$O/new" "$O/kept" && echo "kept"; exit; }

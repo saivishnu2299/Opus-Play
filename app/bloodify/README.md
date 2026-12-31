@@ -2,9 +2,9 @@
 
 A Spotify player for the Mac, written in Blood. It needs Spotify Premium for Spotify's songs; songs on the Mac play without.
 
-    app/bloodify/build.sh        builds out/Bloodify.app
+    app/bloodify/build.sh        builds out/Opus Play.app
 
-Then open `out/Bloodify.app`. **V** turns the window into the visualizer and back, **⌘K** finds and does everything; the other keys are under Settings.
+Then open `out/Opus Play.app`. **V** turns the window into the visualizer and back, **⌘K** finds and does everything; the other keys are under Settings.
 
 ## How it is put together
 
@@ -18,7 +18,9 @@ Five kinds of threads, which talk through channels only:
 
 A change shows at once and is sent after. If Spotify refuses it, it is taken back here too (`model/library.blood`).
 
-`mac/bloodify.m` is what only macOS offers: media keys and Now Playing, the menu bar, choosing a folder, moving the window, textures.
+`mac/bloodify.m` is what only macOS offers: media keys and Now Playing, the menu bar, choosing a folder, moving the window, textures. `mac/mini.m` is the mini player, a window of its own that draws itself: `plan` says for every size where everything stands, and between two sizes it is all on springs.
+
+How things move is said once, in `draw/move.blood`. What a thing's style moves is its place too: what stands by the window's width gets `snap_children` from its row, or it trails behind the edge.
 
 ## Where it keeps things
 

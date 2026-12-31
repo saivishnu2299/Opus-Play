@@ -1,4 +1,4 @@
-/// `bloodify.real.main HOME [rest | lyrics | asking | sticking | lining LOOK | tug PAGE SCREEN | stall SECONDS [again] | first | sizing | sorting | fields | art [again] | seek | resize | roll | soak MINUTES [plain] | again MS]`, with FAKE_PORT and FAKE_KEY of the pretended Spotify (`run.sh` sees to that).
+/// `bloodify.real.main HOME [rest | lyrics | mini | asking | sticking | lining LOOK | tug PAGE SCREEN | stall SECONDS [again] | first | sizing | sorting | fields | art [again] | seek | resize | roll | soak MINUTES [plain] | again MS]`, with FAKE_PORT and FAKE_KEY of the pretended Spotify (`run.sh` sees to that).
 namespace bloodify.real
 
 pub shareable extern service Hand {
@@ -38,6 +38,13 @@ pub shareable extern service Hand {
     fn red() = "brt_red"
     fn dock() = "brt_dock"
     fn shown() -> i32 = "brt_shown"
+    /// The mini player, when it is open: how wide and high, and how much shows of each of its buttons.
+    fn mini(mut out: [f64]) -> i32 = "brt_mini"
+    fn mini_press(button: i32) = "brt_mini_press"
+    fn mini_point(x: f64, y: f64) = "brt_mini_point"
+    fn mini_pull(dx: f64, dy: f64) = "brt_mini_pull"
+    fn mini_key(s: [u8], code: i32) = "brt_mini_key"
+    fn mini_save(path: [u8]) = "brt_mini_save"
 }
 
 const CTRL: u64 = 1 << 18
@@ -976,6 +983,94 @@ priv fn Run.lyrics(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand,
     true
 }
 
+/// The mini player: opened by its button, its own buttons, its corner, its keys; opened again it is as it was left.
+priv fn Run.mini(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand, std.sys.Stdio } {
+    if Hand.ready() == 0 { return true }
+    if ms < r.due { return true }
+    r.due = ms + 900
+    r.step += 1
+    let is = [0.0f64; 8].to_vec()
+    let open = Hand.mini(mut is) != 0
+    let size = "${is[0].to_u64()}x${is[1].to_u64()}"
+    match r.step {
+        1 => {
+            click(100.0, line_of(s, named(s, "Mine")))
+            r.due = ms + 1500
+        }
+        2 => {
+            click(600.0, row_y(s, 0))
+            Hand.mouse(1, 600.0, row_y(s, 0), 2, 0)
+            Hand.mouse(2, 600.0, row_y(s, 0), 2, 0)
+            r.due = ms + 2500
+        }
+        // Its button in the bar, left of the loudness.
+        3 => {
+            r.says("a song plays", s.play.on, s.play.trouble)
+            click(s.w.to_f64() - 172.0, s.h.to_f64() - 43.0)
+            r.due = ms + 1500
+        }
+        4 => {
+            r.says("the button opens it", open && s.mini, "$open ${s.mini}")
+            r.says("without the pointer it shows the song, and what plays and skips", is[2] > 0.9 && is[3] > 0.9 && is[4] > 0.9 && is[5] < 0.05 && is[6] < 0.05 && is[7] < 0.05, "${[(x * 100.0).to_u64() for x in is]}")
+            Hand.mini_save("/tmp/bloodify-tests/mini-card.png")
+            Hand.mini_point(is[0] * 0.5, is[1] * 0.5)
+        }
+        5 => {
+            r.says("under the pointer the others come", is[5] > 0.9 && is[6] > 0.9 && is[7] > 0.9, "${[(x * 100.0).to_u64() for x in is]}")
+            Hand.mini_save("/tmp/bloodify-tests/mini-hot.png")
+            Hand.mini_press(1)
+        }
+        6 => {
+            r.says("one pauses", !s.play.on, "")
+            Hand.mini_press(1)
+        }
+        7 => {
+            r.says("and plays on", s.play.on, s.play.trouble)
+            r.at = (s.play.song ?? 0).to_u64()
+            Hand.mini_press(2)
+            r.due = ms + 2500
+        }
+        8 => {
+            r.says("one skips", s.play.song is .Some(n) && n.to_u64() != r.at && s.play.on, "${s.play.song ?? 0} ${s.play.on}")
+            Hand.mini_save("/tmp/bloodify-tests/mini-next.png")
+            Hand.mini_pull(260.0, 260.0)
+            r.due = ms + 1400
+        }
+        9 => {
+            r.note = size.clone()
+            r.says("its corner pulls it larger", is[0] > 400.0 && is[1] > 300.0, size)
+            Hand.mini_save("/tmp/bloodify-tests/mini-large.png")
+            Hand.mini_key(" ", 49)
+        }
+        10 => {
+            r.says("Space pauses there too", !s.play.on, "")
+            Hand.mini_key(" ", 49)
+        }
+        11 => {
+            r.says("and plays", s.play.on, s.play.trouble)
+            Hand.mini_key("\u{1b}", 53)
+        }
+        12 => {
+            r.says("Escape closes it, and the song plays on", !open && !s.mini && s.play.on, "$open ${s.mini} ${s.play.on}")
+            Hand.key("m", 46, CMD | SHIFT)
+            r.due = ms + 1500
+        }
+        13 => {
+            r.says("⇧⌘M opens it again, as large as it was", open && size == r.note, "$open $size, was ${r.note}")
+            Hand.mini_pull(-900.0, -900.0)
+            r.due = ms + 1400
+        }
+        14 => {
+            r.says("it can be made very small", is[0] <= 160.0 && is[1] <= 160.0, size)
+            Hand.mini_save("/tmp/bloodify-tests/mini-least.png")
+            Hand.key("m", 46, CMD | SHIFT)
+        }
+        15 => r.says("the same keys close it", !open && !s.mini, "$open ${s.mini}")
+        _ => return false
+    }
+    true
+}
+
 /// A long list rolled on: its name and the columns' titles stick under the strip, are pressed there, and hide no row's press.
 priv fn Run.sticking(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand, std.sys.Stdio } {
     if Hand.ready() == 0 { return true }
@@ -1415,6 +1510,7 @@ pub fn main() -> u8 {
         let seek = a.len() > 1 && a[1] == "seek"
         let lyrics = a.len() > 1 && a[1] == "lyrics"
         let keys = a.len() > 1 && a[1] == "keys"
+        let mini = a.len() > 1 && a[1] == "mini"
         let solo = a.len() > 2 && a[1] == "solo"
         let stall = a.len() > 2 && a[1] == "stall"
         let tug = a.len() > 3 && a[1] == "tug"
@@ -1441,7 +1537,7 @@ pub fn main() -> u8 {
             }
         } else { provide { Beside(port, if solo { a[2].clone() } else { "" }), librespot.Disk.Mac("${a[0]}/cache/songs", bloodify.KEEP_SONGS), bloodify.VaultFile("${a[0]}/vault"), librespot.Journal.Stderr(again) } {
             Hand.beat(if rest || roll || tug || limits { 700 } else { 16 })
-            let _ = bloodify.run_app(mode, { ms, s => r.with { mut x => if limits { x.limits(ms, s) } else if seek { x.seek(ms, s) } else if lyrics { x.lyrics(ms, s) } else if stall { x.stall(ms, s) } else if solo { x.solo(ms, s) } else if keys { x.keys(ms, s) } else if tug { x.tug(ms, s) } else if lining { x.lining(ms, s) } else if sticking { x.sticking(ms, s) } else if asking { x.asking(ms, s) } else if sizing { x.sizing(ms, s) } else if first { x.first(ms, s) } else if sorting { x.sorting(ms, s) } else if fields { x.fields(ms, s) } else if art { x.art(ms, s, again_art) } else if resize { x.resize(ms, s) } else if roll { x.roll(ms, s) } else if soak { x.soak(ms, s) } else if rest { x.rest(ms, s) } else if again { x.again(ms, s) } else { x.go(ms, s) } } })
+            let _ = bloodify.run_app(mode, { ms, s => r.with { mut x => if limits { x.limits(ms, s) } else if seek { x.seek(ms, s) } else if lyrics { x.lyrics(ms, s) } else if stall { x.stall(ms, s) } else if solo { x.solo(ms, s) } else if keys { x.keys(ms, s) } else if mini { x.mini(ms, s) } else if tug { x.tug(ms, s) } else if lining { x.lining(ms, s) } else if sticking { x.sticking(ms, s) } else if asking { x.asking(ms, s) } else if sizing { x.sizing(ms, s) } else if first { x.first(ms, s) } else if sorting { x.sorting(ms, s) } else if fields { x.fields(ms, s) } else if art { x.art(ms, s, again_art) } else if resize { x.resize(ms, s) } else if roll { x.roll(ms, s) } else if soak { x.soak(ms, s) } else if rest { x.rest(ms, s) } else if again { x.again(ms, s) } else { x.go(ms, s) } } })
         } }
         let bad = r.with { mut x => x.bad }
         if bad == 0 { 0 } else { 1 }

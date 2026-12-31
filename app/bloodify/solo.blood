@@ -84,7 +84,7 @@ priv fn Solo.stands(p: Solo) -> News needs { SoloWorld } {
 pub fn device_name() -> str needs { std.sys.Env } {
     let host = std.sys.Env.hostname() ?? ""
     let name = host.split(".")[0].replace("-", " ").trim()
-    if name.is_empty() { "Bloodify" } else { "Bloodify on $name" }
+    if name.is_empty() { "Opus Play" } else { "Opus Play on $name" }
 }
 
 /// The next song goes to Soloist so long before the end: late, as it can't be taken back.

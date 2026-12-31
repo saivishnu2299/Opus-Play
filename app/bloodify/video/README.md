@@ -11,10 +11,12 @@ This is an experiment for personal use. Spotify's [Developer Policy, section III
 | **Video** / **Song** | On and off. It stays on from song to song; a song without a video plays as a song. |
 | **Fill the window**, or **F** | The picture grows over the whole window, without macOS full screen. A click on the small picture does the same. |
 | On the large picture | Click: pause. Double-click, **F** or **Esc**: back to the panel. The controls go when the pointer rests. |
+| **Lyrics** | Open the words' panel (**L**) and the small video stays above them. Over the large picture and in the mini player the line that is sung shows as a subtitle; the speech bubble turns that off. |
+| **Line up** | When the words and the video don't fit: press the line you hear, and they do. In the words' panel and on the large picture. Remembered for this song. |
 | **Sync − +** | The song half a second back or on against the video. Remembered for this song. |
 | **Match…** | Choose another of the videos found, paste a link, type sync points, or go back to the automatic match. |
 
-Queue, skip, repeat, seek, volume and mute work as they do for a song. Hiding or covering the window, the visualizer and closing the panel bring the song back. The video returns with the window.
+Queue, skip, repeat, seek, volume and mute work as they do for a song. Hiding or covering the window, the visualizer and closing the panel bring the song back. The video returns with the window. In the mini player it goes on whatever the window does.
 
 ## How the video is found
 
@@ -26,7 +28,7 @@ If a video may not be shown outside YouTube, the next one is tried.
 
 ## How it is kept together
 
-Videos have openings, scenes without music, and endings. [SponsorBlock](https://sponsor.ajay.app) lists where, for many of them; from that comes a map between the song's time and the video's. A video nobody has marked is taken to begin with the song. **Sync** and **Match…** are for those.
+Videos have openings, scenes without music, and endings. [SponsorBlock](https://sponsor.ajay.app) lists where, for many of them; from that comes a map between the song's time and the video's. A video nobody has marked is taken to begin with the song. **Line up**, **Sync** and **Match…** are for those.
 
 Sync points are written **song=video**, in seconds: `0=15` is an opening of 15 seconds, `0=15, 90=125` has a further scene of 20 seconds at 1:30. They begin at 0 and never go backwards.
 
@@ -49,15 +51,15 @@ The video starts muted and unseen and runs after the song's clock: it jumps when
 
 ## The files
 
-`match.js` finds, ranks and maps time; the app and the page both run it. `player.js` drives YouTube's player and lines it up. `player.html` is the picture and what lies over it. `../mac/video.m` owns the view, the requests and the file; `../video.blood` decides who plays.
+`match.js` finds, ranks and maps time; the app and the page both run it. `player.js` drives YouTube's player and lines it up. `player.html` is the picture and what lies over it. `../mac/video.m` owns the view, the requests and the file; `../mac/mini.m` is the window the view moves into as the mini player; `../video.blood` decides who plays.
 
 ~~~sh
 source env.sh
 node --test app/bloodify/video/video.test.js
 blood test bloodify
-bash app/bloodify/build.sh   # out/Bloodify.app
+bash app/bloodify/build.sh   # out/Opus Play.app
 ~~~
 
 The tests use made-up answers and a made-up player, and ask nobody. By hand, try: on and off while playing and paused; a video with an opening; seeking in both; the next song; the large picture; hiding the window; a song without a video.
 
-An app signed without an Apple certificate is a new program to the Keychain after every build. macOS asks once for each; **Always Allow** settles it for that build.
+An app signed without an Apple certificate is a new program to the Keychain after every build. macOS asks once for each; **Always Allow** settles it for that build. With the free certificate from Xcode it is settled for good: see `sign.sh`.

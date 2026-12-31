@@ -8,8 +8,12 @@ pub fn State.page_cover(s: State, look: Look) -> str {
     if s.open_list() is .Some(l) { if !early.is_empty() && !l.cover.is_empty() && look.covers.tint(l.cover) is .None && look.covers.tint(early) is .Some(_) { early } else { l.cover.clone() } } else { early }
 }
 
-/// The colour a page is lit in, from its cover.
-fn State.light(s: State, look: Look) -> ui.Color {
+/// Each page has a name of its own in the window; the field in its head is found by it.
+fn State.page_name(s: State) -> str { "page ${s.place.key()}" }
+
+/// The colour a page is lit in, from its cover; for a moment still that of the page before.
+fn State.light(s: State, look: Look) -> ui.Color { if look.light < 1.0 { mix(look.light_was, s.light_here(look), look.light) } else { s.light_here(look) } }
+fn State.light_here(s: State, look: Look) -> ui.Color {
     if s.on_artist() && s.open_list() is .Some(l) && look.covers.wide(l.banner) is .Some(x) { return if look.wide < 1.0 { mix(s.light_before(look), ink(x.tint), look.wide) } else { ink(x.tint) } }
     s.light_before(look)
 }
@@ -46,7 +50,8 @@ fn draw_main(mut v: ui.View<Msg>, look: Look, s: State) {
         }
         let sp = page.span(off, h)
         let at = ui.ListAt { first: sp.first, end: sp.end, anchor: sp.first, top: sp.top, sticky: .None, count: page.blocks() }
-        v.list("page", ui.Box { h: .Fill }, at) { v =>
+        // Another page comes up into the place of the one before.
+        v.col(s.page_name(), ui.Box { h: .Fill, style: v.style(coming(TURN, 10.0)) }) { v => v.list("page", ui.Box { h: .Fill }, at) { v =>
             for b in sp.first..sp.end {
                 if b == 0 {
                     v.col("head", ui.Box { h: px(page.hero) }) { v =>
@@ -96,7 +101,7 @@ fn draw_main(mut v: ui.View<Msg>, look: Look, s: State) {
                     } else { v.spacer("end", .Fill, px(page.end)) }
                 }
             }
-        }
+        } }
         v.on_input { move e => match e.kind {
             .Move if !(s.drag is .Some(_)) => {
                 let at: Option<u64> = if s.spot_at(e.rect.x + e.x, e.rect.y + e.y) is .Row(i) { .Some(i) } else { .None }
@@ -138,7 +143,7 @@ fn draw_scrollbar(mut v: ui.View<Msg>, rolling: bool, off: f32, all: f32, h: f32
     let y = top + off / (all - h) * (room - size - 8.0) + 4.0
     v.row("bar", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { left: 0.0, top: y, right: 3.0, bottom: 0.0 } }) { v =>
         v.decorative()
-        v.rect("b", ui.Box { w: px(5.0), h: px(size), style: v.style(ui.Style { corners: .Capsule, bg: .Some(white(0.22)) }) })
+        v.rect("b", ui.Box { w: px(5.0), h: px(size), style: v.style(ui.Style { corners: .Capsule, bg: .Some(white(0.22)), fade_enter: true, fade_exit: true }) })
     }
 }
 
@@ -196,12 +201,13 @@ fn draw_top(mut v: ui.View<Msg>, look: Look, s: State, off: f32, light: ui.Color
 fn round_play(mut v: ui.View<Msg>, look: Look, key: str, s: State, uri: str, size: f32) {
     let mine = s.queue.from == uri && s.play.song is .Some(_)
     let on = mine && s.play.on
+    let hot = !s.rolling && v.hover_within(v.scope_id().child(key))
     let st = v.style(ui.Style { corners: .Circle, bg: .Some(ink(BLOOD)), shadow_blur: size * 0.4, shadow_dy: 4.0, shadow_alpha: 0.4 })
     v.stack(key, ui.Box { w: px(size), h: px(size), style: st }) { v =>
-        unseen(mut v, "b", if on { "Pause" } else { "Play" }, ui.Style { corners: .Circle, bg: .Some(ui.Color.clear()), hover_bg: .Some(white(0.14)), pressed_bg: .Some(ink(0x000000, 0.2)) }, if mine { .Toggle } else { .PlayList { uri: uri.clone(), mixed: false } })
-        sign(mut v, look, "i", if on { "pause" } else { "play" }, size, size * 0.46, 0xffffff, true)
+        unseen(mut v, "b", if on { "Pause" } else { "Play" }, soft(ui.Style { corners: .Circle, pressed_bg: .Some(ink(0x000000, 0.2)) }, hot, white(0.0), white(0.14)), if mine { .Toggle } else { .PlayList { uri: uri.clone(), mixed: false } })
+        turning(mut v, look, on, size, 0xffffff, true)
     }
-    tip(mut v, if on { "Pause" } else { "Play" }, (!s.rolling && v.hover_within(v.scope_id().child(key))))
+    tip(mut v, if on { "Pause" } else { "Play" }, hot)
 }
 
 /// The largest type in which `text` fits on one line of `w`, of a poster's sizes.
@@ -379,7 +385,7 @@ fn draw_song(mut v: ui.View<Msg>, look: Look, s: State, i: u64, w: f32) {
     let first: u64 = 0
     for d in s.discs() { if d <= i { first = d } }
     v.row_at("song", i, ui.Box { h: px(ROW), pad: ui.Insets.xy(if tight { 8.0 } else { 20.0 }, 1.0) }) { v =>
-        let st = v.style(ui.Style { radius: 8.0, bg: .Some(if chosen { white(0.13) } else if hot { white(0.06) } else { ui.Color.clear() }) })
+        let st = v.style(soft(ui.Style { radius: 8.0 }, chosen || hot, white(0.0), white(if chosen { 0.13 } else { 0.06 })))
         v.row("r", ui.Box { h: .Fill, gap: 14.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: st }) { v =>
             // For VoiceOver a row is one thing, which plays the song; its words by themselves would be six.
             v.decorative()
@@ -516,8 +522,8 @@ fn draw_card(mut v: ui.View<Msg>, look: Look, s: State, j: u64, c: Card, size: f
         v.stack("art", ui.Box { w: px(size), h: px(size) }) { v =>
             face(mut v, look, s, c.uri, c.cover, c.name, size, if round { size * 0.5 } else { 8.0 })
             if hot {
-                v.rect("dim", ui.Box { h: .Fill, style: v.style(ui.Style { radius: if round { size * 0.5 } else { 8.0 }, bg: .Some(ink(0x000000, 0.28)) }) })
-                v.col("p", ui.Box { h: .Fill, align: .End, justify: .End, pad: ui.Insets.all(10.0) }) { v => round_play(mut v, look, "play", s, c.uri, 44.0) }
+                v.rect("dim", ui.Box { h: .Fill, style: v.style(ui.Style { radius: if round { size * 0.5 } else { 8.0 }, bg: .Some(ink(0x000000, 0.28)), ..passing(TOUCH) }) })
+                v.col("p", ui.Box { h: .Fill, align: .End, justify: .End, pad: ui.Insets.all(10.0), style: v.style(passing(HOP, 8.0)) }) { v => round_play(mut v, look, "play", s, c.uri, 44.0) }
             }
         }
         v.spacer("s", .Fill, px(9.0))

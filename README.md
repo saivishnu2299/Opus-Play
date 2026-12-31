@@ -10,7 +10,7 @@ It is written in [Blood](https://blood-lang.org), including the Spotify connecti
 
 ## Experimental video branch
 
-**Song | Video** in Now Playing shows the official music video in the place of the cover, or over the whole window (**F**). It finds and lines up the video by itself, without an API key. [How it works, and what it cannot do](app/bloodify/video/README.md). The original releases linked below do not include it.
+**Song | Video** in Now Playing shows the official music video in the place of the cover, or over the whole window (**F**). It finds and lines up the video by itself, without an API key. The lyrics follow the video too: below it, or over it like subtitles. [How it works, and what it cannot do](app/bloodify/video/README.md). The original releases linked below do not include it.
 
 ## What you need
 
@@ -52,6 +52,7 @@ To check the download: `shasum -a 256 -c Bloodify-0.2.4-arm64.dmg.sha256`
 - Sort a list by its column titles, and find in it
 - A queue you can reorder, repeat, song radio; shuffle for what plays, or set for a single playlist or album
 - Lyrics that follow the song, when Spotify has them; scroll through them, click a line to go there
+- A mini player that stays above other windows, as small or as large as you pull it: the cover with its song, only the cover, or the video
 - A ten-band equalizer with presets
 - Songs from folders on your Mac: MP3, AAC, ALAC, FLAC, WAV, AIFF
 - Media keys and Now Playing in Control Center
@@ -79,6 +80,7 @@ The library in these pictures is made up.
 | V | the visualizer, and back |
 | L Q E P | lyrics, queue, equalizer, now playing |
 | S R M | shuffle, repeat, mute |
+| ⇧ ⌘ M | the mini player, and back |
 | A | add the song to a playlist |
 | ⌘ N | new playlist |
 | ⌘ [ ⌘ ] | back, forward; the side buttons of a mouse too |
@@ -118,7 +120,7 @@ The visualizer needs more of everything; how much depends on the visual and the 
 
 You need Xcode and Blood 0.0.23 ([how to install Blood](https://blood-lang.org)).
 
-    app/bloodify/build.sh          # makes out/Bloodify.app
+    app/bloodify/build.sh          # makes out/Opus Play.app
     app/bloodify/release.sh        # packs it into out/release
 
 [app/bloodify](app/bloodify/README.md) tells how the app is put together. The parts are packages of their own: [librespot](librespot/README.md) (Spotify), [vorbis](vorbis/README.md) (the decoder), [sound](sound/README.md) (speaker, equalizer, files on the Mac) and [visuals](visuals/README.md).

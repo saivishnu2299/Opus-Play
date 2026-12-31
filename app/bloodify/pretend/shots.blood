@@ -45,13 +45,77 @@ fn shot(mut sh: ui.Window, mut look: Look, s: State, path: str) needs { std.sys.
     if !sh.screenshot(path) { std.sys.Stdio.eprintln("no picture: $path") }
 }
 
+/// What moves, in pictures 33 ms apart, from the screen SCREEN on: `film:SCREEN:show:lyrics`, `film:SCREEN:at:640:400` with the
+/// pointer going there, `film:SCREEN:press:640:400`, `film:SCREEN:close`, `film:SCREEN:to:OTHER` for a screen that takes its place.
+fn film(mut sh: ui.Window, mut look: Look, mut s: State, dir: str, name: str) needs { ui.WindowHost, std.sys.Stdio } {
+    let p = name.split(":")
+    let x = if p.len() > 3 { (std.num.parse_f64(p[3]) ?? 0.0).to_f32() } else { 0.0 }
+    let y = if p.len() > 4 { (std.num.parse_f64(p[4]) ?? 0.0).to_f32() } else { 0.0 }
+    let w = ui.Scene.open<Msg>(256, s.w, s.h)
+    let now: u64 = 1_000_000_000
+    for i in 0u64..80 {
+        now += 16_666_667
+        if i == 50 { match p[2] {
+            "at" | "press" => {
+                w.input_with(mut s, .Move { x, y }, { s, mut v => draw(mut v, look, s) }, { mut s, move m, move c => { on(mut s, move m, mut c); move c } })
+                if p[2] == "press" {
+                    w.input_with(mut s, .Down { x, y }, { s, mut v => draw(mut v, look, s) }, { mut s, move m, move c => { on(mut s, move m, mut c); move c } })
+                    w.input_with(mut s, .Up { x, y }, { s, mut v => draw(mut v, look, s) }, { mut s, move m, move c => { on(mut s, move m, mut c); move c } })
+                }
+            }
+            "to" => pretend_screen(mut s, p[3])
+            "close" => on(mut s, .Close, mut ui.Cmds.new<Msg>())
+            "show" => on(mut s, .Show(match p[3] { "lyrics" => .Lyrics, "queue" => .Queue, _ => .Now }), mut ui.Cmds.new<Msg>())
+            "like" => on(mut s, .LikeNow, mut ui.Cmds.new<Msg>())
+            "say" => s.say("Added to late night, red light", .Undo, mut ui.Cmds.new<Msg>())
+            "ms" => s.play.at_ms = x.to_u64()
+            "play" => {
+                s.play.on = !s.play.on
+                s.stirs += 1
+            }
+            "watch" => {
+                s.watches = !s.watches
+                s.stirs += 1
+            }
+            "wheel" => for _ in 0u64..3 { w.input_with(mut s, .Wheel { x, y, dy: 30.0 }, { s, mut v => draw(mut v, look, s) }, { mut s, move m, move c => { on(mut s, move m, mut c); move c } }) }
+            "song" => {
+                if s.song_now() is .Some(song) { look.cover_was = song.cover.clone() }
+                s.play.song = .Some(x.to_u32())
+                s.stirs += 1
+            }
+            "beat" => {
+                on(mut s, .LikeNow, mut ui.Cmds.new<Msg>())
+                s.toasts = []
+            }
+            _ => {}
+        } }
+        w.input_with(mut s, .Tick { now_ns: now }, { s, mut v => draw(mut v, look, s) }, { mut s, move m, move c => { on(mut s, move m, mut c); move c } })
+        // What was to come later comes now.
+        if i == 57 && p[2] == "beat" {
+            on(mut s, .Beaten, mut ui.Cmds.new<Msg>())
+            w.invalidate()
+        }
+        let _ = look.shine(s, now)
+        if look.light_since > 0 { w.invalidate() }
+        // Until it begins everything is drawn, so that all stands where it belongs; from then on only what asks for it.
+        if i <= 50 { w.invalidate() }
+        let kind = w.step_host_with(s, mut sh, { s, mut v => draw(mut v, look, s) })
+        if !(kind is .Idle) { let _ = sh.present_offscreen(mut w, kind, true) }
+        if i < 50 { for one in look.covers.take_wanted() { if one.url.starts_with("sign:") {
+            let id = sh.upload_image(draw_sign(one.url, one.side), one.side.to_u64(), one.side.to_u64())
+            look.covers.put(one.clone(), id, 0, [])
+        } } }
+        if i >= 49 && i % 2 == 1 && !sh.screenshot("$dir/${name.replace(":", "-")}-${two_of((i - 49) / 2)}.png") { std.sys.Stdio.eprintln("no picture") }
+    }
+}
+
 fn shots() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     {
         let args = std.os.args()
         if args.is_empty() { return 2 }
         let dir = args[0]
         let only = args.slice(1, args.len())
-        let sh = ui.Window.open(1280.0, 820.0, "Bloodify", .Dark, .Headless { scale: if std.sys.Env.var("ONE") is .Some(_) { .Scale1x } else { .Retina2x } })
+        let sh = ui.Window.open(1280.0, 820.0, "Opus Play", .Dark, .Headless { scale: if std.sys.Env.var("ONE") is .Some(_) { .Scale1x } else { .Retina2x } })
         if !sh.is_open() { return 2 }
         defer sh.close()
         let kind: Type = match std.sys.Env.var("TYPE") ?? "" { "a" => .System, "b" => .Geist, "c" => .Serif, _ => .SerifGeist }
@@ -66,8 +130,14 @@ fn shots() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Stdio }
             load_cover(mut sh, mut look, "pretend:c$n", "app/bloodify/pretend/covers/c$n.jpg")
         }
         let base = pretend_state()
-        let pics: Vec<str> = ["home", "playlist", "liked", "album", "discs", "artist", "artist-wide", "artist-five", "artist-low", "row", "artist-foot", "artist-life", "liked-by", "shelf", "keys", "credits", "search", "search-albums", "search-songs", "lyrics", "queue", "eq", "menu", "palette", "add", "drag", "dialog", "stage", "stage-words", "stage-look", "welcome", "no-entry", "guest", "search-none", "search-before", "no-list", "bright", "mosaic", "paused", "adder", "songmenu", "tip", "lib-all", "lib-custom", "lib-list", "lib-large", "lib-small", "lib-menu", "covers-only", "wide", "wide-now", "settings", "small", "scripts", "scrolled", "scrolling", "scrolled-narrow", "scrolled-panel", "scrolled-artist", "tint-light", "tint-grey", "folded", "solo-1", "solo-2", "solo-3", "solo-4", "solo-5", "solo-6", "halt-early", "early-page", "halt-account", "halt-now", "halt-slow", "pane", "pane-thin", "small-now"]
+        let pics: Vec<str> = ["home", "playlist", "liked", "album", "discs", "artist", "artist-wide", "artist-five", "artist-low", "row", "artist-foot", "artist-life", "liked-by", "shelf", "keys", "credits", "search", "search-albums", "search-songs", "lyrics", "lyrics-video", "lyrics-wait", "lyrics-lining", "lyrics-small", "now-video", "mini", "queue", "eq", "menu", "palette", "add", "drag", "dialog", "stage", "stage-words", "stage-look", "welcome", "no-entry", "guest", "search-none", "search-before", "no-list", "bright", "mosaic", "paused", "adder", "songmenu", "tip", "lib-all", "lib-custom", "lib-list", "lib-large", "lib-small", "lib-menu", "covers-only", "wide", "wide-now", "settings", "small", "scripts", "scrolled", "scrolling", "scrolled-narrow", "scrolled-panel", "scrolled-artist", "tint-light", "tint-grey", "folded", "solo-1", "solo-2", "solo-3", "solo-4", "solo-5", "solo-6", "halt-early", "early-page", "halt-account", "halt-now", "halt-slow", "pane", "pane-thin", "small-now"]
         for name in only { if name.starts_with("tip:") { pics.push(name.clone()) } }
+        for name in only { if name.starts_with("film:") {
+            let s = base.clone()
+            s.scale = mut_scale
+            pretend_screen(mut s, name.split(":")[1])
+            film(mut sh, mut look, mut s, dir, name)
+        } }
         for name in pics {
             if !only.is_empty() && !only.contains(name) { continue }
             let s = base.clone()
@@ -98,9 +168,9 @@ fn shots() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Stdio }
                     look.visual = ui.ImageId.external(ui.ExternalSlot { raw: 1 })
                 } catch { _ => std.sys.Stdio.eprintln("no picture of a visual") }
             }
-            if s.w != 1280.0 && std.sys.Env.var("ZOOM") is .None { sh.set_logical_size(s.w.to_u32(), s.h.to_u32()) }
+            if (s.w != 1280.0 || s.h != 820.0) && std.sys.Env.var("ZOOM") is .None { sh.set_logical_size(s.w.to_u32(), s.h.to_u32()) }
             shot(mut sh, mut look, s, "$dir/$name.png")
-            if s.w != 1280.0 && std.sys.Env.var("ZOOM") is .None { sh.set_logical_size(1280, 820) }
+            if (s.w != 1280.0 || s.h != 820.0) && std.sys.Env.var("ZOOM") is .None { sh.set_logical_size(1280, 820) }
         }
         0
     }
@@ -206,6 +276,18 @@ priv fn screen_of(mut s: State, name: str) {
         "lyrics" => {
             s.place = .List("spotify:playlist:p0")
             s.right = .Lyrics
+        }
+        "lyrics-video" | "lyrics-wait" | "lyrics-lining" | "lyrics-small" | "now-video" => {
+            s.place = .List("spotify:playlist:p0")
+            s.right = if name == "now-video" { .Now } else { .Lyrics }
+            s.watches = true
+            s.video = VideoMode { step: if name == "lyrics-wait" { .Looking } else { .Watching }, ticket: s.playing }
+            s.lining = name == "lyrics-lining"
+            if name == "lyrics-small" { s.h = 620.0 }
+        }
+        "mini" => {
+            s.right = .Now
+            s.mini = true
         }
         "queue" => s.right = .Queue
         "lib-all" => {}

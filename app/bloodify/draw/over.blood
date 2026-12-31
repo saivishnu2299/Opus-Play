@@ -5,7 +5,7 @@ const MENU_W: f32 = 262.0
 
 /// Behind anything that waits for an answer: a press there takes it away.
 fn draw_behind(mut v: ui.View<Msg>, dark: f32) {
-    v.col("behind", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, bg: .Some(ink(0x050304, dark)) }) }) { v =>
+    v.col("behind", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, bg: .Some(ink(0x050304, dark)), fade_exit: true, transition: .Curve(OPENS.exit) }) }) { v =>
         unseen(mut v, "b", "Close", ui.Style { bg: .Some(ui.Color.clear()) }, .Close)
         // The window's own keys rest behind this.
         v.key(.Escape, ui.Mods {}, .Close)
@@ -27,7 +27,7 @@ priv fn menu_keys(mut v: ui.View<Msg>, items: Vec<Choice>) {
     }
 }
 
-fn draw_menu(mut v: ui.View<Msg>, s: State, m: Menu) {
+fn draw_menu(mut v: ui.View<Msg>, s: State, m: Menu, open: f32) {
     let h: f32 = 12.0
     let sub_y: f32 = 0.0
     for c in m.items {
@@ -37,14 +37,14 @@ fn draw_menu(mut v: ui.View<Msg>, s: State, m: Menu) {
     draw_behind(mut v, 0.0)
     let x = std.f32.clamp(m.x, 8.0, s.w - MENU_W - 8.0)
     let y = std.f32.clamp(m.y, 8.0, s.h - h - 8.0)
-    float(mut v, "menu", x, y, MENU_W, h) { v =>
+    float(mut v, "menu", open, (std.f32.clamp((m.x - x) / MENU_W, 0.0, 1.0), std.f32.clamp((m.y - y) / h, 0.0, 1.0)), x, y, MENU_W, h) { v =>
         menu_keys(mut v, m.items)
         draw_choices(mut v, s, m.items)
     }
     if m.open && !m.subs.is_empty() {
         let hh = 12.0 + m.subs.len().to_f32() * 34.0
         let left = x + MENU_W * 2.0 > s.w - 8.0
-        float(mut v, "sub", if left { x - MENU_W + 6.0 } else { x + MENU_W - 6.0 }, std.f32.clamp(y + sub_y, 8.0, s.h - hh - 8.0), MENU_W, hh) { v => draw_choices(mut v, s, m.subs) }
+        float(mut v, "sub", 1.0, (0.5, 0.5), if left { x - MENU_W + 6.0 } else { x + MENU_W - 6.0 }, std.f32.clamp(y + sub_y, 8.0, s.h - hh - 8.0), MENU_W, hh) { v => draw_choices(mut v, s, m.subs) }
     }
 }
 
@@ -70,7 +70,7 @@ fn draw_choices(mut v: ui.View<Msg>, s: State, items: Vec<Choice>) {
 const ADDER_W: f32 = 360.0
 
 /// Where songs are saved, and where they could be: a tick puts them in, taking it away takes them out.
-fn draw_adder(mut v: ui.View<Msg>, look: Look, s: State, a: Adder) {
+fn draw_adder(mut v: ui.View<Msg>, look: Look, s: State, a: Adder, open: f32) {
     draw_behind(mut v, 0.0)
     let (had, rest) = s.adder_lists(a)
     let rows = had.len() + rest.len()
@@ -78,7 +78,7 @@ fn draw_adder(mut v: ui.View<Msg>, look: Look, s: State, a: Adder) {
     let x = std.f32.clamp(a.x - 40.0, 8.0, s.w - ADDER_W - 8.0)
     // Above what it was opened from when that stands low.
     let y = std.f32.clamp(if a.y > s.h * 0.55 { a.y - h - 10.0 } else { a.y + 8.0 }, 8.0, s.h - h - 8.0)
-    float(mut v, "adder", x, y, ADDER_W, h) { v =>
+    float(mut v, "adder", open, (std.f32.clamp((a.x - x) / ADDER_W, 0.0, 1.0), if a.y > s.h * 0.55 { 1.0 } else { 0.0 }), x, y, ADDER_W, h) { v =>
         v.col("in", ui.Box { h: .Fill, pad: ui.Insets { left: 14.0, top: 12.0, right: 14.0, bottom: 0.0 } }) { v =>
             v.row("top", ui.Box { h: px(30.0), align: .Center }) { v =>
                 line(mut v, "t", if a.songs.len() == 1 { "Add to playlist" } else { "Add ${songs(a.songs.len())} to playlist" }, .Fill, type_of(14.0, HALF, DIM))
@@ -123,11 +123,11 @@ priv fn draw_tick(mut v: ui.View<Msg>, look: Look, s: State, a: Adder, i: u64) {
 
 const PALETTE_W: f32 = 620.0
 
-fn draw_palette(mut v: ui.View<Msg>, look: Look, s: State, p: Palette) {
-    draw_behind(mut v, 0.72)
+fn draw_palette(mut v: ui.View<Msg>, look: Look, s: State, p: Palette, open: f32) {
+    draw_behind(mut v, 0.72 * open)
     let n = std.num.min(p.found.len(), 9)
     let h = 60.0 + n.to_f32() * 46.0 + (if n > 0 { 12.0 } else { 0.0 })
-    float(mut v, "palette", (s.w - PALETTE_W) * 0.5, std.f32.max(s.h * 0.16, 40.0), PALETTE_W, h) { v =>
+    float(mut v, "palette", open, (0.5, 0.0), (s.w - PALETTE_W) * 0.5, std.f32.max(s.h * 0.16, 40.0), PALETTE_W, h) { v =>
         v.col("in", ui.Box { h: .Fill }) { v =>
             v.row("ask", ui.Box { h: px(60.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(20.0, 0.0) }) { v =>
                 symbol(mut v, s.way(), "i", if p.adding.is_empty() { "command" } else { "text.badge.plus" }, 22.0, 16.0, 2, ink(BLOOD))
@@ -162,23 +162,23 @@ fn big_field(mut v: ui.View<Msg>, key: str, label: str, value: str, send: (move 
     v.on_key(.Escape, ui.Mods {}, .Close)
 }
 
-fn draw_dialog(mut v: ui.View<Msg>, s: State, d: Dialog) {
+fn draw_dialog(mut v: ui.View<Msg>, s: State, d: Dialog, open: f32) {
     if d is .Life {
-        draw_whole_life(mut v, s)
+        draw_whole_life(mut v, s, open)
         return
     }
     if d is .Credits {
-        draw_credits(mut v, s)
+        draw_credits(mut v, s, open)
         return
     }
     if d is .Keys {
-        draw_keys(mut v, s)
+        draw_keys(mut v, s, open)
         return
     }
-    draw_behind(mut v, 0.72)
+    draw_behind(mut v, 0.72 * open)
     let w: f32 = 420.0
     let h: f32 = match d { .Make { .. } => 190.0, .Words { .. } => 244.0, .Delete { .. } => 180.0, .Keys | .Credits | .Life => 0.0 }
-    float(mut v, "dialog", (s.w - w) * 0.5, (s.h - h) * 0.4, w, h) { v =>
+    float(mut v, "dialog", open, (0.5, 0.5), (s.w - w) * 0.5, (s.h - h) * 0.4, w, h) { v =>
         v.col("in", ui.Box { h: .Fill, gap: 12.0, pad: ui.Insets.all(24.0) }) { v =>
             let (title, ok): (str, str) = match d { .Make { .. } => ("New playlist", "Create"), .Words { .. } => ("Edit details", "Save"), .Delete { name, .. } => ("Delete $name?", "Delete"), .Keys | .Credits | .Life => ("", "") }
             line(mut v, "t", title, .Fill, type_of(21.0, BOLD, TEXT))
@@ -201,13 +201,13 @@ fn draw_dialog(mut v: ui.View<Msg>, s: State, d: Dialog) {
 }
 
 /// Who made a song. A name that has a page at Spotify leads there.
-fn draw_credits(mut v: ui.View<Msg>, s: State) {
-    draw_behind(mut v, 0.72)
+fn draw_credits(mut v: ui.View<Msg>, s: State, open: f32) {
+    draw_behind(mut v, 0.72 * open)
     let c = s.credits
     let room = s.credits_room()
     let w: f32 = std.f32.min(480.0, s.w - 40.0)
     let h = 24.0 + 58.0 + 8.0 + room + 20.0
-    float(mut v, "credits", (s.w - w) * 0.5, std.f32.max((s.h - h) * 0.4, 8.0), w, h) { v =>
+    float(mut v, "credits", open, (0.5, 0.5), (s.w - w) * 0.5, std.f32.max((s.h - h) * 0.4, 8.0), w, h) { v =>
         v.col("in", ui.Box { h: .Fill, pad: ui.Insets { left: 0.0, top: 24.0, right: 0.0, bottom: 20.0 } }) { v =>
             v.row("head", ui.Box { h: px(58.0), pad: ui.Insets { left: 28.0, top: 0.0, right: 20.0, bottom: 0.0 } }) { v =>
                 v.col("w", ui.Box { gap: 2.0 }) { v =>
@@ -254,15 +254,15 @@ fn draw_credits(mut v: ui.View<Msg>, s: State) {
 }
 
 /// All that Spotify tells of an artist's life.
-fn draw_whole_life(mut v: ui.View<Msg>, s: State) {
+fn draw_whole_life(mut v: ui.View<Msg>, s: State, open: f32) {
     let .Some(l) = s.open_list() else { return }
-    draw_behind(mut v, 0.72)
+    draw_behind(mut v, 0.72 * open)
     let w = std.f32.min(620.0, s.w - 40.0)
     // About as high as the words need.
     let need: f32 = 110.0
     for p in l.about.split("\n") { need += (p.len().to_f32() * 7.6 / (w - 56.0)).ceil() * 20.0 + 12.0 }
     let h = std.f32.min(need, std.f32.min(560.0, s.h - 80.0))
-    float(mut v, "life", (s.w - w) * 0.5, std.f32.max((s.h - h) * 0.4, 8.0), w, h) { v =>
+    float(mut v, "life", open, (0.5, 0.5), (s.w - w) * 0.5, std.f32.max((s.h - h) * 0.4, 8.0), w, h) { v =>
         v.col("in", ui.Box { h: .Fill, pad: ui.Insets { left: 0.0, top: 22.0, right: 0.0, bottom: 20.0 } }) { v =>
             v.row("head", ui.Box { h: px(48.0), pad: ui.Insets { left: 28.0, top: 0.0, right: 20.0, bottom: 0.0 } }) { v =>
                 line(mut v, "t", l.name, .Fill, type_of(21.0, BOLD, TEXT))
@@ -278,13 +278,13 @@ fn draw_whole_life(mut v: ui.View<Msg>, s: State) {
 }
 
 /// Every key, in two columns.
-fn draw_keys(mut v: ui.View<Msg>, s: State) {
-    draw_behind(mut v, 0.72)
+fn draw_keys(mut v: ui.View<Msg>, s: State, open: f32) {
+    draw_behind(mut v, 0.72 * open)
     let keys = all_keys(s)
     let half = (keys.len() + 1) / 2
     let w: f32 = std.f32.min(780.0, s.w - 40.0)
     let h = 24.0 + 40.0 + 14.0 + half.to_f32() * 36.0 + 20.0
-    float(mut v, "keys", (s.w - w) * 0.5, std.f32.max((s.h - h) * 0.4, 8.0), w, h) { v =>
+    float(mut v, "keys", open, (0.5, 0.5), (s.w - w) * 0.5, std.f32.max((s.h - h) * 0.4, 8.0), w, h) { v =>
         v.col("in", ui.Box { h: .Fill, pad: ui.Insets { left: 32.0, top: 24.0, right: 24.0, bottom: 20.0 } }) { v =>
             v.row("head", ui.Box { h: px(40.0), align: .Center }) { v =>
                 line(mut v, "t", "Keyboard shortcuts", .Fill, type_of(21.0, BOLD, TEXT))
@@ -307,12 +307,12 @@ fn draw_keys(mut v: ui.View<Msg>, s: State) {
 }
 
 /// Why the music stands still, above the bar until it is put away or something plays.
-fn draw_halt(mut v: ui.View<Msg>, s: State, h: Halt) {
+fn draw_halt(mut v: ui.View<Msg>, s: State, h: Halt, open: f32) {
     let no = h.refused != .No
     let (title, text): (str, str) = match h.refused {
-        .Account if h.early => ("Spotify doesn't let this account play here", "You can still play everything in Bloodify, with Soloist: a small helper from Spotify that runs in the background. It takes a minute to set up.")
-        .Account if !s.in_panel && !s.solo.on => ("Spotify won't let this account play here", "Spotify is closing the way Bloodify gets songs, for more and more accounts. You can keep listening in Bloodify with Soloist, a small helper from Spotify that runs in the background.")
-        .Account => ("Spotify won't let this account play here", "Spotify is closing the way Bloodify gets songs, for more and more accounts. Your library and your own files still work.")
+        .Account if h.early => ("Spotify doesn't let this account play here", "You can still play everything in Opus Play, with Soloist: a small helper from Spotify that runs in the background. It takes a minute to set up.")
+        .Account if !s.in_panel && !s.solo.on => ("Spotify won't let this account play here", "Spotify is closing the way Opus Play gets songs, for more and more accounts. You can keep listening in Opus Play with Soloist, a small helper from Spotify that runs in the background.")
+        .Account => ("Spotify won't let this account play here", "Spotify is closing the way Opus Play gets songs, for more and more accounts. Your library and your own files still work.")
         .Now => ("Spotify is refusing songs right now", "This passes, mostly within a few minutes. Your library and your own files still work.")
         .No => ("This song doesn't play", if h.why.ends_with(".") { h.why.clone() } else { "${h.why}." })
     }
@@ -320,7 +320,7 @@ fn draw_halt(mut v: ui.View<Msg>, s: State, h: Halt) {
     let st = type_of(15.0, REGULAR, DIM)
     let lines = std.f32.ceil(v.measure_text(text, st.font) / (w - 56.0) + 0.12)
     let high = 24.0 + 28.0 + 8.0 + lines * 22.0 + 20.0 + 36.0 + 14.0 + 20.0 + 18.0
-    float(mut v, "halt", (s.w - w) * 0.5, s.h - (if s.stage { 40.0 } else { BAR_H + 20.0 }) - high, w, high) { v =>
+    float(mut v, "halt", open, (0.5, 1.0), (s.w - w) * 0.5, 14.0 * (1.0 - open) + s.h - (if s.stage { 40.0 } else { BAR_H + 20.0 }) - high, w, high) { v =>
         v.col("in", ui.Box { h: .Fill, pad: ui.Insets { left: 28.0, top: 24.0, right: 28.0, bottom: 18.0 } }) { v =>
             line(mut v, "t", title, .Fill, type_of(20.0, BOLD, TEXT))
             v.describe_heading()
@@ -345,12 +345,12 @@ fn draw_halt(mut v: ui.View<Msg>, s: State, h: Halt) {
     }
 }
 
-fn draw_toasts(mut v: ui.View<Msg>, s: State) {
+fn draw_toasts(mut v: ui.View<Msg>, s: State, open: f32) {
     if s.toasts.is_empty() { return }
     let t = s.toasts[s.toasts.len() - 1]
     let wide = v.measure_text(t.text, ui.Font.sized(14.5, MEDIUM))
     let w = std.f32.min(wide + (if t.undo { 116.0 } else { 44.0 }), 640.0)
-    float(mut v, "toast", (s.w - w) * 0.5, s.h - (if s.stage { 90.0 } else { BAR_H + 62.0 }), w, 44.0) { v =>
+    float(mut v, "toast", open, (0.5, 1.0), (s.w - w) * 0.5, 14.0 * (1.0 - open) + s.h - (if s.stage { 90.0 } else { BAR_H + 62.0 }), w, 44.0) { v =>
         v.row("r", ui.Box { h: .Fill, gap: 12.0, align: .Center, pad: ui.Insets.xy(20.0, 0.0) }) { v =>
             line(mut v, "t", t.text, .Fill, type_of(14.5, MEDIUM, if t.grave { BRIGHT } else { TEXT }))
             v.describe(0, "")
@@ -361,7 +361,7 @@ fn draw_toasts(mut v: ui.View<Msg>, s: State) {
 
 fn draw_dragged(mut v: ui.View<Msg>, s: State, d: Drag) {
     let w = std.f32.min(v.measure_text(d.label, ui.Font.sized(14.5, HALF)) + 34.0, 300.0)
-    v.col("dragged", ui.Box { w: px(d.x + 14.0 + w), h: px(d.y + 8.0 + 34.0), pad: ui.Insets { left: d.x + 14.0, top: d.y + 8.0, right: 0.0, bottom: 0.0 }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { v =>
+    v.col("dragged", ui.Box { w: px(d.x + 14.0 + w), h: px(d.y + 8.0 + 34.0), pad: ui.Insets { left: d.x + 14.0, top: d.y + 8.0, right: 0.0, bottom: 0.0 }, style: v.style(ui.Style { overlay: true, blocks_input: false, fade_enter: true, fade_exit: true }) }) { v =>
         v.row("p", ui.Box { h: px(34.0), align: .Center, pad: ui.Insets.xy(16.0, 0.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(ink(BLOOD)), shadow_blur: 18.0, shadow_dy: 6.0, shadow_alpha: 0.5 }) }) { v => line(mut v, "t", d.label, .Fill, type_of(14.5, HALF, 0xffffff)) }
     }
 }
@@ -374,7 +374,7 @@ fn draw_tip(mut v: ui.View<Msg>, s: State) {
     let h: f32 = 30.0
     let x = s.way().snap(std.f32.clamp(s.tip.x - w * 0.5, 6.0, s.w - w - 6.0))
     let y = s.way().snap(if s.tip.top > h + 40.0 { s.tip.top - h - 6.0 } else { s.tip.bottom + 6.0 })
-    v.col("tip", ui.Box { w: px(x + w), h: px(y + h), pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { v =>
+    v.col("tip", ui.Box { w: px(x + w), h: px(y + h), pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 }, style: v.style(ui.Style { overlay: true, blocks_input: false, fade_enter: true, fade_exit: true }) }) { v =>
         v.decorative()
         v.row("p", ui.Box { w: px(w), h: px(h), gap: 10.0, align: .Center, pad: ui.Insets.xy(11.0, 0.0), style: v.style(ui.Style { radius: 8.0, bg: .Some(ink(0x2b2224)), border_w: 1.0, border: .Some(white(0.12)), shadow_blur: 16.0, shadow_dy: 5.0, shadow_alpha: 0.5 }) }) { v =>
             word(mut v, "t", s.tip.label, st)

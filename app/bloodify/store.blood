@@ -54,6 +54,9 @@ pub struct Saved {
     pub shuffled: Vec<str> = []
     /// `State.went`
     pub went: Vec<u64> = []
+    /// `State.mini_at`
+    pub mini: Vec<f64> = []
+    pub captions: bool = true
 }
 
 /// Where in which song it stands, written every few seconds between two whole `Saved`; gone after a proper goodbye.
@@ -71,6 +74,7 @@ pub fn State.saved(s: State) -> Saved {
         open: [x.clone() for x in s.browse.open.items_view()], side_wide: s.side_wide.to_f64(), side_small: s.side_small, right_wide: s.right_wide.to_f64(),
         look: if s.looks.at < s.looks.all.len() { s.looks.all[s.looks.at].id.clone() } else { s.look_wanted.clone() },
         folders: s.folders.clone(), guest: s.guest, solo: if s.solo.on { 3 } else if s.solo.done { 2 } else if s.solo.begun { 1 } else { 0 }, keys_for: "${s.keys_for}", told_for: "${s.told_for}", solo_hears: match s.solo.settled { .Yes => 1, .No => 2, _ => 0 }, searches: s.searches.clone(), from: s.queue.from.clone(), from_name: s.queue.from_name.clone(), at_ms: s.play.at_ms, went: [x for x in s.went],
+        mini: s.mini_at.clone(), captions: s.captions,
     }
     x.shuffled = [u.clone() for u in s.shuffled.items_view()]
     for u in s.sorts.keys_view() { if s.sorts.get_cloned(u) is .Some(o) { x.sorts.push(SortKept { list: u.clone(), by: COLS.find_index({ c => c == o.by }) ?? 0, down: o.down }) } }
@@ -108,6 +112,8 @@ pub fn State.restore(mut s: State, x: Saved) {
         for i in 0..10u64 { s.eq.bands[i] = x.eq[i + 1] }
     }
     s.panel = x.panel
+    s.mini_at = x.mini.clone()
+    s.captions = x.captions
     s.right = match x.right { 1 => .Queue, 2 => .Lyrics, 3 => .Now, _ => if x.taper == 0 { .Now } else { .None } }
     s.browse = Browse { kind: KINDS[std.num.min(x.kind, 4)], whose: match x.whose { 1 => .Mine, 2 => .Spotify, _ => .Anyone }, by: ORDERS[std.num.min(x.by, 4)], shape: SHAPES[std.num.min(x.shape, 3)] }
     for u in x.open { s.browse.open.insert(u.clone()) }

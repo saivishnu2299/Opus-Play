@@ -10,7 +10,7 @@ pub fn draw(mut v: ui.View<Msg>, look: Look, s: State) {
         } else if s.stage {
             draw_stage(mut v, look, s)
         } else {
-            v.col("all", ui.Box { h: .Fill }) { v =>
+            v.col("all", ui.Box { h: .Fill, style: v.style(coming(TURN)) }) { v =>
                 v.row("up", ui.Box { h: px(s.h - BAR_H) }) { v =>
                     let all = stamp(s.window_stamp(look))
                     let again = s.replays()
@@ -23,11 +23,12 @@ pub fn draw(mut v: ui.View<Msg>, look: Look, s: State) {
                         draw_main(mut v, look, s)
                         v.end_memo(move g)
                     }
+                    let shape = v.spring("shape", if s.on_screen() { 1.0 } else { 0.0 }, ui.motion.SETTLE)
                     // The lyrics glide by themselves.
-                    if !again || (s.right is .Lyrics) || (s.words is .Loading) || s.video_glide != 0 { draw_right(mut v, look, s) } else {
+                    if !again || (s.right is .Lyrics) || (s.words is .Loading) || s.video_glide != 0 { draw_right(mut v, look, s, shape) } else {
                         let verse = if s.words is .Timed(vs) { verse_at(vs, s.play.at_ms) ?? 0 } else { 0 }
-                        if v.begin_memo("right", stamp([all, 3, bits(s.right_scroll), if s.right is .Now { verse } else { 0 }])) is .Some(g) {
-                            draw_right(mut v, look, s)
+                        if v.begin_memo("right", stamp([all, 3, bits(s.right_scroll), if s.right is .Now { verse } else { 0 }, bits(shape)])) is .Some(g) {
+                            draw_right(mut v, look, s, shape)
                             v.end_memo(move g)
                         }
                     }
@@ -40,19 +41,33 @@ pub fn draw(mut v: ui.View<Msg>, look: Look, s: State) {
             draw_edge(mut v, s, 1, s.side_w())
             if s.right_w() > 0.0 && !s.right_alone() { draw_edge(mut v, s, 2, s.w - s.right_w()) }
         }
-        if s.side_menu && !s.stage { draw_side_menu(mut v, s) }
-        if s.eq_open && s.stage { draw_eq(mut v, s) }
-        if s.menu is .Some(m) { draw_menu(mut v, s, m) }
-        if s.adder is .Some(a) { draw_adder(mut v, look, s, a) }
-        if s.palette is .Some(p) { draw_palette(mut v, look, s, p) }
-        if s.solo.open { draw_solo(mut v, look, s) }
-        if s.dialog is .Some(d) { draw_dialog(mut v, s, d) }
-        if s.halt is .Some(h) { draw_halt(mut v, s, h) }
-        draw_toasts(mut v, s)
+        draw_over(mut v, look, s)
         if s.drag is .Some(d) && d.live { draw_dragged(mut v, s, d) }
         draw_tip(mut v, s)
         keys(mut v, s)
     }
+}
+
+/// All that opens over the window, each growing out of where it was asked for.
+fn draw_over(mut v: ui.View<Msg>, look: Look, s: State) {
+    let side = opens(mut v, "side-open", s.side_menu && !s.stage)
+    if s.side_menu && !s.stage { draw_side_menu(mut v, s, side) }
+    let eq = opens(mut v, "eq-open", s.eq_open && s.stage)
+    if s.eq_open && s.stage { draw_eq(mut v, s, eq) }
+    let menu = opens(mut v, "menu-open", s.menu is .Some(_))
+    if s.menu is .Some(m) { draw_menu(mut v, s, m, menu) }
+    let adder = opens(mut v, "adder-open", s.adder is .Some(_))
+    if s.adder is .Some(a) { draw_adder(mut v, look, s, a, adder) }
+    let palette = opens(mut v, "palette-open", s.palette is .Some(_))
+    if s.palette is .Some(p) { draw_palette(mut v, look, s, p, palette) }
+    let solo = opens(mut v, "solo-open", s.solo.open)
+    if s.solo.open { draw_solo(mut v, look, s, solo) }
+    let dialog = opens(mut v, "dialog-open", s.dialog is .Some(_))
+    if s.dialog is .Some(d) { draw_dialog(mut v, s, d, dialog) }
+    let halt = opens(mut v, "halt-open", s.halt is .Some(_))
+    if s.halt is .Some(h) { draw_halt(mut v, s, h, halt) }
+    let toast = opens(mut v, "toast-open", !s.toasts.is_empty())
+    draw_toasts(mut v, s, toast)
 }
 
 /// The dark behind the large video. What it waits for is written there; its picture and buttons are the video's own view.
@@ -104,7 +119,7 @@ fn draw_welcome(mut v: ui.View<Msg>, look: Look, s: State) {
     v.col("in", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 0.0 }) { v =>
         draw_drop(mut v, "drop", 132.0)
         gap(mut v, "g", 22.0)
-        v.text("t", "Bloodify", v.style(ui.Style { color: .Some(ink(0xffffff)), font: ui.Font.aligned(68.0 * look.title, TITLES, .Center) }))
+        v.text("t", "Opus Play", v.style(ui.Style { color: .Some(ink(0xffffff)), font: ui.Font.aligned(68.0 * look.title, TITLES, .Center) }))
         gap(mut v, "g1", 10.0)
         let waiting = s.who is .Waiting
         v.text("a", if !s.no_entry.is_empty() { s.no_entry } else if waiting { "Say yes on Spotify's page in your browser" } else { "Sign in to get your music" }, v.style(ui.Style { color: .Some(ink(if s.no_entry.is_empty() { TEXT } else { BRIGHT })), font: ui.Font.aligned(18.0, REGULAR, .Center) }))
@@ -154,7 +169,7 @@ fn keys(mut v: ui.View<Msg>, s: State) {
     v.key(.Up, cmd, .VolumeBy(LOUDER))
     v.key(.Down, cmd, .VolumeBy(0.0 - LOUDER))
     v.key(ch('v'), none, .Stage(!s.stage))
-    letter(mut v, s, 'l', if s.stage { Msg.StageWords } else { Msg.Show(.Lyrics) })
+    letter(mut v, s, 'l', if s.stage { Msg.StageWords } else if s.theatre() { Msg.Captions } else { Msg.Show(.Lyrics) })
     letter(mut v, s, 'q', .Show(.Queue))
     v.key(ch('e'), none, .Equalizer)
     if !s.stage { letter(mut v, s, 'p', .Show(.Now)) }

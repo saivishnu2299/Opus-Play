@@ -3,7 +3,7 @@ namespace bloodify
 
 fn draw_stage(mut v: ui.View<Msg>, look: Look, s: State) {
     let shown = v.spring("awake", if s.awake || s.stage_settings || !s.play.on { 1.0 } else { 0.0 }, ui.motion.SETTLE)
-    v.stack("stage", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ink(0x000000)) }) }) { v =>
+    v.stack("stage", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ink(0x000000)), ..coming(TURN) }) }) { v =>
         if !look.visual.is_none() { v.image("visual", ui.Size { w: s.w, h: s.h }, look.visual) }
         unseen(mut v, "wake", "Visualizer", ui.Style { bg: .Some(ui.Color.clear()) }, .Moved)
         if s.stage_words {
@@ -12,7 +12,7 @@ fn draw_stage(mut v: ui.View<Msg>, look: Look, s: State) {
             v.col("words", ui.Box { w: px(wide), h: px(s.h - 236.0 * shown), pad: ui.Insets { left: s.w * 0.05, top: 0.0, right: 0.0, bottom: 0.0 } }) { v => draw_words(mut v, look, s, wide - s.w * 0.05, s.h - 236.0 * shown, std.f32.clamp(s.w * 0.034, 28.0, 60.0)) }
         }
         if s.solo.now && s.solo.settled is .No && s.looks.trouble.is_empty() {
-            v.col("deaf", ui.Box { h: .Fill, align: .Center, justify: .Center }) { v => v.text("t", "Bloodify can't hear Soloist, so there is no picture. Settings has a way.", v.style(ui.Style { color: .Some(ink(DIM)), font: ui.Font.aligned(15.5, MEDIUM, .Center) })) }
+            v.col("deaf", ui.Box { h: .Fill, align: .Center, justify: .Center }) { v => v.text("t", "Opus Play can't hear Soloist, so there is no picture. Settings has a way.", v.style(ui.Style { color: .Some(ink(DIM)), font: ui.Font.aligned(15.5, MEDIUM, .Center) })) }
         }
         if !s.looks.trouble.is_empty() {
             v.col("bad", ui.Box { h: .Fill, align: .Center, justify: .Center }) { v =>
@@ -35,8 +35,8 @@ fn draw_stage_over(mut v: ui.View<Msg>, look: Look, s: State, shown: f32) {
             v.col("c", ui.Box { h: .Fill, justify: .End }) { v =>
                 v.row("song", ui.Box { h: px(108.0), gap: 20.0, align: .Center, pad: ui.Insets.xy(36.0, 0.0) }) { v =>
                     if s.song_now() is .Some(song) {
-                        cover(mut v, look, "c", song.cover, song.album, 84.0, 8.0)
-                        v.col("w", ui.Box { gap: 0.0 }) { v =>
+                        v.stack("art", ui.Box { w: px(84.0), h: px(84.0) }) { v => turning_cover(mut v, look, song, 84.0, 8.0) }
+                        v.col("w ${song.uri}", ui.Box { gap: 0.0, style: v.style(coming(TURN, 8.0)) }) { v =>
                             v.text_box("t", song.name, .Fill, px(68.0), v.style(type_of(52.0 * look.title, TITLES, 0xffffff)))
                             line(mut v, "b", song.by, .Fill, type_of(17.0, MEDIUM, 0xd9cfd0))
                         }
@@ -61,15 +61,16 @@ fn draw_stage_over(mut v: ui.View<Msg>, look: Look, s: State, shown: f32) {
             }
         }
     }
-    if s.stage_settings { draw_look_panel(mut v, s) }
+    let open = opens(mut v, "looks-open", s.stage_settings)
+    if s.stage_settings { draw_look_panel(mut v, s, open) }
 }
 
-fn draw_look_panel(mut v: ui.View<Msg>, s: State) {
+fn draw_look_panel(mut v: ui.View<Msg>, s: State, open: f32) {
     if s.looks.at >= s.looks.all.len() { return }
     let x = s.looks.all[s.looks.at]
     let n = s.looks.all.len()
     let h = std.f32.min(118.0 + n.to_f32() * 40.0 + x.sliders.len().to_f32() * 46.0 + 20.0, s.h - 260.0)
-    float(mut v, "looks", s.w - 340.0 - 24.0, 24.0, 340.0, h) { v =>
+    float(mut v, "looks", open, (0.9, 0.0), s.w - 340.0 - 24.0, 24.0, 340.0, h) { v =>
         v.scroll("in", ui.Box { h: .Fill, pad: ui.Insets { left: 14.0, top: 14.0, right: 14.0, bottom: 14.0 } }) { v =>
             line(mut v, "t", "Visualizer", .Fill, type_of(17.0, BOLD, TEXT))
             gap(mut v, "g", 8.0)

@@ -6,7 +6,8 @@ priv fn draw_nav(mut v: ui.View<Msg>, way: Way, key: str, name: str, label: str,
         v.row(key, ui.Box { h: px(44.0), align: .Center, justify: .Center }) { v => icon(mut v, way, "i", name, label, 42.0, 18.0, if on { BLOOD } else { DIM }, .Go(to)) }
         return
     }
-    let st = v.style(ui.Style { radius: 8.0, bg: .Some(if on { white(0.08) } else { ui.Color.clear() }), hover_bg: .Some(white(if on { 0.1 } else { 0.05 })) })
+    let hot = v.hover_within(v.scope_id().child(key))
+    let st = v.style(soft(ui.Style { radius: 8.0 }, on || hot, white(0.0), white(if on && hot { 0.1 } else if on { 0.08 } else { 0.05 })))
     v.row(key, ui.Box { h: px(40.0), gap: 12.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: st }) { v =>
         v.on_click(.Go(to))
         symbol(mut v, way, "i", name, 22.0, 16.0, 2, ink(if on { BLOOD } else { DIM }))
@@ -110,7 +111,8 @@ fn draw_thing(mut v: ui.View<Msg>, look: Look, s: State, k: u64, c: Cells, small
     let hot = (!s.rolling && v.hover_within(v.scope_id().index(k)))
     let st = v.style(ui.Style {
         radius: 8.0
-        bg: .Some(if into { ink(BLOOD, 0.35) } else if on { white(if hot { 0.12 } else { 0.10 }) } else if hot { white(0.06) } else { ui.Color.clear() })
+        bg: .Some(if into { ink(BLOOD, 0.35) } else if on { white(if hot { 0.12 } else { 0.10 }) } else if hot { white(0.06) } else { white(0.0) })
+        transition: .Curve(TOUCH)
         border_w: if into { 1.0 } else { 0.0 }
         border: .Some(ink(BRIGHT))
     })
@@ -203,9 +205,9 @@ fn kind_word(x: Side) -> str {
 }
 
 /// How the library is ordered and shown, to choose.
-fn draw_side_menu(mut v: ui.View<Msg>, s: State) {
+fn draw_side_menu(mut v: ui.View<Msg>, s: State, open: f32) {
     draw_behind(mut v, 0.0)
-    float(mut v, "sidemenu", std.f32.max(s.side_w() - 250.0, 10.0), s.side_top() - 4.0, 266.0, 296.0) { v =>
+    float(mut v, "sidemenu", open, (0.9, 0.0), std.f32.max(s.side_w() - 250.0, 10.0), s.side_top() - 4.0, 266.0, 296.0) { v =>
         v.col("in", ui.Box { h: .Fill, pad: ui.Insets.all(8.0) }) { v =>
             v.row("h", ui.Box { h: px(30.0), align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { v => line(mut v, "t", "Sort by", .Fill, type_of(13.0, HALF, FAINT)) }
             for i in 0..ORDERS.len() {

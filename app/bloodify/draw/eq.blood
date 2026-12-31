@@ -8,8 +8,8 @@ fn eq_x(hz: f64, w: f32) -> f32 { ((hz / 20.0).ln() / (1000.0f64).ln()).to_f32()
 fn eq_y(db: f64, h: f32) -> f32 { (0.5 - (std.f64.clamp(db, -13.0, 13.0) / 26.0).to_f32()) * h }
 
 /// Over the visualizer.
-fn draw_eq(mut v: ui.View<Msg>, s: State) {
-    float(mut v, "eq", s.w - EQ_W - 16.0, s.h - BAR_H - EQ_H - 14.0, EQ_W, EQ_H) { v =>
+fn draw_eq(mut v: ui.View<Msg>, s: State, open: f32) {
+    float(mut v, "eq", open, (0.8, 1.0), s.w - EQ_W - 16.0, s.h - BAR_H - EQ_H - 14.0, EQ_W, EQ_H) { v =>
         v.col("in", ui.Box { h: .Fill, pad: ui.Insets { left: 24.0, top: 16.0, right: 24.0, bottom: 18.0 } }) { v =>
             v.row("top", ui.Box { h: px(36.0), gap: 10.0, align: .Center }) { v =>
                 line(mut v, "t", "Equalizer", .Fill, type_of(19.0, BOLD, TEXT))
@@ -36,6 +36,15 @@ fn draw_eq_page(mut v: ui.View<Msg>, look: Look, s: State) {
 
 /// The curve with its ten points, their names, and the ready ones.
 fn draw_curve(mut v: ui.View<Msg>, s: State, w: f32, h: f32) {
+    // From one ready curve to another it bends; under the hand it is where the hand is.
+    let eq = s.eq
+    let preamp = v.spring("preamp", s.eq.preamp.to_f32(), ui.motion.REFLOW)
+    let bends: [f32; 10] = [0.0f32; 10]
+    for i in 0..10u64 { bends[i] = v.spring(sound.BAND_NAMES[i], s.eq.bands[i].to_f32(), ui.motion.REFLOW) }
+    if s.preset < 12 {
+        eq.preamp = preamp.to_f64()
+        for i in 0..10u64 { eq.bands[i] = bends[i].to_f64() }
+    }
     gap(mut v, "g", 8.0)
     v.stack("curve", ui.Box { h: px(h) }) { v =>
         let live = s.eq_on
@@ -45,10 +54,10 @@ fn draw_curve(mut v: ui.View<Msg>, s: State, w: f32, h: f32) {
                 c.line(ui.canvas.Pt.new(0.0, y), ui.canvas.Pt.new(w, y), ui.canvas.StrokeStyle { width: 1.0, ink: white(if db == 0.0 { 0.16 } else { 0.05 }) })
             }
             let n: u64 = 60
-            let was = ui.canvas.Pt.new(0.0, eq_y(s.eq.response_db(20.0) - s.eq.preamp, h))
+            let was = ui.canvas.Pt.new(0.0, eq_y(eq.response_db(20.0) - eq.preamp, h))
             for i in 1..=n {
                 let hz = 20.0 * (i.to_f64() / n.to_f64() * (1000.0f64).ln()).exp()
-                let p = ui.canvas.Pt.new(i.to_f32() / n.to_f32() * w, eq_y(s.eq.response_db(hz) - s.eq.preamp, h))
+                let p = ui.canvas.Pt.new(i.to_f32() / n.to_f32() * w, eq_y(eq.response_db(hz) - eq.preamp, h))
                 let mid = eq_y(0.0, h)
                 // What is raised or lowered is filled, fading to the middle.
                 let fill = ink(BLOOD, if live { 0.42 } else { 0.1 })
@@ -61,7 +70,7 @@ fn draw_curve(mut v: ui.View<Msg>, s: State, w: f32, h: f32) {
         }
         for i in 0..10u64 {
             let x = eq_x(sound.BANDS[i], w)
-            let y = eq_y(s.eq.bands[i], h)
+            let y = eq_y(eq.bands[i], h)
             v.row_ix(i, ui.Box { w: px(x + 26.0), h: .Fill, pad: ui.Insets { left: std.f32.max(x - 26.0, 0.0), top: 0.0, right: 0.0, bottom: 0.0 } }) { v =>
                 v.stack("b", ui.Box { h: .Fill }) { v =>
                     let half: f64 = 0.5
@@ -91,7 +100,7 @@ fn draw_curve(mut v: ui.View<Msg>, s: State, w: f32, h: f32) {
         v.row_ix(r, ui.Box { h: px(34.0), gap: 6.0, align: .Center }) { v =>
             for i in r * 6..r * 6 + 6 {
                 let on = s.preset == i
-                v.row_ix(i, ui.Box { h: px(28.0), align: .Center, justify: .Center, style: v.style(ui.Style { corners: .Capsule, bg: .Some(if on { ink(BLOOD) } else { white(0.07) }), hover_bg: .Some(if on { ink(BRIGHT) } else { white(0.14) }) }) }) { v =>
+                v.row_ix(i, ui.Box { h: px(28.0), align: .Center, justify: .Center, style: v.style(ui.Style { corners: .Capsule, transition: .Curve(TOUCH), bg: .Some(if on { ink(BLOOD) } else { white(0.07) }), hover_bg: .Some(if on { ink(BRIGHT) } else { white(0.14) }) }) }) { v =>
                     v.on_click(.EqPreset(i))
                     v.text("t", preset_name(i), v.style(type_of(14.0, HALF, if on { 0xffffff } else { 0xc9bfc1 })))
                 }
@@ -105,9 +114,10 @@ pub fn preset_name(i: u64) -> str {
     names[i].clone()
 }
 
-/// A panel that floats over the rest at a place of its own.
-fn float(mut v: ui.View<Msg>, key: str, x: f32, y: f32, w: f32, h: f32, body: (mut ui.View<Msg>) -> ()) {
-    v.col(key, ui.Box { w: px(x + w), h: px(y + h), pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { v =>
-        v.stack("panel", ui.Box { w: px(w), h: px(h), style: v.style(ui.Style { radius: 14.0, squircle: true, bg: .Some(ink(0x181213)), border_w: 1.0, border: .Some(white(0.09)), shadow_blur: 48.0, shadow_dy: 18.0, shadow_alpha: 0.6, clip_children: true }) }) { v => body(mut v) }
+/// A panel that floats over the rest at a place of its own. `open` is how far it has come (`opens`), `from` the point of it
+/// that it grows out of: what was pressed, or its middle.
+fn float(mut v: ui.View<Msg>, key: str, open: f32, from: (f32, f32), x: f32, y: f32, w: f32, h: f32, body: (mut ui.View<Msg>) -> ()) {
+    v.col(key, ui.Box { w: px(x + w), h: px(y + h), pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 }, style: v.style(ui.Style { overlay: true, blocks_input: false, fade_exit: true, transition: .Curve(OPENS.exit) }) }) { v =>
+        v.stack("panel", ui.Box { w: px(w), h: px(h), style: v.style(ui.Style { opacity: std.f32.clamp(open * 1.4, 0.0, 1.0), scale: 0.94 + 0.06 * open, anchor_x: from.0, anchor_y: from.1, radius: 14.0, squircle: true, bg: .Some(ink(0x181213)), border_w: 1.0, border: .Some(white(0.09)), shadow_blur: 48.0, shadow_dy: 18.0, shadow_alpha: 0.6, clip_children: true }) }) { v => body(mut v) }
     }
 }

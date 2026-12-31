@@ -1,0 +1,30 @@
+/// How things move. A few speeds, named for what takes them. Whatever is pressed does its work at once and the picture
+/// catches up with it; what is only read through, as the lines of a menu or the keys of the palette, doesn't move at all.
+/// With "Reduce motion" the toolkit leaves the fades and lets the rest jump.
+namespace bloodify
+
+/// A ground under the pointer, a sign that takes another's place.
+const TOUCH: ui.motion.Spring = ui.motion.Spring { duration: 0.16, bounce: 0.0 }
+/// Small things that come with a little spring: a dot, a heart, the button on a cover.
+const HOP: ui.motion.Spring = ui.motion.Spring { duration: 0.3, bounce: 0.34 }
+/// A page, what a panel holds, a switch that slides.
+const TURN: ui.motion.Spring = ui.motion.Spring { duration: 0.3, bounce: 0.0 }
+/// From song to song, and from one sung line to the next.
+const SUNG: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.5, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.5, bounce: 0.0 } }
+/// The lines of the small card with the words: a short way, gone often. Each picture of it costs, all day long.
+const NUDGE: ui.motion.Spring = ui.motion.Spring { duration: 0.2, bounce: 0.0 }
+/// What opens over the window.
+const OPENS: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.24, bounce: 0.1 }, exit: ui.motion.Spring { duration: 0.13, bounce: 0.0 } }
+
+/// How far something over the window has come, 0 to 1. Asked for in every frame, also while it isn't there: so it has a place
+/// to come from.
+fn opens(mut v: ui.View<Msg>, name: str, open: bool) -> f32 { v.spring(name, if open { 1.0 } else { 0.0 }, OPENS) }
+
+/// `st` with a ground that comes and goes softly: `on` while it is `hot`.
+fn soft(st: ui.Style, hot: bool, off: ui.Color, on: ui.Color) -> ui.Style { ui.Style { bg: .Some(if hot { on } else { off }), transition: .Curve(TOUCH), ..st } }
+
+/// For what comes and goes while everything round it stays: it fades in, and out.
+fn passing(how: ui.motion.Spring, rise: f32 = 0.0) -> ui.Style { ui.Style { fade_enter: true, fade_exit: true, enter_dy: rise, transition: .Curve(how) } }
+
+/// The same without a trace of what was there: a page in the place of another.
+fn coming(how: ui.motion.Spring, rise: f32 = 0.0) -> ui.Style { ui.Style { fade_enter: true, enter_dy: rise, transition: .Curve(how) } }

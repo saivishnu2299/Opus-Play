@@ -154,8 +154,8 @@ pub fn State.for_solo(mut s: State, to_solo: std.sync.Channel<ToSolo>, mut nth: 
     }
 }
 
-fn draw_solo(mut v: ui.View<Msg>, look: Look, s: State) {
-    draw_behind(mut v, 0.78)
+fn draw_solo(mut v: ui.View<Msg>, look: Look, s: State, open: f32) {
+    draw_behind(mut v, 0.78 * open)
     let w = std.f32.min(500.0, s.w - 40.0)
     let h: f32 = 366.0
     let step = s.solo_step()
@@ -163,10 +163,10 @@ fn draw_solo(mut v: ui.View<Msg>, look: Look, s: State) {
         .Key => (0, if s.solo.found { "Found your key" } else { "Get your key" }, if s.solo.found { "It was on your clipboard. It goes into this Mac's Keychain." } else { "Soloist, a small helper from Spotify, plays the songs. It needs a free key: make one on Spotify's page and copy it." }, if s.solo.text.trim().is_empty() { "Open Spotify's page" } else { "Go on" })
         .Fetch => (0, if s.solo.state is .Fetching { .. } { "Downloading from Spotify" } else { "Starting" }, "Nothing to do. It goes on by itself.", "")
         .Pair => (1, "Choose this Mac in Spotify", "Open Spotify, the app or the web player, and play something. Then pick \"${s.device}\" in its list of devices.\nOnly this once.", "")
-        .Hear | .Done => (2, "Keep the visualizers and the equalizer", "For these Bloodify has to hear Soloist. macOS calls that System Audio Recording and asks you now.\nOnly Soloist is heard, and nothing is recorded.", if s.solo.hears is .Asking { "macOS is asking…" } else { "Allow" })
+        .Hear | .Done => (2, "Keep the visualizers and the equalizer", "For these Opus Play has to hear Soloist. macOS calls that System Audio Recording and asks you now.\nOnly Soloist is heard, and nothing is recorded.", if s.solo.hears is .Asking { "macOS is asking…" } else { "Allow" })
         .Bad => (0, "That didn't work", if s.solo.state is .Failed(t) { t.clone() } else { "" }, "Try again")
     }
-    float(mut v, "solo", (s.w - w) * 0.5, (s.h - h) * 0.42, w, h) { v =>
+    float(mut v, "solo", open, (0.5, 0.5), (s.w - w) * 0.5, (s.h - h) * 0.42, w, h) { v =>
         v.col("in", ui.Box { h: .Fill, gap: 0.0, pad: ui.Insets { left: 36.0, top: 30.0, right: 36.0, bottom: 26.0 } }) { v =>
             v.row("dots", ui.Box { h: px(6.0), gap: 6.0 }) { v =>
                 for i in 0u64..3 { v.rect("${i}", ui.Box { w: px(if i == nth { 22.0 } else { 6.0 }), h: px(6.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(if i == nth { ink(BRIGHT) } else if i < nth { ink(BLOOD, 0.55) } else { white(0.16) }) }) }) }
@@ -212,11 +212,11 @@ fn draw_solo(mut v: ui.View<Msg>, look: Look, s: State) {
 fn draw_solo_row(mut v: ui.View<Msg>, s: State) {
     let quiet = type_of(14.5, MEDIUM, DIM)
     v.row("solo", ui.Box { h: px(68.0), gap: 16.0, align: .Center }) { v =>
-        setting(mut v, "s", "Soloist", if !s.solo.begun { "A small helper from Spotify, for accounts that can't play here" } else if !s.solo.done { "Not finished yet" } else if s.solo.on { if s.solo.settled is .No { "In use, without visualizers and equalizer" } else { "In use" } } else { "Ready. Bloodify's own player is in use" })
+        setting(mut v, "s", "Soloist", if !s.solo.begun { "A small helper from Spotify, for accounts that can't play here" } else if !s.solo.done { "Not finished yet" } else if s.solo.on { if s.solo.settled is .No { "In use, without visualizers and equalizer" } else { "In use" } } else { "Ready. Opus Play's own player is in use" })
         if s.solo.begun {
             words_button(mut v, "gone", "Remove", quiet, .SoloRemove)
             if s.solo.done { words_button(mut v, "key", "New key", quiet, .SoloRekey) }
         }
-        if !s.solo.done { pill(mut v, "b", if s.solo.begun { "Go on" } else { "Set it up" }, "", false, .SoloOpen) } else { pill(mut v, "b", if s.solo.on { "Use Bloodify's" } else { "Use it" }, "", false, .SoloUse(!s.solo.on)) }
+        if !s.solo.done { pill(mut v, "b", if s.solo.begun { "Go on" } else { "Set it up" }, "", false, .SoloOpen) } else { pill(mut v, "b", if s.solo.on { "Use Opus Play's" } else { "Use it" }, "", false, .SoloUse(!s.solo.on)) }
     }
 }

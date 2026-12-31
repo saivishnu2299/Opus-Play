@@ -49,6 +49,8 @@ static void say(int32_t what, double value) {
     if (g_tail - g_head < 64) g_said[g_tail++ % 64] = (Said){ what, value };
     bl_wake();
 }
+// The mini player's buttons and its place; see `mini.m`.
+void bl_say(int32_t what, double value) { say(what, value); }
 int32_t bl_next(double *value) {
     if (g_head == g_tail) return 0;
     Said s = g_said[g_head++ % 64];
@@ -107,7 +109,7 @@ static void build_menus(void) {
     const NSEventModifierFlags cmd = NSEventModifierFlagCommand;
     // The program's own menu gets its first lines; the toolkit made the rest.
     NSMenu *app = [bar itemAtIndex:0].submenu;
-    NSMenuItem *about = [[NSMenuItem alloc] initWithTitle:@"About Bloodify" action:@selector(orderFrontStandardAboutPanel:) keyEquivalent:@""];
+    NSMenuItem *about = [[NSMenuItem alloc] initWithTitle:@"About Opus Play" action:@selector(orderFrontStandardAboutPanel:) keyEquivalent:@""];
     [app insertItem:about atIndex:0];
     NSMenuItem *from = [[NSMenuItem alloc] initWithTitle:@"Licences" action:@selector(licences:) keyEquivalent:@""];
     from.target = g_menu;
@@ -158,9 +160,13 @@ static void build_menus(void) {
 
     NSMenu *win = [bar itemAtIndex:5].submenu;
     [win insertItem:[NSMenuItem separatorItem] atIndex:0];
-    NSMenuItem *w = [[NSMenuItem alloc] initWithTitle:@"Bloodify" action:@selector(front:) keyEquivalent:@""];
+    NSMenuItem *w = [[NSMenuItem alloc] initWithTitle:@"Opus Play" action:@selector(front:) keyEquivalent:@""];
     w.target = g_menu;
     [win insertItem:w atIndex:0];
+    // It has a window of its own: this one stays where it is.
+    NSMenuItem *mini = [[NSMenuItem alloc] initWithTitle:@"Mini Player" action:@selector(pick:) keyEquivalent:@"m"];
+    mini.target = g_menu; mini.tag = 12; mini.keyEquivalentModifierMask = cmd | NSEventModifierFlagShift;
+    [win insertItem:mini atIndex:1];
 }
 
 // ---- Now Playing and the media keys
@@ -747,7 +753,7 @@ static uint32_t device_word(AudioObjectID d, AudioObjectPropertySelector what) {
 }
 // Only what helps: no names, no account, no songs.
 void bl_details(const uint8_t *why, uint64_t n) {
-    NSMutableString *t = [NSMutableString stringWithFormat:@"Bloodify %@, macOS %@\n%@\n", NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"], NSProcessInfo.processInfo.operatingSystemVersionString, str(why, n)];
+    NSMutableString *t = [NSMutableString stringWithFormat:@"Opus Play %@, macOS %@\n%@\n", NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"], NSProcessInfo.processInfo.operatingSystemVersionString, str(why, n)];
     AudioObjectID d = device_word(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultOutputDevice);
     uint32_t kind = CFSwapInt32HostToBig(device_word(d, kAudioDevicePropertyTransportType));
     AudioObjectPropertyAddress a = { kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };

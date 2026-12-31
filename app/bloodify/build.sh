@@ -1,13 +1,15 @@
 #!/bin/bash
-# Builds out/Bloodify.app: the program, its fonts, its icon, and a signature that stays the same from build to build.
+# Builds "out/Opus Play.app": the program, its fonts, its icon, and a signature that stays the same from build to build.
 set -e
 cd "$(dirname "$0")/../.."; source env.sh
 if [ "$1" = swap ]; then
-  [ -d out/Bloodify-next.app ] || { echo "nothing waits to be put in place"; exit 1; }
-  if pgrep -x Bloodify > /dev/null; then echo "Bloodify is still running"; exit 1; fi
-  rm -rf out/Bloodify.app; mv out/Bloodify-next.app out/Bloodify.app; echo "out/Bloodify.app is the new one"; exit
+  [ -d "out/Opus Play-next.app" ] || { echo "nothing waits to be put in place"; exit 1; }
+  if pgrep -x Bloodify > /dev/null; then echo "Opus Play is still running"; exit 1; fi
+  rm -rf "out/Opus Play.app"; mv "out/Opus Play-next.app" "out/Opus Play.app"; echo "out/Opus Play.app is the new one"; exit
 fi
-id=com.awesamarth.bloodify; version=0.2.4; new=out/.Bloodify.app; app=out/Bloodify.app; tmp=$(mktemp -d); trap 'rm -rf "$tmp" "$new"' EXIT
+# Only what is seen says Opus Play. The identifier, the folders, the Keychain and the program inside keep their name:
+# by those macOS and the app find the sign-in, the settings and what was allowed.
+id=com.awesamarth.bloodify; version=0.2.4; new="out/.Opus Play.app"; app="out/Opus Play.app"; tmp=$(mktemp -d); trap 'rm -rf "$tmp" "$new"' EXIT
 rm -rf "$new"; mkdir -p "$new/Contents/MacOS" "$new/Contents/Resources/fonts"
 # Optimized as a whole: a tenth less work while scrolling than module by module, and half a megabyte smaller.
 blood build --release --opt 2 --lto full bloodify.main -o "$new/Contents/MacOS/Bloodify"
@@ -36,8 +38,8 @@ cat > "$new/Contents/Info.plist" <<P
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>CFBundleIdentifier</key><string>$id</string>
-  <key>CFBundleName</key><string>Bloodify</string>
-  <key>CFBundleDisplayName</key><string>Bloodify</string>
+  <key>CFBundleName</key><string>Opus Play</string>
+  <key>CFBundleDisplayName</key><string>Opus Play</string>
   <key>CFBundleExecutable</key><string>Bloodify</string>
   <key>CFBundleIconFile</key><string>Bloodify</string>
   <key>CFBundlePackageType</key><string>APPL</string>
@@ -49,26 +51,20 @@ cat > "$new/Contents/Info.plist" <<P
   <key>LSApplicationCategoryType</key><string>public.app-category.music</string>
   <key>LSMultipleInstancesProhibited</key><true/>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSAudioCaptureUsageDescription</key><string>Bloodify plays the sound of Spotify's own player through its equalizer and visualizers. Nothing is recorded or saved.</string>
+  <key>NSAudioCaptureUsageDescription</key><string>Opus Play plays the sound of Spotify's own player through its equalizer and visualizers. Nothing is recorded or saved.</string>
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
   <key>NSHumanReadableCopyright</key><string>© 2026 Awesamarth. MIT License.</string>
 </dict></plist>
 P
 
-# macOS lets a program read its own Keychain entry when it meets the requirement the entry was made under. Signed without
-# a certificate that is usually this very build; here it is the name, so that a new build isn't asked for a password.
-# With a certificate called "Bloodify Local" in the Keychain it is that one, which no other program can claim.
-sign() { # sign ID FILE
-  if security find-identity -p codesigning | grep -q '"Bloodify Local"'; then codesign --force --sign "Bloodify Local" --identifier "$1" "$2"
-  else codesign --force --sign - --identifier "$1" -r="designated => identifier \"$1\"" "$2"; fi
-}
-sign $id "$new"
-[ -f out/music ] && sign com.awesamarth.blood-music out/music
+# So that the Keychain knows every build for the same app.
+./sign.sh $id "$new"
+[ -f out/music ] && ./sign.sh com.awesamarth.blood-music out/music
 codesign --verify --strict "$new"
 # A running app is not pulled away from under itself: the new one waits beside it, and the next run of this puts it in place.
 if pgrep -x Bloodify > /dev/null; then
-  rm -rf out/Bloodify-next.app; mv "$new" out/Bloodify-next.app
-  echo "Bloodify is running: the new one is out/Bloodify-next.app. Close Bloodify and run: $0 swap"; exit
+  rm -rf "out/Opus Play-next.app"; mv "$new" "out/Opus Play-next.app"
+  echo "Opus Play is running: the new one is out/Opus Play-next.app. Close Opus Play and run: $0 swap"; exit
 fi
-rm -rf "$app" out/Bloodify-next.app; mv "$new" "$app"
+rm -rf "$app" "out/Opus Play-next.app"; mv "$new" "$app"
 echo "$app  $(du -sh "$app" | cut -f1)"

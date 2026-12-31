@@ -19,7 +19,9 @@ fn draw_vein(mut v: ui.View<Msg>, look: Look, s: State, w: f32) {
     let at = s.done()
     let apart = look.apart % 2 == 1
     let x = if apart { 0.0 } else { at * w }
-    let thick: f32 = if hot { 6.0 } else { 3.0 }
+    // The line grows under the pointer, and the head with it.
+    let up = v.spring("vein-up", if hot { 1.0 } else { 0.0 }, ui.motion.SNAP)
+    let thick: f32 = 3.0 + 3.0 * up
     v.stack("vein", ui.Box { w: px(w), h: px(16.0) }) { v =>
         v.button_box("b", "Place in the song", .Fill, .Fill, v.style(ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero(), font: ui.Font.sized(0.0, 0) }), .SeekBy(10))
         v.describe(0, "${clock(s.play.at_ms)}")
@@ -34,10 +36,10 @@ fn draw_vein(mut v: ui.View<Msg>, look: Look, s: State, w: f32) {
             }
         }
         if s.play.song is .Some(_) && !apart {
-            let r: f32 = if hot { 14.0 } else { 7.0 }
+            let r: f32 = 7.0 + 7.0 * up
             v.row("head", ui.Box { h: .Fill, align: .Center, pad: ui.Insets { left: std.f32.clamp(x - r * 0.5, 0.0, w - r), top: 0.0, right: 0.0, bottom: 0.0 } }) { v =>
                 v.decorative()
-                v.rect("k", ui.Box { w: px(r), h: px(r), style: v.style(ui.Style { corners: .Circle, bg: .Some(ink(if hot { 0xffffff } else { BRIGHT })), shadow_blur: 10.0, shadow_alpha: 0.6 }) })
+                v.rect("k", ui.Box { w: px(r), h: px(r), style: v.style(ui.Style { corners: .Circle, bg: .Some(mix(ink(BRIGHT), ink(0xffffff), up)), shadow_blur: 10.0, shadow_alpha: 0.6 }) })
             }
         }
     }
@@ -51,15 +53,33 @@ fn draw_transport(mut v: ui.View<Msg>, look: Look, s: State, big: f32) {
         v.stack("play", ui.Box { w: px(big), h: px(big), style: st }) { v =>
             unseen(mut v, "b", if s.play.on { "Pause" } else { "Play" }, ui.Style { corners: .Circle, bg: .Some(ui.Color.clear()) }, .Toggle)
             if s.play.loading {
-                spinner(mut v, "wait", big, ink(BACK))
+                v.stack("wait", ui.Box { h: .Fill, style: v.style(coming(TURN)) }) { v => spinner(mut v, "s", big, ink(BACK)) }
             } else {
-                sign(mut v, look, "i", if s.play.on { "pause" } else { "play" }, big, big * 0.46, BACK, false)
+                turning(mut v, look, s.play.on, big, BACK, false)
             }
         }
         tip(mut v, if s.play.on { "Pause" } else { "Play" }, (!s.rolling && v.hover_within(v.scope_id().child("play"))))
         icon(mut v, s.way(), "next", "forward.fill", "Next", 40.0, 19.0, TEXT, .Next)
         if !s.slim() { switch(mut v, s.way(), "again", if s.queue.repeat is .One { "repeat.1" } else { "repeat" }, "Repeat", lamp(!(s.queue.repeat is .Off)), 36.0, 17.0, .Repeat) }
     }
+}
+
+/// The sign on a button that plays: the one turns into the other.
+fn turning(mut v: ui.View<Msg>, look: Look, on: bool, size: f32, rgb: u32, dark: bool) {
+    for name in ["play", "pause"] {
+        let shows = on == (name == "pause")
+        v.stack(name, ui.Box { h: .Fill, style: v.style(ui.Style { opacity: if shows { 1.0 } else { 0.0 }, scale: if shows { 1.0 } else { 0.6 }, transition: .Curve(TOUCH) }) }) { v => sign(mut v, look, "i", name, size, size * 0.46, rgb, dark) }
+    }
+}
+
+/// A song's cover, which fades into the next one's.
+fn turning_cover(mut v: ui.View<Msg>, look: Look, song: Song, size: f32, radius: f32) {
+    let was = look.cover_was
+    let old = !was.is_empty() && was != song.cover
+    if old { v.stack("was", ui.Box { h: .Fill }) { v => cover(mut v, look, "c", was, "", size, radius) } }
+    // As long as it is on its way the one before stays.
+    if old && look.covers.tint(song.cover) is .None && !song.cover.is_empty() { return }
+    v.stack("of ${song.cover}", ui.Box { h: .Fill, style: v.style(coming(SUNG.enter)) }) { v => cover(mut v, look, "c", song.cover, song.album, size, radius) }
 }
 
 fn spinner(mut v: ui.View<Msg>, key: str, size: f32, color: ui.Color) {
@@ -130,9 +150,9 @@ fn draw_parts(mut v: ui.View<Msg>, look: Look, s: State, side: f32) {
             if s.song_now() is .Some(song) {
                 v.stack("art", ui.Box { w: px(56.0), h: px(56.0) }) { v =>
                     v.on_click(.Act(.Album))
-                    cover(mut v, look, "c", song.cover, song.album, 56.0, 6.0)
+                    turning_cover(mut v, look, song, 56.0, 6.0)
                 }
-                v.col("w", ui.Box { w: .Hug, max_w: std.f32.max(side - if s.slim() { 134.0 } else { 190.0 }, 60.0) }) { v =>
+                v.col("w ${song.uri}", ui.Box { style: v.style(coming(TURN, if s.step < 0 { -6.0 } else { 6.0 })), w: .Hug, max_w: std.f32.max(side - if s.slim() { 134.0 } else { 190.0 }, 60.0) }) { v =>
                     words_button(mut v, "t", song.name, type_of(16.0, MEDIUM, TEXT), .Act(.Album))
                     if s.play.loading && s.play.waited >= WAIT_LONG && !song.uri.starts_with("file:") {
                         line(mut v, "b", if s.play.waited < 12 { "Waiting for Spotify…" } else { "Still waiting for Spotify…" }, .Hug, type_of(14.0, REGULAR, DIM))
@@ -168,6 +188,7 @@ fn draw_parts(mut v: ui.View<Msg>, look: Look, s: State, side: f32) {
             switch(mut v, s.way(), "words", "quote.bubble", "Lyrics", lamp(s.right_shows() is .Lyrics), 36.0, 18.0, .Show(.Lyrics))
             switch(mut v, s.way(), "line", "queue", "Queue", lamp(s.right_shows() is .Queue), 36.0, 18.0, .Show(.Queue))
             icon(mut v, s.way(), "stage", "sparkles.tv", "Visualizer", 36.0, 18.0, DIM, .Stage(true))
+            if !s.in_panel { switch(mut v, s.way(), "mini", "pip", "Mini player", lamp(s.mini), 36.0, 18.0, .Mini) }
             v.spacer("s2", px(6.0), px(1.0))
             icon(mut v, s.way(), "mute", if s.muted || s.volume == 0.0 { "speaker.slash.fill" } else if s.volume < 0.5 { "speaker.wave.1.fill" } else { "speaker.wave.2.fill" }, "Mute", 32.0, 16.0, DIM, .Mute)
             slider(mut v, s.way(), "volume", "Volume", if s.muted { 0.0 } else { s.volume }, 92.0) { x => .Volume(x) }

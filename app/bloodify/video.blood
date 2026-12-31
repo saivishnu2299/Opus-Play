@@ -26,6 +26,8 @@ pub struct VideoMode {
     pub told: u64 = 0
     /// The window went out of sight: nothing is drawn, so nobody looks often enough to wait for the moment.
     pub blind: bool = false
+    /// What it was told of the song's words: 0 nothing, 1 to show them, 2 to have them only.
+    pub worded: u8 = 0
 }
 
 fn State.for_video(s: State) -> bool {
@@ -39,13 +41,21 @@ fn State.art_w(s: State) -> f32 {
 const ART_TOP: f32 = 102.0
 fn State.video_h(s: State) -> f32 { s.art_w() * 0.5625 }
 
-fn State.has_place(s: State) -> bool { s.right_shows() == .Now && s.art_w() >= 200.0 && s.main_h() >= ART_TOP + s.video_h() }
-fn State.video_fits(s: State) -> bool { s.video_big || s.has_place() }
+/// Below it the words need so much, or there is no point in their panel.
+const WORDS_LEAST: f32 = 150.0
+fn State.has_place(s: State) -> bool {
+    if s.mini || s.art_w() < 200.0 { return false }
+    let room = s.main_h() - ART_TOP - s.video_h()
+    match s.right_shows() { .Now => room >= 0.0, .Lyrics => room >= WORDS_LEAST, _ => false }
+}
+fn State.video_fits(s: State) -> bool { s.mini || s.video_big || s.has_place() }
+/// The words' panel keeps the video's place open above them, also while the next song's is looked for.
+fn State.on_shelf(s: State) -> bool { (s.right_shows() is .Lyrics) && s.has_place() && (s.for_video() || s.wants_video() && s.may_have_video()) }
 
 /// The whole window is dark and belongs to the video: also between two songs, while the next one's is found.
-fn State.theatre(s: State) -> bool { s.video_big && !s.stage && !(s.who is .Out | .Waiting) && s.play.song is .Some(_) }
+fn State.theatre(s: State) -> bool { s.video_big && !s.mini && !s.stage && !(s.who is .Out | .Waiting) && s.play.song is .Some(_) }
 /// The panel shows the picture where the cover was.
-fn State.on_screen(s: State) -> bool { s.video.step == .Watching }
+fn State.on_screen(s: State) -> bool { s.video.step == .Watching && !s.mini }
 
 /// Something of ours lies over the panel. The video is a view above our picture, and has to step aside.
 fn State.covered(s: State) -> bool {
@@ -76,12 +86,15 @@ fn State.ask_video(mut s: State, options: bool, mut cmds: ui.Cmds<Msg>) {
         return
     }
     if !s.may_have_video() { return }
+    // The mini player's button stands beside a window that may be full of something else.
+    if s.mini { s.stage = false }
     if !s.video_fits() {
         s.say("Make the window larger to watch a video", .Plain, mut cmds)
         return
     }
     s.no_video = 0
     s.watches = true
+    s.want_words()
     // A song that is still on its way, or doesn't play yet, gets it when it begins.
     if !s.can_watch() {
         s.video_wanted = !options
@@ -97,6 +110,7 @@ priv fn State.glide(mut s: State) { s.video_glide = 1 }
 priv fn State.end_video(mut s: State) needs { MacWindow } {
     MacWindow.video_close()
     if s.video.step is .Watching | .Returning { s.glide() }
+    s.lining = false
     let again = s.video.again && s.can_watch()
     s.video = if again { VideoMode { step: .Request, ticket: s.playing, options: true } } else { VideoMode {} }
     if again { s.watches = true }
@@ -171,6 +185,16 @@ fn State.video_level(s: State) -> f64 {
     if s.muted { 0.0 } else { loudness(s.volume).to_f64() * 100.0 }
 }
 
+/// The same, as short as the mini player is.
+priv fn why_in_short(status: i32) -> str { match status { -3 => "No video for this song", -6 => "YouTube can't be reached", _ => "No video now" } }
+
+/// The words for the page: a line each, its ms, a tab, what is sung.
+fn words_for_video(vs: Vec<Verse>) -> str {
+    let all: str = ""
+    for x in vs { all.push("${x.ms}\t${x.words.replace("\n", " ").replace("\t", " ")}\n") }
+    all
+}
+
 priv fn why_no_video(status: i32) -> str {
     match status {
         -2 => ""
@@ -184,7 +208,9 @@ priv fn why_no_video(status: i32) -> str {
 }
 
 /// One look at the video, once a round. Answers whether the window has something new to show.
-fn State.video_turn(mut s: State, n: Now, sent: u64, now: u64, visible: bool, mut cmds: ui.Cmds<Msg>) -> bool needs { MacWindow } {
+fn State.video_turn(mut s: State, n: Now, sent: u64, now: u64, seen: bool, mut cmds: ui.Cmds<Msg>) -> bool needs { MacWindow } {
+    // The mini player stands above everything.
+    let visible = seen || s.mini
     if s.video_glide == 1 { s.video_glide = now + 900_000_000 } else if s.video_glide != 0 && now > s.video_glide { s.video_glide = 0 }
     // Nothing more to come that the dark window could wait for.
     if s.video_big && s.video.step == .Off && (!s.watches || s.no_video == s.playing || !s.play.on && !s.play.loading || s.stage || s.play.song is .None) {
@@ -193,7 +219,7 @@ fn State.video_turn(mut s: State, n: Now, sent: u64, now: u64, visible: bool, mu
     }
     if s.video.step == .Off {
         // The mode stays on from song to song, and while the window was elsewhere.
-        if !s.watches || !visible || !s.play.on || s.no_video == s.playing || s.stage || s.covered() || !s.can_watch() || !s.video_fits() { return false }
+        if !s.watches || !visible || !s.play.on || s.no_video == s.playing || s.stage || !s.mini && s.covered() || !s.can_watch() || !s.video_fits() { return false }
         s.video = VideoMode { step: .Request, ticket: s.playing, quiet: !s.video_wanted }
         s.video_wanted = false
     }
@@ -225,7 +251,12 @@ fn State.video_turn(mut s: State, n: Now, sent: u64, now: u64, visible: bool, mu
     let there = s.has_place()
     let wide: f32 = if there { w } else { 332.0 }
     let x: f32 = if there { s.w - (s.right_w() + w) * 0.5 } else { s.w - 352.0 }
-    MacWindow.video_frame(s.w.to_f64() * z, s.h.to_f64() * z, x.to_f64() * z, ART_TOP.to_f64() * z, wide.to_f64() * z, z, if s.muted { 0.0 } else { s.volume.to_f64() }, if s.video_big { 1 } else { 0 }, if s.covered() { 1 } else { 0 })
+    MacWindow.video_frame(s.w.to_f64() * z, s.h.to_f64() * z, x.to_f64() * z, ART_TOP.to_f64() * z, wide.to_f64() * z, z, if s.muted { 0.0 } else { s.volume.to_f64() }, if s.mini { 2 } else if s.video_big { 1 } else { 0 }, if s.covered() { 1 } else { 0 })
+    let worded: u8 = if (s.words is .Timed(_)) && s.words_of == s.play.song { if s.captions { 1 } else { 2 } } else { 0 }
+    if worded != s.video.worded {
+        s.video.worded = worded
+        MacWindow.video_words(if worded == 0 { "" } else if s.words is .Timed(vs) { words_for_video(vs) } else { "" }, if s.captions { 1 } else { 0 })
+    }
     let ms = 0.0f64
     let status = MacWindow.video_poll(mut ms)
     if status < 0 || status == 4 || status == 6 {
@@ -244,7 +275,7 @@ fn State.video_turn(mut s: State, n: Now, sent: u64, now: u64, visible: bool, mu
         if !quiet && status < 0 { s.watches = false }
         s.end_video()
         let why = why_no_video(status)
-        if !quiet && status < 0 && !why.is_empty() { s.say(why, .Plain, mut cmds) }
+        if !quiet && status < 0 && !why.is_empty() { if s.mini { s.mini_says = why_in_short(status) } else { s.say(why, .Plain, mut cmds) } }
         return true
     }
     match s.video.step {
@@ -267,7 +298,7 @@ fn State.video_turn(mut s: State, n: Now, sent: u64, now: u64, visible: bool, mu
                 MacWindow.video_start(s.play.at_ms, if s.play.on { 1 } else { 0 }, s.video_level())
                 // A pause meanwhile is in that already; another place isn't.
                 if s.video.seek { MacWindow.video_command(-1, s.play.at_ms.to_f64(), -1.0) }
-                s.video = VideoMode { step: .Watching, ticket: s.video.ticket }
+                s.video = VideoMode { step: .Watching, ticket: s.video.ticket, worded: s.video.worded }
                 s.glide()
                 s.stirs += 1
                 return true
@@ -293,6 +324,7 @@ fn State.video_turn(mut s: State, n: Now, sent: u64, now: u64, visible: bool, mu
                 8 => on(mut s, .Mute, mut cmds)
                 9 => on(mut s, .Seek(to.to_f32()), mut cmds)
                 10 => on(mut s, .Volume(to.to_f32()), mut cmds)
+                11 => on(mut s, .Captions, mut cmds)
                 _ => {}
             }
             let (was, ran) = (s.play.at_ms, s.play.on)

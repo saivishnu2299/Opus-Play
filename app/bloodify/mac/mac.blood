@@ -73,6 +73,21 @@ pub extern service MacWindow {
     fn video_start(ms: u64, play: i32, volume: f64) = "bl_video_start"
     fn video_command(play: i32, seek: f64, volume: f64) = "bl_video_command"
     fn video_close() = "bl_video_close"
+    /// The words of the song, `ms`, a tab and what is sung in each line; and whether they show over the picture.
+    fn video_words(text: [u8], on: i32) = "bl_video_words"
+    /// The mini player, a window of its own. `at` is what `mini_place` told the last time; `film`: it opens with the video.
+    fn mini_open(film: i32, at: [f64], fonts: [u8]) = "bl_mini_open"
+    fn mini_close() = "bl_mini_close"
+    fn mini_place(mut at: [f64]) = "bl_mini_place"
+    /// `step` is 1 when it is the next song, -1 for the one before.
+    fn mini_song(name: [u8], by: [u8], step: i32) = "bl_mini_song"
+    fn mini_art(rgba: [u8], side: u32) = "bl_mini_art"
+    /// `what`: 1 it plays, 2 it may have a video, 4 there is a song, 8 it is on its way; `video`: 1 looked for, 2 it shows.
+    fn mini_state(what: i32, at: f64, total: f64, video: i32) = "bl_mini_state"
+    /// Says something for a moment.
+    fn mini_note(text: [u8]) = "bl_mini_note"
+    /// Asks for a round of ours every so many ms, also while nobody sees the window; 0 for none.
+    fn mini_beat(ms: f64) = "bl_mini_beat"
     fn leave() = "bl_leave"
 }
 
@@ -93,6 +108,7 @@ pub fn said(what: i32, value: f64, s: State) -> Msg {
         9 => .Shuffle
         10 => .Repeat
         11 => .LikeNow
+        12 => .Mini
         20 => .Go(.Settings)
         21 => .NewList
         22 => .AddFolder
@@ -108,6 +124,11 @@ pub fn said(what: i32, value: f64, s: State) -> Msg {
         36 => .Zoom(1)
         37 => .Zoom(-1)
         38 => .Zoom(0)
+        // The mini player's own.
+        50 => if s.mini { .Mini } else { .Nothing }
+        51 => .WatchVideo(false)
+        53 => .Captions
+        54 => .SeekBy(value.to_i64())
         _ => .Nothing
     }
 }

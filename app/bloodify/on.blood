@@ -20,7 +20,7 @@ pub fn State.shelve(mut s: State) {
 
 priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
     // Behind the page that asks for a sign-in nothing opens, by key or menu.
-    if (s.who is .Out | .Waiting) && (m is .Go(_) | .NewList | .Palette | .Stage(_) | .Show(_) | .Equalizer | .FilterOpen | .AddFolder | .Toggle | .Next | .Previous) { return }
+    if (s.who is .Out | .Waiting) && (m is .Go(_) | .NewList | .Palette | .Stage(_) | .Show(_) | .Equalizer | .FilterOpen | .AddFolder | .Toggle | .Next | .Previous | .Mini) { return }
     if !(m is .Tick | .Nothing | .Moved | .Quiet | .Scroll(_) | .SideScroll(_) | .RightScroll(_) | .WordsScroll { .. } | .WordsFollow(_) | .RollEnd(_) | .Hush(_) | .DragTo { .. } | .RowOver(_) | .DragRoll | .TipOver { .. } | .TipOut(_) | .TipNow(_) | .TipCold(_) | .EdgeOver(_)) {
         s.stirs += 1
         // Whatever is done, the name of the button has been read; one that was still to show doesn't.
@@ -96,7 +96,24 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
         .Open(on) => s.open(on, mut cmds)
         .PlayList { uri, mixed } => s.play_list(uri, .None, mixed, mut cmds)
         .WatchVideo(options) => s.ask_video(options, mut cmds)
-        .LargeVideo => if s.video.step == .Watching || s.video_big { s.video_big = !s.video_big }
+        .LargeVideo => if !s.mini && (s.video.step == .Watching || s.video_big) {
+            s.video_big = !s.video_big
+            s.lining = false
+            s.want_words()
+        }
+        .Captions => s.captions = !s.captions
+        .LineUp => if s.lining { s.lining = false } else if s.on_screen() && s.words is .Timed(_) {
+            // The lines have to be there to be pressed.
+            if !(s.right_shows() is .Lyrics) { s.happen(.Show(.Lyrics), mut cmds) }
+            s.lining = true
+        }
+        .Mini => {
+            s.mini = !s.mini
+            // The video goes over into the other window and runs on.
+            s.video_big = false
+            s.lining = false
+            s.want_words()
+        }
         .NudgeVideo(ms) => if s.video.step == .Watching { s.video.nudge += ms }
         .Toggle => s.toggle(mut cmds)
         .Next => s.skip(true, mut cmds)
@@ -113,6 +130,14 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .WordsAt(i) => if s.words is .Timed(vs) && i < vs.len() {
             let to = vs[i].ms
+            if s.lining {
+                // This one is sung right now, or was when the finger began to move: so far the song is.
+                s.video.nudge += to.to_i64() + (if s.play.on { 150 } else { 0 }) - s.play.at_ms.to_i64()
+                s.lining = false
+                s.words_off = .None
+                s.say("Lined up", .Plain, mut cmds)
+                return
+            }
             s.seek(to)
             s.words_off = .None
             if !s.play.on { s.toggle(mut cmds) }
@@ -123,7 +148,7 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
             cmds.after(std.time.seconds(4), .WordsFollow(s.words_turn))
         }
         // While it is paused nobody is sung after.
-        .WordsFollow(k) => if k == s.words_turn { if s.play.on { s.words_off = .None } else if s.words_off is .Some(_) { cmds.after(std.time.seconds(4), .WordsFollow(k)) } }
+        .WordsFollow(k) => if k == s.words_turn { if s.play.on && !s.lining { s.words_off = .None } else if s.words_off is .Some(_) { cmds.after(std.time.seconds(4), .WordsFollow(k)) } }
         .WordsBack => s.words_off = .None
         .VolumeBy(d) => {
             s.volume = std.f32.clamp(s.volume + d, 0.0, 1.0)
@@ -227,6 +252,7 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .Like(n) => s.like([n], mut cmds)
         .LikeNow => if s.play.song is .Some(n) { s.like([n], mut cmds) }
+        .Beaten => s.beats = .None
         .Show(r) => {
             // The queue and the lyrics stand in the song's panel's place, and give it back.
             let shown = s.right_shows()
@@ -238,6 +264,7 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
             if !s.right_alone() { s.now_alone = false }
             s.right_scroll = 0.0
             s.words_off = .None
+            s.lining = false
             s.want_words()
             s.scroll_to(s.off())
         }
@@ -350,7 +377,7 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
             s.filtering = true
             // Its field stands above the list: it comes into view, with as many rows as possible.
             s.scroll_to(std.f32.min(s.off(), s.hero_h() - TOP_H - 104.0))
-            cmds.focus(ui.key("window").child("all").child("up").child("main").child("page").child("head").child("on").child("hero").child("deeds").child("filter").child("f"))
+            cmds.focus(ui.key("window").child("all").child("up").child("main").child(s.page_name()).child("page").child("head").child("on").child("hero").child("deeds").child("filter").child("f"))
         } else { s.happen(.Go(.Search), mut cmds) }
         .SortBy(col) => if s.place is .List(u) {
             let uri = u.clone()
@@ -380,9 +407,10 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
             else if s.halt is .Some(_) { s.happen(.HaltClose, mut cmds) }
             else if s.side_find { s.happen(.SideFind(false), mut cmds) }
             else if s.eq_open { s.eq_open = false }
+            else if s.lining { s.lining = false }
             else if s.stage { if s.stage_settings { s.stage_settings = false } else { s.stage = false } }
             else if s.theatre() { s.video_big = false }
-            else if s.video.step != .Off { s.ask_video(false, mut cmds) }
+            else if s.video.step != .Off && !s.mini { s.ask_video(false, mut cmds) }
             else if s.right_alone() { s.leave_right() }
             else if s.asking || (s.place is .Search) { s.leave_search() }
             else if s.filtering {
@@ -699,6 +727,8 @@ priv fn State.start(mut s: State, e: Entry, mut cmds: ui.Cmds<Msg>) {
     s.ready = .None
     s.took_ms = 0
     s.play = Play { song: .Some(e.song), on: true, loading: true }
+    s.step = 1
+    s.lining = false
     s.halt = .None
     s.orders.push(.Play { ticket: s.playing, uri, from_ms: 0, paused: false })
     s.want_words()
@@ -732,6 +762,7 @@ priv fn State.back(mut s: State, mut cmds: ui.Cmds<Msg>) {
         let .Some(e) = s.queue.back() else { break }
         if s.lib.songs.get(e.song).blocked.is_empty() {
             s.start(e, mut cmds)
+            s.step = -1
             return
         }
     }
@@ -891,7 +922,7 @@ priv fn State.play_list(mut s: State, uri: str, at: Option<u64>, mixed: bool, mu
 }
 
 pub fn State.want_words(mut s: State) {
-    if !(s.right is .Lyrics | .Now) && !(s.stage && s.stage_words) { return }
+    if !(s.right is .Lyrics | .Now) && !(s.stage && s.stage_words) && !(s.watches && (s.mini || s.video_big)) { return }
     let .Some(n) = s.play.song else { return }
     if s.words_of == .Some(n) { return }
     s.words_of = .Some(n)
@@ -1431,6 +1462,8 @@ priv fn State.like(mut s: State, which: Vec<u32>, mut cmds: ui.Cmds<Msg>) {
     } else {
         let rows = [Row { song: n, mark: s.lib.songs.get(n).uri.clone(), added_ms: s.today_ms } for n in real if !s.lib.liked.contains(n)]
         let first = if s.lib.list(LIKED) is .Some(l) && l.rows.len() > 0 { l.rows[0].mark.clone() } else { "" }
+        s.beats = .Some(real[0])
+        cmds.after(std.time.millis(110), .Beaten)
         s.change(.Add { list: LIKED, rows, before: first }, "Added to Liked Songs", mut cmds)
     }
     // The list of an artist's liked songs keeps one that was just unliked, as long as it is open.

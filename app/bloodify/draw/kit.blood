@@ -59,6 +59,57 @@ pub linear struct Look {
     /// The same of an artist's wide picture.
     pub wide: f32 = 1.0
     pub wide_since: u64 = 0
+    /// The picture of the song that plays, and that of the one before, on which it comes up; since when it was there to be
+    /// seen, and since when the song changed.
+    pub cover_now: str = ""
+    pub cover_was: str = ""
+    pub cover_seen: u64 = 0
+    pub cover_since: u64 = 0
+    /// The page that shows, the colour it was lit in when it came, the one it is lit in, how far it is from the one to the
+    /// other, and since when it is on its way.
+    pub page: str = ""
+    pub light_was: ui.Color = ui.Color.clear()
+    pub light_now: ui.Color = ui.Color.clear()
+    pub light: f32 = 1.0
+    pub light_since: u64 = 0
+}
+/// The light of one page goes over into that of the next.
+pub fn Look.shine(mut l: Look, s: State, t: u64) -> bool {
+    let key = s.place.key()
+    if l.page != key {
+        if !l.page.is_empty() {
+            l.light_was = l.light_now
+            l.light = 0.0
+            l.light_since = t
+        }
+        l.page = key
+    }
+    let moves = l.light_since > 0
+    if moves {
+        let x = std.f32.min(((t - l.light_since) / 1_000_000).to_f32() / 320.0, 1.0)
+        // Quick at first, and then it settles.
+        l.light = 1.0 - (1.0 - x) * (1.0 - x) * (1.0 - x)
+        if x >= 1.0 { l.light_since = 0 }
+    }
+    l.light_now = s.light(l)
+    moves
+}
+/// A song gives way to the next, and its picture stays until the next one's is here and lies over it. Says whether anything
+/// has to be drawn anew.
+pub fn Look.turn(mut l: Look, s: State, t: u64) -> bool {
+    let now = if s.song_now() is .Some(x) { x.cover.clone() } else { "" }
+    if now != l.cover_now {
+        l.cover_was = if now.is_empty() { "" } else { l.cover_now.clone() }
+        l.cover_now = now
+        l.cover_seen = t
+        l.cover_since = t
+        return true
+    }
+    if l.cover_was.is_empty() { return false }
+    if l.covers.tint(now) is .None && t - l.cover_since < 2_500_000_000 { l.cover_seen = t }
+    if t - l.cover_seen < 700_000_000 { return false }
+    l.cover_was = ""
+    true
 }
 fn Look.way(l: Look) -> Way { Way { still: false, k: l.k } }
 
@@ -83,9 +134,13 @@ fn sign(mut v: ui.View<Msg>, look: Look, key: str, name: str, box: f32, size: f3
 fn heart(mut v: ui.View<Msg>, look: Look, s: State, key: str, on: bool, box: f32, size: f32, move msg: Msg) {
     let hot = !s.rolling && v.hover_within(v.scope_id().child(key))
     let label: str = if on { "Unlike" } else { "Like" }
+    // It beats once when it is given.
+    let beats = on && s.beats is .Some(n) && (match msg { .Like(m) => m == n, _ => s.play.song == .Some(n) })
     v.stack(key, ui.Box { w: px(box), h: px(box) }) { v =>
-        unseen(mut v, "b", label, ui.Style { corners: .Circle, bg: .Some(ui.Color.clear()), hover_bg: .Some(white(0.09)), pressed_bg: .Some(white(0.16)) }, msg)
-        sign(mut v, look, "i", if on { "heart" } else { "hollow" }, box, size, if on { if hot { BRIGHT } else { BLOOD } } else if hot { TEXT } else { DIM }, true)
+        round_ground(mut v, label, hot, msg)
+        // Both are there, so that the full one grows into the hollow one at the first press too.
+        v.stack("none", ui.Box { h: .Fill, style: v.style(ui.Style { opacity: if on { 0.0 } else { 1.0 }, transition: .Curve(TOUCH) }) }) { v => sign(mut v, look, "i", "hollow", box, size, if hot { TEXT } else { DIM }, true) }
+        v.stack("full", ui.Box { h: .Fill, style: v.style(ui.Style { opacity: if on { 1.0 } else { 0.0 }, scale: if beats { 1.3 } else if on { 1.0 } else { 0.5 }, transition: .Curve(HOP) }) }) { v => sign(mut v, look, "i", "heart", box, size, if hot { BRIGHT } else { BLOOD }, true) }
         v.decorative()
     }
     tip(mut v, label, hot)
@@ -95,7 +150,7 @@ fn heart(mut v: ui.View<Msg>, look: Look, s: State, key: str, on: bool, box: f32
 fn plus(mut v: ui.View<Msg>, look: Look, s: State, key: str, label: str, box: f32, size: f32, move msg: Msg) {
     let hot = !s.rolling && v.hover_within(v.scope_id().child(key))
     v.stack(key, ui.Box { w: px(box), h: px(box) }) { v =>
-        unseen(mut v, "b", label, ui.Style { corners: .Circle, bg: .Some(ui.Color.clear()), hover_bg: .Some(white(0.09)), pressed_bg: .Some(white(0.16)) }, msg)
+        round_ground(mut v, label, hot, msg)
         sign(mut v, look, "i", "plus", box, size, if hot { TEXT } else { DIM }, true)
         v.decorative()
     }
@@ -113,7 +168,7 @@ fn bits(x: f32) -> u64 { std.f32.to_bits(x).to_u64() }
 /// What any part of the window may depend on. Everything that is done or told counts in `stirs`; what is left out there is
 /// here, or drawn apart from the parts that are replayed.
 fn State.window_stamp(s: State, look: Look) -> Vec<u64> {
-    [if s.rolling { s.roll * 2 + 1 } else { 0 }, (s.today_ms / 3_600_000).to_u64(), bits(look.k), s.stirs, s.lib.rev, s.browse_rev, look.covers.rev, bits(look.fade), bits(look.wide), s.playing, if s.play.on { 1 } else { 0 }, if s.play.loading { 1 } else { 0 }, bits(s.w), bits(s.h)]
+    [if s.rolling { s.roll * 2 + 1 } else { 0 }, (s.today_ms / 3_600_000).to_u64(), bits(look.k), s.stirs, s.lib.rev, s.browse_rev, look.covers.rev, bits(look.fade), bits(look.wide), bits(look.light), s.playing, if s.play.on { 1 } else { 0 }, if s.play.loading { 1 } else { 0 }, bits(s.w), bits(s.h), look.cover_was.len()]
 }
 
 /// Whether parts of the window may be replayed: not while something is dragged, or a field is written in.
@@ -173,12 +228,17 @@ fn unseen(mut v: ui.View<Msg>, key: str, label: str, st: ui.Style, move msg: Msg
     v.button_box(key, label, .Fill, .Fill, v.style(ui.Style { font: ui.Font.sized(0.0, 0), pad: ui.Insets.zero(), ..st }), msg)
 }
 
+/// The round ground of a button that is a sign, and what is pressed.
+fn round_ground(mut v: ui.View<Msg>, label: str, hot: bool, move msg: Msg) {
+    unseen(mut v, "b", label, soft(ui.Style { corners: .Circle, pressed_bg: .Some(white(0.16)) }, hot, white(0.0), white(0.09)), msg)
+}
+
 /// A button that is only a symbol. `still` while the page rolls: then nothing lights up under the pointer, and what is
 /// drawn doesn't depend on where that is.
 fn icon(mut v: ui.View<Msg>, way: Way, key: str, name: str, label: str, box: f32, size: f32, rgb: u32, move msg: Msg) {
     let hot = (!way.still && v.hover_within(v.scope_id().child(key)))
     v.stack(key, ui.Box { w: px(box), h: px(box) }) { v =>
-        unseen(mut v, "b", label, ui.Style { corners: .Circle, bg: .Some(ui.Color.clear()), hover_bg: .Some(white(0.09)), pressed_bg: .Some(white(0.16)) }, msg)
+        round_ground(mut v, label, hot, msg)
         symbol(mut v, way, "i", name, box, size, 2, ink(if !hot { rgb } else if rgb == BLOOD { BRIGHT } else { TEXT }))
         v.decorative()
     }
@@ -198,7 +258,7 @@ fn tip_of(e: ui.InputEvent, label: str, hot: bool) -> ui.Reply<Msg> {
 /// The key that does the same, for the tooltips.
 fn key_of(label: str) -> str {
     match label {
-        "Play" | "Pause" => "Space", "Next" => "⌘→", "Previous" => "⌘←", "Shuffle" | "Shuffle is on" => "S", "Repeat" => "R", "Mute" => "M", "Add to playlist" => "A", "Lyrics" => "L", "Queue" => "Q", "Equalizer" => "E", "Now playing" => "P",
+        "Play" | "Pause" => "Space", "Next" => "⌘→", "Previous" => "⌘←", "Shuffle" | "Shuffle is on" => "S", "Repeat" => "R", "Mute" => "M", "Add to playlist" => "A", "Lyrics" => "L", "Queue" => "Q", "Equalizer" => "E", "Now playing" => "P", "Mini player" => "⇧⌘M",
         "Visualizer" | "Back to the library" => "V", "Commands" => "⌘K", "New playlist" => "⌘N", "Find in this list" => "⌘F", "Back" => "⌘[", "Forward" => "⌘]", "Full screen" => "⌃⌘F", "Fill the window" => "F", "Sliders" => "O", "The next visual" => "N",
         "Delete" => "⌫", "Settings" => "⌘,", _ => "",
     }
@@ -213,11 +273,9 @@ fn switch(mut v: ui.View<Msg>, way: Way, key: str, name: str, label: str, lit: L
     let on = lit is .On
     v.stack(key, ui.Box { w: px(box), h: px(box) }) { v =>
         icon(mut v, way, "b", name, label, box, size, if on { BLOOD } else { DIM }, msg)
-        if on {
-            v.col("dot", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 1.0 } }) { v =>
-                v.decorative()
-                v.rect("d", ui.Box { w: px(4.0), h: px(4.0), style: v.style(ui.Style { corners: .Circle, bg: .Some(ink(BLOOD)) }) })
-            }
+        v.col("dot", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 1.0 } }) { v =>
+            v.decorative()
+            v.rect("d", ui.Box { w: px(4.0), h: px(4.0), style: v.style(ui.Style { corners: .Circle, bg: .Some(ink(BLOOD)), opacity: if on { 1.0 } else { 0.0 }, scale: if on { 1.0 } else { 0.2 }, transition: .Curve(HOP) }) })
         }
     }
 }
@@ -310,14 +368,13 @@ fn slider_held(mut v: ui.View<Msg>, way: Way, key: str, label: str, at: f32, w: 
         v.on_key(.Right, ui.Mods {}, send(std.f32.min(at + 0.05, 1.0), false))
         v.row("t", ui.Box { h: .Fill, align: .Center }) { v =>
             v.decorative()
-            v.rect("on", ui.Box { w: px(x), h: px(4.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(ink(if hot { BLOOD } else { TEXT })) }) })
+            v.rect("on", ui.Box { w: px(x), h: px(4.0), style: v.style(soft(ui.Style { corners: .Capsule }, hot, ink(TEXT), ink(BLOOD))) })
             v.rect("off", ui.Box { w: .Fill, h: px(4.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(white(0.16)) }) })
         }
-        if hot {
-            v.row("h", ui.Box { h: .Fill, align: .Center, pad: ui.Insets { left: std.f32.clamp(x - 6.0, 0.0, w - 12.0), top: 0.0, right: 0.0, bottom: 0.0 } }) { v =>
-                v.decorative()
-                v.rect("k", ui.Box { w: px(12.0), h: px(12.0), style: v.style(ui.Style { corners: .Circle, bg: .Some(ink(TEXT)) }) })
-            }
+        v.row("h", ui.Box { h: .Fill, align: .Center, pad: ui.Insets { left: std.f32.clamp(x - 6.0, 0.0, w - 12.0), top: 0.0, right: 0.0, bottom: 0.0 } }) { v =>
+            v.decorative()
+            // The head goes with the hand at once; only its coming is soft.
+            v.stack("m", ui.Box { w: px(12.0), h: px(12.0) }) { v => v.rect("k", ui.Box { h: .Fill, style: v.style(ui.Style { corners: .Circle, bg: .Some(ink(TEXT)), opacity: if hot { 1.0 } else { 0.0 }, scale: if hot { 1.0 } else { 0.4 }, transition: .Curve(TOUCH) }) }) }
         }
     }
 }
