@@ -1,0 +1,66 @@
+namespace bloodify
+
+test "the paused audio clock cannot rewind video or steal its transport controls" {
+    let s = pretend_state()
+    s.playing = 78
+    s.play.on = true
+    s.play.at_ms = 30_000
+    s.video = VideoMode { step: .Watching, ticket: 78 }
+    s.orders = []
+    let c = ui.Cmds.new<Msg>()
+    s.place_told(Now { ticket: 78, nth: 6, ms: 9_000 }, 6, 0)
+    assert s.play.at_ms == 30_000
+    on(mut s, .SeekBy(2), mut c)
+    on(mut s, .Toggle, mut c)
+    assert s.play.at_ms == 32_000 && !s.play.on && s.video.seek && s.video.toggle
+    assert s.orders.is_empty()
+    s.return_audio()
+    assert s.video.step == .Off && !s.play.on
+    assert s.orders.len() == 1 && s.orders[0] is .Seek(ms) && ms == 32_000
+}
+
+test "returning from video seeks before resuming, once, on the same ticket only" {
+    let s = pretend_state()
+    s.playing = 21
+    s.play.on = true
+    s.play.at_ms = 84_000
+    s.orders = []
+    s.video = VideoMode { step: .Returning, ticket: 21 }
+    s.return_audio()
+    s.return_audio()
+    assert s.orders.len() == 2
+    assert s.orders[0] is .Seek(ms) && ms == 84_000
+    assert s.orders[1] is .Resume
+    s.orders = []
+    s.video = VideoMode { step: .Watching, ticket: 20 }
+    s.return_audio()
+    assert s.orders.is_empty()
+}
+
+test "cancelling a lookup leaves the song alone, and a pending pause restores intent" {
+    let s = pretend_state()
+    s.playing = 44
+    s.play.on = true
+    s.orders = []
+    s.video = VideoMode { step: .Looking, ticket: 44 }
+    s.return_audio()
+    assert s.orders.is_empty()
+    s.video = VideoMode { step: .Pausing, ticket: 44 }
+    s.return_audio()
+    assert s.orders.len() == 1 && s.orders[0] is .Resume
+}
+
+test "video is unavailable for local songs, podcasts, loading tracks and the remote panel" {
+    let s = pretend_state()
+    s.playing = 9
+    for uri in ["file:/test.flac", "spotify:episode:test", "spotify:track:test"] {
+        let n = s.lib.songs.put(Song { uri: uri.clone(), name: "Test", by: "Aster", ms: 123_000 })
+        s.play = Play { song: .Some(n), on: true }
+        assert s.can_watch() == uri.starts_with("spotify:track:")
+    }
+    s.in_panel = true
+    assert !s.can_watch()
+    s.in_panel = false
+    s.play.loading = true
+    assert !s.can_watch()
+}

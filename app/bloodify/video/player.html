@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://www.youtube.com https://s.ytimg.com; style-src 'unsafe-inline'; frame-src https://www.youtube.com; connect-src https://www.youtube.com">
+<title>YouTube music video</title>
+<style>html,body,#player{width:100%;height:100%;margin:0;border:0;background:#0e0a0b;overflow:hidden}iframe{display:block}</style>
+<div id="player"></div>
+<script>
+/* MATCH */
+/* PLAYER */
+function onYouTubeIframeAPIReady() {
+  window.bridge = bloodifyPlayer(YT, BloodifyVideo,
+    data => window.webkit.messageHandlers.bloodify.postMessage(data),
+    {origin:document.baseURI.split('/').slice(0,3).join('/'),now:Date.now,
+     setInterval:window.setInterval.bind(window),clearInterval:window.clearInterval.bind(window)});
+}
+</script>
+<script src="https://www.youtube.com/iframe_api"></script>
+</html>

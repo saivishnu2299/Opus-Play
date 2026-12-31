@@ -17,12 +17,45 @@ fn draw_now(mut v: ui.View<Msg>, look: Look, s: State, w: f32) {
         v.col("none", ui.Box { h: .Fill, align: .Center, justify: .Center }) { v => v.text("t", "Nothing plays yet", v.style(type_of(14.0, MEDIUM, FAINT))) }
         return
     }
+    if s.video.step != .Off && s.video_fits() {
+        // WebKit is a sibling of the Metal surface. Keep its slot fixed while watching.
+        let wide = s.video_width()
+        let pad = (s.right_w() - wide) * 0.5
+        v.col("watch", ui.Box { h: .Fill, pad: ui.Insets { left: pad, right: pad, top: 10.0, bottom: 0.0 } }) { v =>
+            v.row("modes", ui.Box { h: px(44.0), align: .Center, gap: 10.0 }) { v =>
+                pill(mut v, "audio", if s.for_video() { "Audio" } else { "Cancel" }, "", false, .WatchVideo(false))
+                v.space()
+                v.text("where", if s.for_video() { "YouTube" } else { "Finding video…" }, v.style(type_of(13.0, HALF, DIM)))
+                icon(mut v, s.way(), "x", "xmark", "Close the panel", 32.0, 12.0, DIM, .Show(.Now))
+            }
+            if s.for_video() {
+                v.spacer("player", px(wide), px(s.video_height()))
+            } else {
+                let side = std.f32.min(wide, s.main_h() - 60.0)
+                cover(mut v, look, "waiting", song.cover, song.album, side, 10.0)
+            }
+            gap(mut v, "pad", 14.0)
+            line(mut v, "title", song.name, .Fill, type_of(22.0, BOLD, TEXT))
+            artists(mut v, "artists", song, type_of(16.0, REGULAR, DIM), wide)
+            if s.words is .Timed(vs) && s.main_h() > s.video_height() + 290.0 && s.for_video() {
+                gap(mut v, "beforeWords", 16.0)
+                draw_glimpse(mut v, look, s, vs, song, wide)
+            }
+        }
+        return
+    }
     v.scroll("now", ui.Box { h: .Fill, gap: 0.0, pad: ui.Insets { left: (s.right_w() - w) * 0.5, top: 10.0, right: (s.right_w() - w) * 0.5, bottom: 24.0 } }) { v =>
         v.row("head", ui.Box { h: px(44.0), align: .Center }) { v =>
             let from = s.queue.from.clone()
             words_button(mut v, "t", if s.queue.list_name().is_empty() { song.name } else { s.queue.list_name() }, type_of(16.0, HALF, TEXT), if from.contains(":") { .Go(.List(from)) } else { .Nothing })
             v.space()
             icon(mut v, s.way(), "x", "xmark", "Close the panel", 32.0, 12.0, DIM, .Show(.Now))
+        }
+        if s.can_watch() {
+            v.row("modes", ui.Box { h: px(48.0), align: .Center, gap: 12.0 }) { v =>
+                pill(mut v, "video", "Video", "play.fill", false, .WatchVideo(false))
+                words_button(mut v, "edit", "Match…", type_of(14.0, HALF, DIM), .WatchVideo(true))
+            }
         }
         v.stack("art", ui.Box { w: px(w), h: px(w), style: v.style(ui.Style { radius: 10.0, bg: .Some(ink(0x120d0e)), shadow_blur: 30.0, shadow_dy: 10.0, shadow_alpha: 0.45 }) }) { v => cover(mut v, look, "c", song.cover, song.album, w, 10.0) }
         gap(mut v, "g1", 14.0)

@@ -464,7 +464,7 @@ pub fn solo_on(silent: bool, config: soloist.Config, inbox: std.sync.Channel<ToS
         }
         let new = p.look(news, told, ring)
         let heard = if p.speaker is .Some(x) { x.heard() } else { 0 }
-        let n = Now { ticket: p.ticket, ms: p.place(), playing: p.begun && p.on, heard, turn: p.turn, nth: p.nth, at_ns: std.sys.Clock.now(), solo: true }
+        let n = Now { ticket: p.ticket, ms: p.place(), playing: p.begun && p.on, heard, turn: p.turn, nth: p.nth, at_ns: std.sys.Clock.now(), solo: true, solo_audible: !p.on && !(p.s.now().status is .Paused | .Idle) }
         now.with { mut x => if x.solo { x = n } }
         if new { wake() }
     }

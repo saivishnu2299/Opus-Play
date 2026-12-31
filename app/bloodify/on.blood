@@ -95,6 +95,7 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
         .KeyFree(n) => if n == s.held_n { s.held = 0 }
         .Open(on) => s.open(on, mut cmds)
         .PlayList { uri, mixed } => s.play_list(uri, .None, mixed, mut cmds)
+        .WatchVideo(options) => s.ask_video(options, mut cmds)
         .Toggle => s.toggle(mut cmds)
         .Next => s.skip(true, mut cmds)
         .Previous => {
@@ -378,6 +379,7 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
             else if s.side_find { s.happen(.SideFind(false), mut cmds) }
             else if s.eq_open { s.eq_open = false }
             else if s.stage { if s.stage_settings { s.stage_settings = false } else { s.stage = false } }
+            else if s.video.step != .Off { s.video.cancel = true }
             else if s.right_alone() { s.leave_right() }
             else if s.asking || (s.place is .Search) { s.leave_search() }
             else if s.filtering {
@@ -783,6 +785,10 @@ priv fn State.toggle(mut s: State, mut cmds: ui.Cmds<Msg>) {
         return
     }
     s.play.on = !s.play.on
+    if s.for_video() {
+        s.video.toggle = true
+        return
+    }
     if s.playing == 0 && s.play.on && s.queue.now is .Some(e) {
         // The song of the last time, from where it was.
         s.start_at(e, s.play.at_ms, mut cmds)
@@ -809,7 +815,7 @@ pub fn State.restored(s: State) -> Option<(str, u64)> {
 priv fn State.seek(mut s: State, ms: u64) {
     if s.play.song is .None { return }
     s.play.at_ms = ms
-    if s.playing != 0 { s.orders.push(.Seek(ms)) }
+    if s.for_video() { s.video.seek = true } else if s.playing != 0 { s.orders.push(.Seek(ms)) }
 }
 
 /// As in Spotify's own app, measured there to a third of a dB: half of the way is 18 dB down.
@@ -824,11 +830,14 @@ pub fn place_of_loudness(gain: f32) -> f32 { std.f32.pow(std.f32.clamp(gain, 0.0
 /// What the player tells of its place counts only once it has obeyed the newest order: until then the place that was asked
 /// for stays, or a click on the line would jump there, back and there again.
 pub fn State.place_told(mut s: State, n: Now, sent: u64, t: u64) {
-    if n.nth != sent || !s.orders.is_empty() || n.ticket != s.playing || s.playing == 0 || s.play.loading { return }
+    if s.for_video() || n.nth != sent || !s.orders.is_empty() || n.ticket != s.playing || s.playing == 0 || s.play.loading { return }
     s.play.at_ms = n.ms + n.since(t) / 1_000_000
 }
 
-pub fn State.tell_volume(mut s: State) { s.orders.push(.Volume(if s.muted { 0.0 } else { loudness(s.volume) })) }
+pub fn State.tell_volume(mut s: State) {
+    if s.for_video() { s.video.level = true }
+    s.orders.push(.Volume(if s.muted { 0.0 } else { loudness(s.volume) }))
+}
 
 /// The window can be made 0.8 to 1.8 times as large in all its parts.
 priv fn State.zoom_to(mut s: State, x: f32) {

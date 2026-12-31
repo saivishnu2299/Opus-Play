@@ -244,6 +244,13 @@ fn State.waited(mut s: State) {
 
 pub fn State.told(mut s: State, t: Told, mut cmds: ui.Cmds<Msg>) {
     s.stirs += 1
+    if s.for_video() {
+        if t is .Thin(_) { return }
+        if t is .Unplugged | .Elsewhere(_) {
+            s.video.cancel = true
+            s.video.toggle = true
+        }
+    }
     match t {
         .Started { ticket, ms } => if ticket == s.playing {
             s.took_ms = ms

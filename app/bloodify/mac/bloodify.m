@@ -92,6 +92,7 @@ void bl_front(void);
 @end
 static BlMenu *g_menu;
 static NSWindow *g_window;
+NSWindow *bl_video_window(void) { return g_window; }
 
 static NSMenuItem *add(NSMenu *m, NSString *title, int tag, NSString *key, NSEventModifierFlags mods) {
     NSMenuItem *i = [m addItemWithTitle:title action:@selector(pick:) keyEquivalent:key];

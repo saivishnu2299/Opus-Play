@@ -18,9 +18,9 @@ Package {
     ffi: Ffi {
         symbols: ["bl_*"]
         macos: Link {
-            c_sources: ["mac/bloodify.m"]
+            c_sources: ["mac/bloodify.m", "mac/video.m"]
             c_flags: ["-std=c17", "-fobjc-arc", "-O2", "-Wall", "-Wextra"]
-            frameworks: ["Cocoa", "MediaPlayer", "Metal", "QuartzCore", "IOSurface", "CoreAudio"]
+            frameworks: ["Cocoa", "MediaPlayer", "Metal", "QuartzCore", "IOSurface", "CoreAudio", "Security", "WebKit", "JavaScriptCore"]
         }
     }
 }

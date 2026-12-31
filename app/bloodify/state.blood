@@ -77,6 +77,7 @@ pub enum Msg {
     /// Plays a list from its start (or anywhere, when mixed).
     PlayList { uri: str, mixed: bool }
     Toggle
+    WatchVideo(bool)
     Next
     Previous
     Seek(f32)
@@ -484,6 +485,7 @@ pub struct State {
     /// The row the keyboard stands on.
     pub cursor: Option<u64> = .None
     pub play: Play = Play {}
+    pub video: VideoMode = VideoMode {}
     /// The slider's place; `loudness` tells what it does.
     pub volume: f32 = 0.85
     /// How much larger than usual everything is.

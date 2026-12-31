@@ -1,0 +1,162 @@
+/// The active ticket, never a track id, owns a handoff. A repeated song has a new ticket.
+namespace bloodify
+
+@derive(Copy, Eq)
+pub enum VideoStep { Off, Request, Looking, Pausing, Watching, Returning }
+
+pub struct VideoMode {
+    pub step: VideoStep = .Off
+    pub ticket: u64 = 0
+    pub options: bool = false
+    pub cancel: bool = false
+    pub toggle: bool = false
+    pub seek: bool = false
+    pub level: bool = false
+    pub since: u64 = 0
+    pub blocked: bool = false
+}
+
+fn State.for_video(s: State) -> bool {
+    s.video.ticket == s.playing && (s.video.step is .Pausing | .Watching | .Returning)
+}
+
+fn State.video_width(s: State) -> f32 {
+    std.f32.min(s.right_w() - 40.0, 640.0)
+}
+
+fn State.video_height(s: State) -> f32 {
+    std.f32.max(201.0 / s.zoom, s.video_width() * 0.5625)
+}
+
+fn State.video_fits(s: State) -> bool {
+    s.video_width() * s.zoom >= 201.0 && s.main_h() >= s.video_height() + 74.0
+}
+
+fn State.can_watch(s: State) -> bool {
+    if s.in_panel || s.playing == 0 || s.play.loading || !s.play.trouble.is_empty() { return false }
+    let .Some(x) = s.song_now() else { return false }
+    x.uri.starts_with("spotify:track:") && x.ms > 0 && !x.name.is_empty() && !x.by.is_empty()
+}
+
+fn State.ask_video(mut s: State, options: bool, mut cmds: ui.Cmds<Msg>) {
+    if s.video.step != .Off {
+        s.video.cancel = true
+        return
+    }
+    if !s.can_watch() { return }
+    if !s.video_fits() {
+        s.say("Make the window larger to watch a video", .Plain, mut cmds)
+        return
+    }
+    s.video = VideoMode { step: .Request, ticket: s.playing, options }
+}
+
+fn State.return_audio(mut s: State) {
+    if s.for_video() && s.play.song is .Some(_) && s.play.trouble.is_empty() {
+        // Pausing can be cancelled before the first frame. The original player is already in place.
+        if (s.video.step is .Watching | .Returning) || s.video.seek { s.orders.push(.Seek(s.play.at_ms)) }
+        if s.play.on { s.orders.push(.Resume) }
+    }
+    s.video = VideoMode {}
+    s.stirs += 1
+}
+
+priv fn State.video_level(s: State) -> f64 {
+    if s.muted { 0.0 } else { s.volume.to_f64() * 100.0 }
+}
+
+fn State.video_turn(mut s: State, n: Now, sent: u64, now: u64, visible: bool, mut cmds: ui.Cmds<Msg>) -> bool needs { MacWindow } {
+    if s.video.step == .Off { return false }
+    // A skip, repeat, sign-out or failure must never resume the previous ticket.
+    if s.playing != s.video.ticket || !s.can_watch() {
+        MacWindow.video_close()
+        s.video = VideoMode {}
+        s.stirs += 1
+        return true
+    }
+    if s.video.step == .Returning {
+        if MacWindow.video_silent() != 0 {
+            s.return_audio()
+            return true
+        }
+        if now > s.video.since + 4_000_000_000 {
+            s.play.on = false
+            s.return_audio()
+            s.say("Video took too long to stop. Audio is paused", .Plain, mut cmds)
+            return true
+        }
+        return false
+    }
+    let close = s.video.cancel || !visible || s.stage || s.right_shows() != .Now || !s.video_fits() || (s.who is .Out | .Waiting) || s.solo.open || (s.halt is .Some(_)) || (s.menu is .Some(_)) || (s.dialog is .Some(_)) || (s.palette is .Some(_)) || (s.adder is .Some(_))
+    if s.video.step == .Request && !close {
+        if s.song_now() is .Some(x) { MacWindow.video_open(x.uri, x.name, x.by, x.ms, if s.video.options { 1 } else { 0 }) }
+        s.video.step = .Looking
+        s.stirs += 1
+    }
+    let z = s.zoom.to_f64()
+    let w = s.video_width()
+    if !close {
+        MacWindow.video_frame((s.w - (s.right_w() + w) * 0.5).to_f64() * z, 54.0 * z, w.to_f64() * z, s.video_height().to_f64() * z)
+    }
+    let ms = 0.0f64
+    let status = MacWindow.video_poll(mut ms)
+    let was = s.play.at_ms
+    let ran = s.play.on
+    if s.video.step == .Watching && !s.video.seek && (status == 2 || status == 3 || status == 4 || status == 5) {
+        s.play.at_ms = ms.to_u64()
+        if !s.video.toggle && (status == 2 || status == 3 || status == 5) { s.play.on = status == 2 }
+        if status == 5 && !s.video.blocked {
+            s.video.blocked = true
+            s.say("Press Play in the YouTube player", .Plain, mut cmds)
+            s.stirs += 1
+        }
+    }
+    let late = s.video.step == .Pausing && now > s.video.since + 4_000_000_000
+    if close || status < 0 || status == 4 || late {
+        MacWindow.video_close()
+        if !close && status == 4 {
+            s.video = VideoMode {}
+            s.stirs += 1
+            s.skip(false, mut cmds)
+            return true
+        }
+        if s.video.step == .Watching && MacWindow.video_silent() == 0 {
+            s.video.step = .Returning
+            s.video.since = now
+            s.stirs += 1
+        } else { s.return_audio() }
+        if !close && status != -2 {
+            let why = if status == -3 { "Check the YouTube API key and quota in Match" } else if status == -4 { "Check the video link and timing in Match" } else if late { "Audio did not pause in time" } else { "YouTube unavailable. Try another video in Match" }
+            s.say(why, .Plain, mut cmds)
+        }
+        return true
+    }
+    if s.video.step == .Looking && status == 1 {
+        // Only stop audio once lookup and iframe initialization have both succeeded.
+        s.orders.push(.Pause)
+        s.video.step = .Pausing
+        s.video.since = now
+        s.stirs += 1
+        return true
+    }
+    if s.video.step == .Pausing && s.orders.is_empty() && n.nth == sent && n.ticket == s.playing && n.solo == s.solo.now && !n.playing && !n.solo_audible && MacWindow.video_silent() != 0 {
+        if !s.video.seek { s.play.at_ms = n.ms }
+        MacWindow.video_start(s.play.at_ms, if s.play.on { 1 } else { 0 }, s.video_level())
+        s.video.step = .Watching
+        s.video.toggle = false
+        s.video.seek = false
+        s.video.level = false
+        s.stirs += 1
+        return true
+    }
+    if s.video.step == .Watching && (s.video.toggle || s.video.seek || s.video.level) {
+        MacWindow.video_command(if !s.video.toggle { -1 } else if s.play.on { 1 } else { 0 },
+            if s.video.seek { s.play.at_ms.to_f64() } else { -1.0 },
+            if s.video.level { s.video_level() } else { -1.0 })
+        s.video.toggle = false
+        s.video.seek = false
+        s.video.level = false
+        return true
+    }
+    was != s.play.at_ms || ran != s.play.on
+}

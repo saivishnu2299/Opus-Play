@@ -57,6 +57,14 @@ pub extern service MacWindow {
     fn resources(mut out: [u8]) -> u64 = "bl_resources"
     fn memory() -> f64 = "bl_memory"
     fn cpu() -> f64 = "bl_cpu"
+    /// One visible YouTube player. Time is in the song's milliseconds.
+    fn video_open(uri: [u8], title: [u8], by: [u8], duration: u64, options: i32) = "bl_video_open"
+    fn video_frame(left: f64, top: f64, width: f64, height: f64) = "bl_video_frame"
+    fn video_poll(mut ms: f64) -> i32 = "bl_video_poll"
+    fn video_start(ms: u64, play: i32, volume: f64) = "bl_video_start"
+    fn video_command(play: i32, seek: f64, volume: f64) = "bl_video_command"
+    fn video_silent() -> i32 = "bl_video_silent"
+    fn video_close() = "bl_video_close"
     fn leave() = "bl_leave"
 }
 

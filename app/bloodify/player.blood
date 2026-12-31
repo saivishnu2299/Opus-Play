@@ -46,6 +46,8 @@ pub struct Now {
     pub at_ns: u64 = 0
     /// Whose this is: Soloist's, or the player's here. The window says who may write it.
     pub solo: bool = false
+    /// A Soloist pause is asynchronous. Wait until the helper confirms it.
+    pub solo_audible: bool = false
 }
 
 /// The nanoseconds of sound since then, at the moment `t`.
