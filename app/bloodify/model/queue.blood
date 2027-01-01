@@ -251,6 +251,38 @@ pub fn Queue.move_to(mut q: Queue, keys: Vec<u64>, to: Option<u64>) {
     if in_rest { q.rest = out } else { q.mine = out }
 }
 
+/// Moves the entries `keys` to the place `at` of all that is in line, the person's own and then the rest of the list; with
+/// `without` that place is counted as if they stood nowhere. What comes to stand among the person's own becomes one of them.
+pub fn Queue.place_at(mut q: Queue, keys: Vec<u64>, at: u64, without: bool) {
+    let (moved, before, i): (Vec<Entry>, u64, u64) = ([], 0, 0)
+    for part in [q.mine.view_of(), q.rest.view_of()] { for e in part {
+        if keys.contains(e.key) {
+            moved.push(e)
+            if i < at { before += 1 }
+        }
+        i += 1
+    } }
+    if moved.is_empty() { return }
+    q.remove(keys)
+    let to = std.num.min(if without { at } else { at - before }, q.len())
+    // Right between the two each stays what it was.
+    let own = to < q.mine.len() || to == q.mine.len() && (without || q.rest.is_empty() || moved.any({ e => e.mine }))
+    if own { for m in mut moved { m.mine = true } }
+    let old = if own { q.mine.clone() } else { q.rest.clone() }
+    let k = if own { to } else { to - q.mine.len() }
+    let out = old.slice(0, k)
+    out.append_copy(moved)
+    out.append_copy(old.slice(k, old.len()))
+    if own { q.mine = out } else { q.rest = out }
+}
+
+/// What follows from the list, in another order, once.
+pub fn Queue.shuffle_rest(mut q: Queue) {
+    let xs = q.rest.clone()
+    q.mix(mut xs)
+    q.rest = xs
+}
+
 pub fn Queue.set_shuffle(mut q: Queue, on: bool) {
     if q.shuffle == on { return }
     q.shuffle = on

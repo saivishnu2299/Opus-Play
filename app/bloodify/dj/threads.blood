@@ -20,8 +20,11 @@ pub enum ToDesk {
     Volume(f64)
     /// A song of this Mac, whole. The deck begins at the frame `at`.
     File { side: dj.Side, ticket: u64, path: str, at: u64 }
-    /// The beat of what has this number is known, and not looked for.
-    Known { side: dj.Side, ticket: u64, beat: dj.Beat }
+    /// The beat of what has this number is known, and not looked for. With `hear` only how far its first frame is from the
+    /// song's is listened for.
+    Known { side: dj.Side, ticket: u64, beat: dj.Beat, hear: bool }
+    /// A song of this Mac whose beat nobody knows: it is listened to when there is time.
+    Listen { uri: str, path: str }
     /// Where the headphones are; "" for nowhere.
     Phones { uid: str, first: u64 }
     Outputs
@@ -38,6 +41,9 @@ pub enum DjNews {
     /// How the stream stands that was asked for last.
     Stream { ticket: u64, state: dj.FeedState }
     Beat { side: dj.Side, ticket: u64, beat: dj.Beat }
+    /// So many frames the song lies further on than the beat that is known of it.
+    Off { side: dj.Side, ticket: u64, by: f64 }
+    Heard { uri: str, beat: dj.Beat }
     NoFile { ticket: u64, why: str }
     Outputs(Vec<dj.Output>)
     PhonesFailed
@@ -114,7 +120,30 @@ pub fn dj_hands_on(inbox: std.sync.Channel<ToHands>, news: std.sync.Channel<DjNe
 }
 
 /// What the desk knows of the beat on one deck.
-priv struct Ear { ticket: u64 = 0, beat: dj.Beat = dj.Beat {}, sure: bool = false, looked: f64 = 0.0 }
+priv struct Ear { ticket: u64 = 0, beat: dj.Beat = dj.Beat {}, sure: bool = false, looked: f64 = 0.0, hears: bool = false }
+
+/// How far the beat that is heard is from the one that is known, once there is enough to hear it in. What is further away
+/// than any delay, or is another beat, says nothing: then it is 0.
+priv fn Ear.off(mut e: Ear, side: dj.Side) -> Option<f64> needs { dj.Mac } {
+    let d = side.look()
+    if !e.hears || d.song != e.ticket || d.touched || d.hi - d.lo < 12.0 * dj.RATE && !d.whole { return .None }
+    e.hears = false
+    let b = side.listen()
+    .Some(far_from(e.beat, b, d.pos))
+}
+fn far_from(known: dj.Beat, heard: dj.Beat, at: f64) -> f64 {
+    if known.period <= 0.0 || heard.period <= 0.0 || heard.sure < 0.12 { return 0.0 }
+    let times = heard.period / known.period
+    if !([0.5f64, 1.0, 2.0].any({ k => std.f64.abs(times / k - 1.0) < 0.01 })) { return 0.0 }
+    // Of a beat that is twice as fast every other one counts: the nearer of them.
+    let x = heard.near(at)
+    let by = x - known.near(x)
+    if times < 0.7 {
+        let other = x + heard.period - known.near(x + heard.period)
+        if std.f64.abs(other) < std.f64.abs(by) { by = other }
+    }
+    if std.f64.abs(by) < 0.12 * dj.RATE && std.f64.abs(by) > 0.010 * dj.RATE { by } else { 0.0 }
+}
 
 /// Listens for the beat until it has heard it in half a minute of sound.
 priv fn Ear.turn(mut e: Ear, side: dj.Side) -> bool needs { dj.Mac } {
@@ -153,9 +182,10 @@ pub fn dj_desk_on(silent: bool, inbox: std.sync.Channel<ToDesk>, news: std.sync.
     let next: u64 = 0
     let clock = std.sys.Clock.now()
     let out: Vec<f32> = Vec.filled(4410 * 2, 0.0)
+    let later: Vec<(str, str)> = []
     defer Plinth.close(move k)
     loop {
-        let m = inbox.recv_timeout(if k.speaker is .None { 3_600_000_000_000 } else if silent { 8_000_000 } else { 120_000_000 })
+        let m = inbox.recv_timeout(if k.speaker is .None { 3_600_000_000_000 } else if !later.is_empty() { 2_000_000 } else if silent { 8_000_000 } else { 120_000_000 })
         if m is .Err(.Closed) { return }
         let got = std.Result.ok(move m)
         while move got is .Some(x) {
@@ -185,16 +215,18 @@ pub fn dj_desk_on(silent: bool, inbox: std.sync.Channel<ToDesk>, news: std.sync.
                         std.sys.Clock.sleep(std.time.millis(40))
                     }
                     k.shut()
+                    later = []
                 }
                 .Volume(x) => if k.speaker is .Some(s) { s.volume(x) }
                 .File { side, ticket, path, at } => {
                     if read_whole(side, ticket, path, at) is .Some(why) { let _ = news.try_send(.NoFile { ticket, why }) }
                     wake()
                 }
-                .Known { side, ticket, beat } => {
-                    ears[side.index()] = Ear { ticket, beat, sure: true }
+                .Known { side, ticket, beat, hear } => {
+                    ears[side.index()] = Ear { ticket, beat, sure: true, hears: hear }
                     side.grid(beat)
                 }
+                .Listen { uri, path } => later.push((uri, path))
                 .Phones { uid, first } => if uid.is_empty() { dj.phones_close() } else if dj.phones_open(uid, first) != 0 {
                     let _ = news.try_send(.PhonesFailed)
                     wake()
@@ -220,17 +252,47 @@ pub fn dj_desk_on(silent: bool, inbox: std.sync.Channel<ToDesk>, news: std.sync.
             let _ = news.try_send(.Unplugged)
             wake()
         }
+        // One at a time: whoever presses something meanwhile doesn't wait for them all.
+        if (try later.pop()).ok() is .Some((uri, path)) {
+            let _ = news.try_send(.Heard { uri: uri.clone(), beat: hear_file(path) })
+            wake()
+        }
         if t < next { continue }
         next = t + 250_000_000
         dj.tidy()
         for side in [dj.Side.A, dj.Side.B] {
             let i = side.index()
+            if ears[i].off(side) is .Some(by) {
+                let _ = news.try_send(.Off { side, ticket: ears[i].ticket, by })
+                wake()
+            }
             if ears[i].turn(side) {
                 let _ = news.try_send(.Beat { side, ticket: ears[i].ticket, beat: ears[i].beat })
                 wake()
             }
         }
     }
+}
+
+/// The beat of a file, from half a minute of it. What can't be read has none.
+priv fn hear_file(path: str) -> dj.Beat needs { dj.Mac, sound.Mac } {
+    let made = try { Option.Some(sound.File.open(path)?) } catch { _ => return dj.Beat {} }
+    let (from, xs): (u64, Vec<f32>) = (0, [])
+    if move made is .Some(f) {
+        let most: u64 = 31 * 44_100
+        // Not from the first moment on, where it often only begins to begin.
+        from = if f.length() > 2 * most { f.length() / 4 } else { 0 }
+        if from > 0 { f.seek(from) ?? {} }
+        let block: Vec<f32> = Vec.filled(8192, 0.0)
+        while xs.len() < most * 2 {
+            let k = f.read(mut block) ?? 0
+            if k == 0 { break }
+            for x in block[0..k * 2] { xs.push(x) }
+        }
+        sound.File.close(move f)
+    }
+    let b = dj.hear_beat(xs)
+    if b.sure < 0.12 { dj.Beat {} } else { dj.Beat { anchor: b.anchor + from.to_f64(), ..b } }
 }
 
 /// Takes a file to the deck, as far as it goes. The deck has it after the first seconds. Answers what went wrong.

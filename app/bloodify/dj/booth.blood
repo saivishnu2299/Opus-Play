@@ -6,18 +6,24 @@
 /// song while the one that is heard has enough, and back before it runs dry. Soloist sends a song no faster than it is played:
 /// there the one that is heard keeps the stream until the next one is due, which then begins as soon as it can, and the two
 /// go over into each other for as long as the last one still has sound. Nothing is ever repeated to fill a gap.
+///
+/// The crossfader does the same by hand: as soon as it leaves the deck that is heard the other one begins, on the beat, and
+/// from there on the mix is where the hand is, until the fader rests at one end.
 namespace bloodify
 
 @derive(Copy, Eq) pub enum DjTab { Mix, Sample }
-@derive(Copy, Eq) pub enum DjShelf { Discover, Playlists, Liked, Queue, Cuts }
+@derive(Copy, Eq) pub enum DjShelf { Discover, Liked, Queue, Cuts }
+/// A part of what lies below the decks, and something in it that the pointer takes.
+@derive(Copy, Eq) pub enum DjPart { Lists, Songs, Line }
+@derive(Copy, Eq) pub enum DjFrom { List(u64), Row(u64), Line(u64) }
 
 /// A piece of a song that was kept: its frames, and how it was played.
 @derive(std.Json)
 pub struct Cut { pub uri: str, pub name: str, pub from: u64, pub to: u64, pub key: f64 = 0.0, pub tempo: f64 = 1.0 }
 
-/// The beat of a song, once it was found. `exact`: its place is, too.
+/// The beat of a song, once it was found. `exact`: its place is, too. `mine`: the person has set it.
 @derive(std.Json)
-pub struct BeatKept { pub uri: str, pub period: f64, pub anchor: f64, pub exact: bool = true }
+pub struct BeatKept { pub uri: str, pub period: f64, pub anchor: f64, pub exact: bool = true, pub mine: bool = false }
 
 /// `dj.json`
 @derive(std.Json)
@@ -33,10 +39,16 @@ pub struct DjKept {
     pub phones: str = ""
     pub phones_first: u64 = 0
     pub split: bool = false
+    /// The crossfader: its curve, and whether it starts the deck that it goes to.
+    pub curve: u64 = 0
+    pub start: bool = true
+    /// What is below: whether the line of what comes next is open, the order of the lists, a place in `ORDERS`, and of each
+    /// list's songs.
+    pub line_open: bool = true
+    pub by: u64 = 0
+    pub sorts: Vec<DjSort> = []
 }
-
-/// Where something can be let go that is dragged.
-@derive(Copy, Eq) pub enum DjPlace { Nowhere, Deck(dj.Side), Tab(DjTab), Line }
+pub const CURVES: [dj.Curve; 3] = [.Smooth, .Full, .Cut]
 
 /// What lies on a deck.
 pub struct DjLoad {
@@ -76,6 +88,10 @@ pub struct DjLoad {
     priv eases: f64 = 0.0
     /// The deck was told that its stream has gone.
     priv ends: bool = false
+    /// When its grid is looked at again, how far its first frame is from the song's, and whether that was listened for.
+    laid: u64 = 0
+    off: f64 = 0.0
+    heard: bool = false
 }
 fn DjLoad.new() -> DjLoad { DjLoad { outlined: (0, 0), pads: [Option.None for _ in 0..dj.PADS], outline: Vec.filled(OUTLINE * 2, 0) } }
 pub const OUTLINE: u64 = 400
@@ -83,8 +99,10 @@ pub const OUTLINE: u64 = 400
 /// Whose the stream is.
 @derive(Copy) pub struct DjStream { pub side: dj.Side, ticket: u64, since: u64, state: dj.FeedState, on: bool }
 
-/// `late`: not before the song that is heard comes to its end.
-@derive(Copy) struct Mixing { to: dj.Side, since: u64, ready: u64, fading: bool, faded: u32, late: bool }
+/// `late`: not before the song that is heard comes to its end. `hand`: the crossfader is in the person's hand, and `on` once
+/// the other song has come in; since `rest` the fader is at one of its ends. `seen`: the decks go over by themselves, and were
+/// seen to. `forced`: they had to once, because the sound came to its end.
+@derive(Copy) struct Mixing { to: dj.Side, since: u64 = 0, ready: u64 = 0, fading: bool = false, faded: u32 = 0, late: bool = false, hand: bool = false, on: bool = false, rest: u64 = 0, seen: bool = false, forced: bool = false }
 
 /// What the decks should do.
 pub enum DjDo {
@@ -121,8 +139,8 @@ pub enum DjMsg {
     Now(u32)
     Sample(u32)
     Load(dj.Side, u32)
-    /// A row of the list below, or a card, is taken by the pointer.
-    Grab { row: u64, x: f32, y: f32, clicks: u32 }
+    /// Something below is taken by the pointer.
+    Grab { from: DjFrom, x: f32, y: f32, clicks: u32 }
     /// To the samples of this deck.
     SampleOf(dj.Side)
     Mix
@@ -147,7 +165,24 @@ pub enum DjMsg {
     BeatTimes(f64)
     BeatHere
     Find(str)
-    Scroll(f32)
+    Scroll { part: DjPart, by: f32 }
+    /// The order of the songs that show, and of the lists; the second first shows which there are.
+    SortBy(Col)
+    ByMenu
+    By(By)
+    /// What comes next: shown or not, one more, one less by its key, none, in any order, and one of it now.
+    LineOpen
+    LineAdd(u32)
+    LineGone(u64)
+    LineClear
+    LineMix
+    LineNow(u64)
+    /// The list that is open, from its first song on.
+    PlayAll
+    Curve(dj.Curve)
+    FaderStart
+    /// The crossfader a little further to B, or back.
+    CrossBy(f64)
     Outputs
     Phones { uid: str, first: u64 }
     Split
@@ -180,8 +215,14 @@ pub struct Booth {
     mixing: Option<Mixing> = .None
     pub auto: bool = true
     pub beats_long: u64 = 16
+    pub curve: dj.Curve = .Smooth
+    pub start: bool = true
+    /// Where the crossfader was in the last round, and how many fades had ended.
+    cross_was: f32 = -1.0
+    faded_was: u32 = 0
+    hold: Option<bool> = .None
     /// Another device took Spotify over: nothing is asked for until somebody presses something.
-    priv halted: bool = false
+    halted: bool = false
     priv quiet_until: u64 = 0
     pub mode: dj.PadMode = .Jump
     pub snap: bool = true
@@ -192,18 +233,40 @@ pub struct Booth {
     /// Where the end was that is pulled.
     priv pulled: f64 = 0.0
     pub shelf: DjShelf = .Discover
-    /// The list that is open.
+    /// The list that is open, and from where: the lists on the left in their order, as places in `Library.side`.
     pub list: str = ""
+    pub lists: Vec<u64> = []
+    lists_key: u64 = 0
+    pub lists_off: f32 = 0.0
+    pub by: By = .Recents
+    pub by_open: bool = false
     pub find: str = ""
     pub off: f32 = 0.0
+    /// The songs that show, in their order, and what that was made from.
+    table: Vec<DjRow> = []
+    table_key: u64 = 0
+    /// The orders that were chosen here, by list: a place in `DJ_COLUMNS`, and whether downwards.
+    sorts: Map<str, (u64, bool)> = Map.new()
+    /// The line of what comes next: whether it shows, how far it is rolled, and how often it was changed.
+    pub line_open: bool = true
+    pub line_off: f32 = 0.0
+    moves: u64 = 0
+    pressed: Option<DjFrom> = .None
     /// The kept piece that is dragged; a song is in `State.drag` alone.
-    priv drag_cut: Option<Cut> = .None
+    drag_cut: Option<Cut> = .None
     /// A list that was let go somewhere before its songs were known, and when.
-    priv list_due: Option<(str, DjPlace, u64)> = .None
+    list_due: Option<(str, DjPlace, u64)> = .None
     /// The row that a controller's knob stands on.
     pub row: Option<u64> = .None
     pub cuts: Vec<Cut> = []
-    priv beats: Map<str, BeatKept> = Map.new()
+    beats: Map<str, BeatKept> = Map.new()
+    /// What Spotify knows of the songs: beats a minute and key, and where each beat falls. `asked`: nobody asks twice.
+    tempos: Map<u32, (f64, str)> = Map.new()
+    tempo_rev: u64 = 0
+    asked: Set<u32> = Set.new()
+    pulses: Map<str, Vec<(f64, u32)>> = Map.new()
+    looked: u64 = 0
+    listens: u64 = 0
     pub rev: u64 = 1
     pub controls: Vec<str> = []
     pub learning: Option<(dj.Control, dj.Side)> = .None
@@ -264,7 +327,13 @@ pub fn Booth.next(b: Booth) -> dj.Side { if !b.deck(b.front).playing && b.load[b
 /// The crossfader is all the way at the other deck, so this one isn't heard.
 pub fn Booth.hides(b: Booth, side: dj.Side) -> bool { if side is .A { b.mix.cross > 0.95 } else { b.mix.cross < 0.05 } }
 /// The deck that is faded out right now.
-pub fn Booth.goes_out(b: Booth, side: dj.Side) -> bool { b.mixing is .Some(m) && m.fading && m.to != side && b.look[side.index()].playing }
+pub fn Booth.goes_out(b: Booth, side: dj.Side) -> bool { b.mixing is .Some(m) && (m.fading || m.on && b.toward(m.to) > 0.5) && m.to != side && b.look[side.index()].playing }
+/// How far the hand has the crossfader on its way to this deck, 0 to 1.
+pub fn Booth.toward(b: Booth, side: dj.Side) -> f32 { if side is .B { b.mix.cross } else { 1.0 - b.mix.cross } }
+/// And as it is heard.
+pub fn Booth.heard_at(b: Booth, side: dj.Side) -> f32 { if side is .B { b.mix.heard } else { 1.0 - b.mix.heard } }
+/// The hand mixes, and this deck is the one that comes in.
+pub fn Booth.by_hand(b: Booth) -> Option<dj.Side> { if b.mixing is .Some(m) && m.hand { .Some(m.to) } else { .None } }
 priv fn frames(ms: u64) -> u64 { ms * 441 / 10 }
 
 pub fn State.dj_song(s: State, side: dj.Side) -> Option<view Song> from { s } {
@@ -300,6 +369,15 @@ priv fn State.dj_enter(mut s: State, mut cmds: ui.Cmds<Msg>) {
     s.dj.auto = old.auto
     s.dj.beats_long = old.beats_long
     s.dj.snap = old.snap
+    s.dj.curve = old.curve
+    s.dj.start = old.start
+    s.dj.line_open = old.line_open
+    s.dj.by = old.by
+    s.dj.sorts = std.mem.replace(mut old.sorts, Map.new())
+    s.dj.tempos = std.mem.replace(mut old.tempos, Map.new())
+    s.dj.asked = std.mem.replace(mut old.asked, Set.new())
+    s.dj.tempo_rev = old.tempo_rev
+    s.dj.listens = old.listens
     s.dj.cuts = std.mem.replace(mut old.cuts, [])
     s.dj.beats = std.mem.replace(mut old.beats, Map.new())
     s.dj.controls = std.mem.replace(mut old.controls, [])
@@ -314,7 +392,6 @@ priv fn State.dj_enter(mut s: State, mut cmds: ui.Cmds<Msg>) {
     s.dj.hands.push(.On { on: true, solo: s.solo.on })
     s.dj.desk.push(.Open { volume: (if s.muted { 0.0f32 } else { loudness(s.volume) }).to_f64() })
     s.dj.desk.push(.Outputs)
-    if s.dj.split { s.dj.does.push(.Split(true)) }
     if !s.dj.phones.0.is_empty() { s.dj.desk.push(.Phones { uid: s.dj.phones.0.clone(), first: s.dj.phones.1 }) }
 }
 
@@ -322,6 +399,9 @@ priv fn State.dj_enter(mut s: State, mut cmds: ui.Cmds<Msg>) {
 priv fn State.dj_ready(mut s: State, t: u64) {
     if !s.dj.on || !s.dj.opening { return }
     s.dj.opening = false
+    // The decks begin as they were made: what the person has chosen they are told now.
+    if s.dj.split { s.dj.does.push(.Split(true)) }
+    s.dj.does.push(.Turn(.A, .Curve, s.dj.curve.knob()))
     if s.play.song is .None {
         s.dj.lend = .Some(true)
         s.orders.push(.Stop)
@@ -408,7 +488,7 @@ priv fn State.dj_put(mut s: State, side: dj.Side, n: u32, from_ms: u64, play: bo
 }
 
 /// A song or a kept piece for exactly this deck, whatever it does. What plays there gives way to it without a silence.
-priv fn State.dj_give(mut s: State, side: dj.Side, n: u32, cut: Option<Cut>, mut cmds: ui.Cmds<Msg>) {
+fn State.dj_give(mut s: State, side: dj.Side, n: u32, cut: Option<Cut>, mut cmds: ui.Cmds<Msg>) {
     let song = s.lib.songs.get(n)
     if !song.blocked.is_empty() {
         let why = "${song.name}: ${song.blocked}"
@@ -544,7 +624,11 @@ priv fn State.dj_failed(mut s: State, side: dj.Side, why: str, t: u64) {
     s.dj.quiet_until = if silent { t } else { t + s.dj.load[i].tries * 1_500_000_000 }
     if s.dj.load[i].tries >= 3 || silent {
         s.dj.load[i].trouble = why.clone()
-        if s.dj.mixing is .Some(m) && m.to == side && !m.fading { s.dj.mixing = .None }
+        if s.dj.mixing is .Some(m) && m.to == side && !m.fading {
+            s.dj.mixing = .None
+            // The hand has brought it in already, and there is nothing more of it: the other one is there again.
+            if m.on { s.dj_back_to(side.other()) }
+        }
     }
 }
 
@@ -553,6 +637,10 @@ priv fn State.dj_failed(mut s: State, side: dj.Side, why: str, t: u64) {
 /// The next song comes in. What is there already comes first, then the queue.
 fn State.dj_mix(mut s: State, t: u64, late: bool, mut cmds: ui.Cmds<Msg>) {
     if s.dj.mixing is .Some(m) {
+        if m.hand && !late {
+            s.dj_lets_go(m, t)
+            return
+        }
         // It waits for the song's end: whoever presses now wants it now.
         if !late && m.late { s.dj.mixing = .Some(Mixing { late: false, ..m }) }
         return
@@ -569,7 +657,7 @@ fn State.dj_mix(mut s: State, t: u64, late: bool, mut cmds: ui.Cmds<Msg>) {
     }
     s.dj.halted = false
     s.dj.load[to.index()].wanted = true
-    s.dj.mixing = .Some(Mixing { to, since: t, ready: 0, fading: false, faded: s.dj.mix.faded, late })
+    s.dj.mixing = .Some(Mixing { to, since: t, faded: s.dj.mix.faded, late })
 }
 
 /// The queue has begun anew, with a list that was asked for before the decks were there: its first song that can be played.
@@ -604,20 +692,30 @@ priv fn State.dj_stage(mut s: State, side: dj.Side) -> bool {
 
 fn State.dj_mixes(mut s: State, t: u64) {
     let .Some(m) = s.dj.mixing else { return }
+    if m.hand {
+        s.dj_by_hand(m, t)
+        return
+    }
     let i = m.to.index()
     let from = m.to.other()
     let (d, o) = (s.dj.look[i], s.dj.deck(from))
     if m.fading {
-        if s.dj.mix.faded == m.faded && t - m.since < 60_000_000_000 && (s.dj.mix.fading || t - m.since < 500_000_000) { return }
+        if s.dj.mix.faded == m.faded && t - m.since < 60_000_000_000 {
+            if s.dj.mix.fading {
+                if !m.seen { s.dj.mixing = .Some(Mixing { seen: true, ..m }) }
+                return
+            }
+            if !m.seen && t - m.since < 500_000_000 { return }
+            if m.seen && o.playing && d.playing {
+                // The person has taken the crossfader out of its hands: from now on the mix is theirs.
+                s.dj.mixing = .Some(Mixing { to: m.to, since: t, faded: m.faded, hand: true, on: true, forced: m.forced })
+                return
+            }
+        }
         s.dj.mixing = .None
         // Unless another song was put there meanwhile.
         if s.dj.has(from) { s.dj.load[from.index()].spent = true }
-        if d.sync {
-            // It keeps the tempo of the one that went, and goes back to its own so slowly that nobody hears it.
-            s.dj.does.push(.Turn(m.to, .Tempo, d.tempo))
-            s.dj.do_(m.to, .Sync(false))
-            s.dj.load[i].eases = d.tempo
-        }
+        s.dj_frees(m.to)
         return
     }
     if d.playing {
@@ -642,6 +740,7 @@ fn State.dj_mixes(mut s: State, t: u64) {
     if heard && m.late && rest > most { return }
     if m.ready == 0 { s.dj.mixing = .Some(Mixing { ready: t, ..m }) }
     // The beat is found a moment after there is enough to hear it in. Nobody waits for it at the cost of the song that goes.
+    if heard && s.dj_grid_due(m.to) { return }
     if heard && d.period <= 0.0 && (if slow { lead < 8.0 && rest > most + 0.5 } else { m.ready == 0 || t - m.ready < 3_000_000_000 }) { return }
     s.dj_fade(m, t)
 }
@@ -682,25 +781,166 @@ priv fn State.dj_fade(mut s: State, m: Mixing, t: u64) {
         s.dj.does.push(.FadeIn { to: m.to, frames: 256.0, bass: false, stop: o.playing })
     } else {
         let beat = if o.period > 0.0 { o.period / std.f64.max(o.tempo, 0.1) } else { 0.0 }
-        let by = s.dj.beside(m.to)
         let long = lasts(rest, s.dj_fade_s())
-        // To fall in with its beats takes at least two of them.
-        if by > 0.86 && by < s.dj_fastest(m.to) && long >= 2.0 * beat {
-            if d.pos < 3.0 * dj.RATE {
-                // From its first beat on.
-                let first = d.anchor + std.f64.ceil((std.f64.max(d.pos, d.lo) - d.anchor) / d.period) * d.period
-                if first < d.hi - 0.4 * dj.RATE { s.dj.do_(m.to, .Jump(first)) }
-            }
-            s.dj.do_(m.to, .Sync(true))
-            s.dj.do_(m.to, .Play { on_beat: true })
-            s.dj.does.push(.FadeIn { to: m.to, frames: long, bass: long >= 7.5 * beat, stop: true })
-        } else {
-            s.dj.do_(m.to, .Play { on_beat: false })
-            s.dj.does.push(.FadeIn { to: m.to, frames: std.f64.min(long, 5.0 * dj.RATE), bass: false, stop: true })
-        }
+        if s.dj_begins(m.to, long) { s.dj.does.push(.FadeIn { to: m.to, frames: long, bass: long >= 7.5 * beat, stop: true }) } else { s.dj.does.push(.FadeIn { to: m.to, frames: std.f64.min(long, 5.0 * dj.RATE), bass: false, stop: true }) }
     }
     s.dj.mixing = .Some(Mixing { fading: true, since: t, faded: s.dj.mix.faded, ..m })
     s.dj_heard(m.to)
+}
+
+/// Starts a deck beside the one that plays; where the two go together it falls in with its beats, and its bars. Answers
+/// whether it does. That takes at least two beats of the `long` frames that they have together.
+priv fn State.dj_begins(mut s: State, side: dj.Side, long: f64) -> bool {
+    let (d, o) = (s.dj.deck(side), s.dj.deck(side.other()))
+    let by = s.dj.beside(side)
+    let goes = by > 0.86 && by < s.dj_fastest(side) && long >= 2.0 * o.period / std.f64.max(o.tempo, 0.1)
+    if goes {
+        if d.pos < 3.0 * dj.RATE {
+            let first = s.dj_first_beat(side)
+            if first < d.hi - 0.4 * dj.RATE { s.dj.do_(side, .Jump(first)) }
+        }
+        s.dj.do_(side, .Sync(true))
+    }
+    s.dj.do_(side, .Play { on_beat: goes })
+    goes
+}
+/// A deck that followed another one's tempo keeps it when that one has gone, and goes back to its own so slowly that nobody
+/// hears it.
+priv fn State.dj_frees(mut s: State, side: dj.Side) {
+    let d = s.dj.deck(side)
+    if !d.sync { return }
+    s.dj.does.push(.Turn(side, .Tempo, d.tempo))
+    s.dj.do_(side, .Sync(false))
+    s.dj.load[side.index()].eases = d.tempo
+}
+/// Spotify has told the beats of what lies there, and in a round or two they are laid under it.
+priv fn State.dj_grid_due(s: State, side: dj.Side) -> bool {
+    let (d, l) = (s.dj.deck(side), s.dj.of(side))
+    d.period <= 0.0 && l.laid == 0 && s.dj_knows_beats(side)
+}
+priv fn State.dj_knows_beats(s: State, side: dj.Side) -> bool { s.dj.pulses.get_view(s.lib.songs.get(s.dj.of(side).song).uri) is .Some(xs) && !xs.is_empty() }
+
+// The crossfader by hand
+
+/// Sees the hand on the crossfader. Where it leaves the deck that is heard for one that only waits, that one comes in.
+fn State.dj_fader(mut s: State) {
+    let m = s.dj.mix
+    let (was, fades) = (s.dj.cross_was, m.fading || m.faded != s.dj.faded_was)
+    s.dj.cross_was = m.cross
+    s.dj.faded_was = m.faded
+    let f = s.dj.front
+    let to = f.other()
+    let l = s.dj.of(to)
+    let ready = l.ticket != 0 && !l.spent && l.trouble.is_empty()
+    let waits = s.dj.mixing is .Some(_) || !s.dj.deck(to).playing && (ready || s.queue.peek(true) is .Some(_))
+    // Then the song that is heard stays until the next one has sound, wherever the fader is.
+    let hold = (s.dj.tab is .Mix) && s.dj.start && !s.dj.halted && waits
+    if s.dj.hold != .Some(hold) {
+        s.dj.hold = .Some(hold)
+        s.dj.does.push(.Turn(.A, .Hold, if hold { 1.0 } else { 0.0 }))
+    }
+    if was < 0.0 || fades || !hold || s.dj.mixing is .Some(_) || !s.dj.deck(f).playing || !s.dj.has(f) { return }
+    let (at, before) = (s.dj.toward(to), if to is .B { was } else { 1.0 - was })
+    if at < 0.04 || at <= before + 0.0005 { return }
+    if !ready && !s.dj_stage(to) { return }
+    s.dj.load[to.index()].wanted = true
+    s.dj.mixing = .Some(Mixing { to, since: s.dj.now, faded: m.faded, hand: true })
+}
+
+/// How long the fader has to rest at an end until the deck at the other one goes.
+const RESTS: u64 = 1_200_000_000
+
+/// A mix whose crossfader is in the person's hand.
+priv fn State.dj_by_hand(mut s: State, m: Mixing, t: u64) {
+    let from = m.to.other()
+    let (d, o) = (s.dj.deck(m.to), s.dj.deck(from))
+    let (at, heard) = (s.dj.toward(m.to), s.dj.heard_at(m.to))
+    if !m.on {
+        // Back again before anything came of it. Or the song that played was paused.
+        if at < 0.03 || !o.playing && !o.ended {
+            s.dj.mixing = .None
+            s.dj.load[m.to.index()].wanted = false
+            return
+        }
+        if d.playing {
+            s.dj.mixing = .Some(Mixing { on: true, since: t, ..m })
+            return
+        }
+        if !s.dj.has(m.to) { return }
+        let rest = if o.playing && !o.thirsty { s.dj_rest(from) } else { 0.0 }
+        let slow = s.solo.on && !s.dj.of(m.to).file && !d.whole
+        // Of Soloist it takes as much as it may be used up faster than it comes.
+        let need = if rest < 0.1 { 0.25 } else if slow { 0.5 + s.dj_faster(m.to) * 12.0 } else { 2.0 }
+        if !d.whole && s.dj.lead(m.to) < need { return }
+        if m.ready == 0 { s.dj.mixing = .Some(Mixing { ready: t, ..m }) }
+        if rest > 1.5 && (s.dj_grid_due(m.to) || d.period <= 0.0 && (m.ready == 0 || t - m.ready < 1_500_000_000)) { return }
+        let _ = s.dj_begins(m.to, std.f64.min(rest, 60.0) * dj.RATE)
+        s.dj.mixing = .Some(Mixing { on: true, since: t, ..m })
+        return
+    }
+    if !d.playing && !d.armed && t - m.since > 500_000_000 {
+        // The person has stopped it.
+        s.dj.mixing = .None
+        if o.playing { s.dj_back_to(from) }
+        return
+    }
+    let (gone, rest) = (!o.playing || o.thirsty, s.dj_rest(from))
+    if d.playing && (gone || rest < 1.3 && !m.forced) && heard < 0.97 {
+        // There is no more of the song that goes: what is left of the way is gone without the hand.
+        s.dj.does.push(.FadeIn { to: m.to, frames: if gone { 0.12 * dj.RATE } else { lasts(rest, 1.3) }, bass: false, stop: true })
+        s.dj.mixing = .Some(Mixing { to: m.to, since: t, faded: s.dj.mix.faded, fading: true, forced: true })
+        s.dj_heard(m.to)
+        return
+    }
+    let (over, back) = (at > 0.97 && heard > 0.97, at < 0.03 && heard < 0.03)
+    if !over && !back {
+        if m.rest != 0 { s.dj.mixing = .Some(Mixing { rest: 0, ..m }) }
+        return
+    }
+    if m.rest == 0 {
+        s.dj.mixing = .Some(Mixing { rest: t, ..m })
+        return
+    }
+    if t - m.rest < RESTS { return }
+    s.dj.mixing = .None
+    if over {
+        if o.playing { s.dj.do_(from, .Pause) }
+        if s.dj.has(from) { s.dj.load[from.index()].spent = true }
+        s.dj_frees(m.to)
+        s.dj_heard(m.to)
+    } else {
+        // It waits at its beginning again, unless it is heard in the headphones.
+        if !d.phones {
+            s.dj.do_(m.to, .Pause)
+            s.dj.do_(m.to, .Sync(false))
+            s.dj.do_(m.to, .Jump(d.cue))
+        }
+        s.dj_heard(from)
+    }
+}
+/// The crossfader goes to this deck, if it isn't heard.
+priv fn State.dj_back_to(mut s: State, side: dj.Side) {
+    if s.dj.heard_at(side) < 0.9 { s.dj.does.push(.FadeIn { to: side, frames: 0.3 * dj.RATE, bass: false, stop: false }) }
+    s.dj_heard(side)
+}
+/// What the hand has begun goes on by itself, from where it is.
+priv fn State.dj_lets_go(mut s: State, m: Mixing, t: u64) {
+    if !m.on {
+        s.dj.mixing = .Some(Mixing { to: m.to, since: t, faded: s.dj.mix.faded })
+        return
+    }
+    let left = s.dj_fade_s() * (1.0 - s.dj.heard_at(m.to)).to_f64()
+    s.dj.does.push(.FadeIn { to: m.to, frames: lasts(s.dj_rest(m.to.other()), left), bass: false, stop: true })
+    s.dj.mixing = .Some(Mixing { to: m.to, since: t, faded: s.dj.mix.faded, fading: true })
+    s.dj_heard(m.to)
+}
+/// Seconds in which two songs can be over each other from now on: as long as the one that goes still has sound. `.None` where
+/// nothing bounds it.
+pub fn State.dj_room(s: State) -> Option<f64> {
+    let side = if s.dj.mixing is .Some(m) { m.to.other() } else { s.dj.front }
+    if !s.dj.deck(side).playing { return .None }
+    let rest = s.dj_rest(side)
+    if rest >= 999.0 { .None } else { .Some(rest) }
 }
 
 /// From now on this deck is the one that is heard: the queue goes on to its song, and the Mac tells of it.
@@ -753,7 +993,15 @@ fn State.dj_turn(mut s: State, news: Vec<DjNews>, t: u64, mut cmds: ui.Cmds<Msg>
         let off = d.pos - on
         s.dj.seen[i] = if d.playing && !d.touched && std.f64.abs(off) < 3000.0 { on + off * 0.12 } else { d.pos }
     }
-    for side in [dj.Side.A, dj.Side.B] { s.dj_tends(side, was[side.index()], t, dt) }
+    s.dj_lists_fresh()
+    s.dj_table_fresh()
+    s.find_more()
+    s.dj_wants_tempos()
+    for side in [dj.Side.A, dj.Side.B] {
+        s.dj_tends(side, was[side.index()], t, dt)
+        s.dj_grids(side, t)
+    }
+    s.dj_fader()
     s.dj_goes(was, t, mut cmds)
     s.dj_mixes(t)
     s.dj_flow(t)
@@ -794,7 +1042,9 @@ priv fn State.dj_tends(mut s: State, side: dj.Side, was: dj.Deck, t: u64, dt: f6
             if d.playing && s.dj.front == side { s.dj_heard(side) }
         }
         let uri = s.lib.songs.get(s.dj.load[i].song).uri.clone()
-        if s.dj.beats.get_cloned(uri) is .Some(b) && b.exact && s.dj.load[i].exact { s.dj.desk.push(.Known { side, ticket: d.song, beat: dj.Beat { period: b.period, anchor: b.anchor, sure: 1.0 } }) }
+        // What the person has set counts first, then what Spotify tells, then what was heard.
+        s.dj.load[i].laid = 0
+        if s.dj.beats.get_cloned(uri) is .Some(b) && b.exact && s.dj.load[i].exact && (b.mine || !s.dj_knows_beats(side)) { s.dj.desk.push(.Known { side, ticket: d.song, beat: dj.Beat { period: b.period, anchor: b.anchor, sure: 1.0 }, hear: false }) }
         if s.dj.at == side { s.dj.view = std.f64.max(d.pos - 2.0 * dj.RATE, 0.0) }
     }
     if d.playing { s.dj.load[i].play = false }
@@ -975,7 +1225,16 @@ priv fn State.dj_news(mut s: State, x: DjNews, t: u64, mut cmds: ui.Cmds<Msg>) {
             if l.ticket != ticket { return }
             let uri = s.lib.songs.get(l.song).uri.clone()
             let exact = l.exact
-            s.dj_keep_beat(uri, beat, exact)
+            if !(s.dj.beats.get_view(uri) is .Some(b) && b.mine) { s.dj_keep_beat(uri, beat, exact, false) }
+        }
+        .Off { side, ticket, by } => if s.dj.of(side).ticket == ticket {
+            s.dj.load[side.index()].heard = true
+            s.dj.load[side.index()].off += by
+            s.dj.load[side.index()].laid = 0
+        }
+        .Heard { uri, beat } => if beat.period > 0.0 && s.dj.beats.get_view(uri) is .None {
+            s.dj_keep_beat(uri, beat, true, false)
+            s.dj.tempo_rev += 1
         }
         .NoFile { ticket, why } => for i in 0..2u64 { if s.dj.load[i].ticket == ticket {
             s.dj.load[i].trouble = why.clone()
@@ -990,9 +1249,9 @@ priv fn State.dj_news(mut s: State, x: DjNews, t: u64, mut cmds: ui.Cmds<Msg>) {
     }
 }
 
-fn State.dj_keep_beat(mut s: State, uri: str, beat: dj.Beat, exact: bool) {
+fn State.dj_keep_beat(mut s: State, uri: str, beat: dj.Beat, exact: bool, mine: bool) {
     if s.dj.beats.len() > 4000 { s.dj.beats = Map.new() }
-    s.dj.beats.insert(uri.clone(), BeatKept { uri: uri.clone(), period: beat.period, anchor: beat.anchor, exact })
+    s.dj.beats.insert(uri.clone(), BeatKept { uri: uri.clone(), period: beat.period, anchor: beat.anchor, exact, mine })
     s.dj.rev += 1
 }
 
@@ -1039,9 +1298,8 @@ fn State.dj_on_(mut s: State, m: DjMsg, t: u64, mut cmds: ui.Cmds<Msg>) {
         .Outputs => s.dj.desk.push(.Outputs)
         _ => {}
     }
-    if !s.dj.on { return }
+    if !s.dj.on || s.dj_low_on(m, t, mut cmds) { return }
     match m {
-        .Toggle | .Outputs => {}
         .Tab(x) => {
             s.dj.tab = x
             if x is .Sample {
@@ -1116,7 +1374,6 @@ fn State.dj_on_(mut s: State, m: DjMsg, t: u64, mut cmds: ui.Cmds<Msg>) {
             }
         }
         .Load(side, n) => if s.dj.deck(side).playing && !s.dj.goes_out(side) { s.say("Deck ${side_name(side)} is playing. Pause it first, or drag the song onto it.", .Plain, mut cmds) } else { s.dj_give(side, n, .None, mut cmds) }
-        .Grab { row, x, y, clicks } => s.dj_grab(row, x, y, clicks)
         .SampleOf(side) => {
             s.dj_on_(.Tab(.Sample), t, mut cmds)
             s.dj_on_(.At(side), t, mut cmds)
@@ -1224,10 +1481,16 @@ fn State.dj_on_(mut s: State, m: DjMsg, t: u64, mut cmds: ui.Cmds<Msg>) {
             s.query = text.clone()
             s.find()
         }
-        .Scroll(by) => {
-            s.dj.off += by
-            s.dj_stays()
+        .Curve(c) => {
+            s.dj.curve = c
+            s.dj.does.push(.Turn(.A, .Curve, c.knob()))
+            s.dj.rev += 1
         }
+        .FaderStart => {
+            s.dj.start = !s.dj.start
+            s.dj.rev += 1
+        }
+        .CrossBy(by) => s.dj.does.push(.Turn(.A, .Cross, std.f64.clamp(s.dj.mix.cross.to_f64() + by, 0.0, 1.0)))
         .Phones { uid, first } => {
             s.dj.phones = (uid.clone(), first)
             s.dj.desk.push(.Phones { uid: uid.clone(), first })
@@ -1270,8 +1533,11 @@ fn State.dj_on_(mut s: State, m: DjMsg, t: u64, mut cmds: ui.Cmds<Msg>) {
             if s.dj_shows_cards() {
                 let cards = s.dj_cards()
                 if i < cards.len() { s.dj_on_(.Open(cards[i].uri.clone()), t, mut cmds) }
-            } else if s.dj_shows_cuts() { s.dj_on_(.CutPlay(i), t, mut cmds) } else if s.dj_chosen() is .Some(n) { s.dj_on_(if s.dj.tab is .Sample { .Sample(n) } else { .Next(n) }, t, mut cmds) }
+            } else if s.dj_shows_cuts() { s.dj_on_(.CutPlay(i), t, mut cmds) } else if s.dj_in_line() && (s.dj.tab is .Mix) {
+                if s.queue.at(i) is .Some(e) { s.dj_line_up([], [e.key], 0) }
+            } else if s.dj_chosen() is .Some(n) { s.dj_on_(if s.dj.tab is .Sample { .Sample(n) } else { .Next(n) }, t, mut cmds) }
         }
+        _ => {}
     }
 }
 
@@ -1366,8 +1632,9 @@ priv fn State.dj_mode(mut s: State, x: dj.PadMode) {
 priv fn State.dj_beat(mut s: State, side: dj.Side, b: dj.Beat) {
     let l = s.dj.of(side)
     let (ticket, exact, uri) = (l.ticket, l.exact, s.lib.songs.get(l.song).uri.clone())
-    s.dj.desk.push(.Known { side, ticket, beat: b })
-    s.dj_keep_beat(uri, b, exact)
+    s.dj.desk.push(.Known { side, ticket, beat: b, hear: false })
+    s.dj_keep_beat(uri, b, exact, true)
+    s.dj.tempo_rev += 1
 }
 
 // Cuts
@@ -1394,7 +1661,7 @@ priv fn State.dj_keep_cut(mut s: State, mut cmds: ui.Cmds<Msg>) {
     s.say("Kept", .Plain, mut cmds)
 }
 
-priv fn State.dj_cut_here(mut s: State, side: dj.Side, n: u32, c: Cut) -> bool {
+fn State.dj_cut_here(mut s: State, side: dj.Side, n: u32, c: Cut) -> bool {
     let d = s.dj.deck(side)
     if !s.dj.has(side) || s.dj.of(side).song != n || c.from.to_f64() < d.lo || c.to.to_f64() > d.hi { return false }
     s.dj.load[side.index()].cut = .Some(c.clone())
@@ -1402,7 +1669,7 @@ priv fn State.dj_cut_here(mut s: State, side: dj.Side, n: u32, c: Cut) -> bool {
     true
 }
 
-priv fn State.dj_cut(mut s: State, c: Cut, mut cmds: ui.Cmds<Msg>) {
+fn State.dj_cut(mut s: State, c: Cut, mut cmds: ui.Cmds<Msg>) {
     let .Some(n) = s.lib.songs.find(c.uri) else {
         s.say("This song isn't known here any more", .Grave, mut cmds)
         return
@@ -1422,135 +1689,6 @@ priv fn State.dj_cut(mut s: State, c: Cut, mut cmds: ui.Cmds<Msg>) {
         s.dj.at = side
         s.dj.tab = .Sample
         s.dj_show(c.from.to_f64(), c.to.to_f64())
-    }
-}
-
-// By hand from the list onto a deck
-
-/// What can be dragged: songs, cuts, and whole lists by their cards.
-priv fn State.dj_grab(mut s: State, row: u64, x: f32, y: f32, clicks: u32) {
-    s.drag = .None
-    s.dj.drag_cut = .None
-    // The second press counts on the row that had the first: a card pressed twice has opened, and another row is there.
-    let d = Drag { x, y, x0: x, y0: y, clicks: if s.dj.row == .Some(row) { clicks } else { 1 } }
-    if s.dj_shows_cards() {
-        let cards = s.dj_cards()
-        if row >= cards.len() { return }
-        d.list = cards[row].uri.clone()
-        d.label = cards[row].name.clone()
-        s.drag = .Some(d)
-        return
-    }
-    if s.dj_shows_cuts() {
-        if row >= s.dj.cuts.len() { return }
-        let c = s.dj.cuts[row].clone()
-        let .Some(n) = s.lib.songs.find(c.uri) else { return }
-        d.songs = [n]
-        s.dj.drag_cut = .Some(c)
-    } else {
-        let rows = s.dj_rows()
-        if row >= rows.len() { return }
-        d.songs = [rows[row]]
-        if s.dj.shelf is .Queue && s.dj.list.is_empty() && s.dj.find.trim().is_empty() {
-            let mine = s.queue.mine.len()
-            d.keys = [if row < mine { s.queue.mine[row].key } else { s.queue.rest[row - mine].key }]
-        }
-    }
-    d.label = s.lib.songs.get(d.songs[0]).name.clone()
-    s.dj.row = .Some(row)
-    s.drag = .Some(d)
-}
-
-/// What is under the pointer while something is dragged. The decks are wide: a half of the window each.
-pub fn State.dj_place(s: State, d: Drag) -> DjPlace {
-    if d.y < 0.0 || d.x < 0.0 || d.x > s.w { return .Nowhere }
-    if d.y < DJ_TOP {
-        let x = d.x - s.w * 0.5
-        return if x < -75.0 || x > 75.0 { .Nowhere } else if x < -13.0 { .Tab(.Mix) } else { .Tab(.Sample) }
-    }
-    if d.y < DJ_TOP + DJ_UP { return .Deck(if d.x < s.w * 0.5 { .A } else { .B }) }
-    // What lies in line already is there.
-    if d.y < DJ_TOP + DJ_UP + DJ_TABS && d.keys.is_empty() && (s.dj.drag_cut is .None) { return .Line }
-    .Nowhere
-}
-pub fn State.dj_drags_cut(s: State) -> bool { s.dj.drag_cut is .Some(_) }
-
-/// The first song of a list goes on the deck, and in Mix the others follow it.
-fn State.dj_give_list(mut s: State, uri: str, place: DjPlace, t: u64, mut cmds: ui.Cmds<Msg>) {
-    if !(place is .Deck(_) | .Line) { return }
-    let songs = [n for n in s.songs_of(uri) if s.lib.songs.get(n).blocked.is_empty()]
-    if songs.is_empty() {
-        s.dj.list_due = .Some((uri.clone(), place, t))
-        s.asks.push(.List(uri.clone()))
-        return
-    }
-    s.dj.list_due = .None
-    let .Deck(side) = place else {
-        s.queue.add(songs)
-        s.say("Added to the queue", .Plain, mut cmds)
-        return
-    }
-    let first = songs[0]
-    if songs.len() > 1 && (s.dj.tab is .Mix) {
-        s.queue.play_next(songs[1..songs.len()].to_vec())
-        s.say("Its other songs come next", .Plain, mut cmds)
-    }
-    s.dj_give(side, first, .None, mut cmds)
-}
-
-/// Its songs may be known by now.
-priv fn State.dj_list_comes(mut s: State, t: u64, mut cmds: ui.Cmds<Msg>) {
-    let .Some((uri, place, since)) = s.dj.list_due.clone() else { return }
-    if s.songs_of(uri).any({ n => s.lib.songs.get(n).blocked.is_empty() }) { s.dj_give_list(uri, place, since, mut cmds) } else if t - since > 12_000_000_000 {
-        s.dj.list_due = .None
-        s.say("There is nothing in it that can be played", .Grave, mut cmds)
-    }
-}
-
-priv fn State.dj_drag_to(mut s: State, x: f32, y: f32, t: u64, mut cmds: ui.Cmds<Msg>) {
-    let held = std.mem.replace(mut s.drag, .None)
-    if move held is .Some(d) {
-        d.live = d.live || std.f32.abs(x - d.x0) + std.f32.abs(y - d.y0) > DRAG_FROM
-        d.x = x
-        d.y = y
-        let place = if d.live { s.dj_place(d) } else { DjPlace.Nowhere }
-        s.drag = .Some(d)
-        // The other view opens under what is held over its name.
-        if place is .Tab(tab) && s.dj.tab != tab { s.dj_on_(.Tab(tab), t, mut cmds) }
-    }
-}
-
-priv fn State.dj_let_go(mut s: State, x: f32, y: f32, t: u64, mut cmds: ui.Cmds<Msg>) {
-    let held = std.mem.replace(mut s.drag, .None)
-    let .Some(d) = held else { return }
-    if !d.list.is_empty() {
-        d.x = x
-        d.y = y
-        if d.live { s.dj_give_list(d.list.clone(), s.dj_place(d), t, mut cmds) } else { s.dj_on_(.Open(d.list.clone()), t, mut cmds) }
-        return
-    }
-    if d.songs.is_empty() { return }
-    let n = d.songs[0]
-    let cut = s.dj.drag_cut.clone()
-    if !d.live {
-        // As everywhere: twice plays it.
-        if d.clicks == 2 { if cut is .Some(c) { s.dj_cut(c.clone(), mut cmds) } else { s.dj_on_(if s.dj.tab is .Sample { .Sample(n) } else { .Now(n) }, t, mut cmds) } }
-        return
-    }
-    d.x = x
-    d.y = y
-    match s.dj_place(d) {
-        .Deck(side) => {
-            // From the queue it goes there, and isn't left behind to come once more.
-            if s.lib.songs.get(n).blocked.is_empty() && !d.keys.is_empty() { s.queue.remove(d.keys) }
-            if cut is .Some(c) && s.dj_cut_here(side, n, c) { return }
-            s.dj_give(side, n, cut, mut cmds)
-        }
-        .Line => {
-            s.queue.add([n])
-            s.say("Added to the queue", .Plain, mut cmds)
-        }
-        .Tab(_) | .Nowhere => {}
     }
 }
 
@@ -1579,66 +1717,6 @@ fn State.dj_songs(s: State) -> Vec<u32> {
     all
 }
 
-/// The songs that the lower part shows.
-pub fn State.dj_rows(s: State) -> Vec<u32> {
-    if !s.dj.find.trim().is_empty() { return s.found.songs.clone() }
-    if !s.dj.list.is_empty() { return s.songs_of(s.dj.list) }
-    match s.dj.shelf {
-        .Liked => s.songs_of(LIKED)
-        .Queue => {
-            let all: Vec<u32> = []
-            for part in [s.queue.mine.view_of(), s.queue.rest.view_of()] { for e in part { if all.len() < 300 { all.push(e.song) } } }
-            all
-        }
-        _ => []
-    }
-}
-pub fn State.songs_of(s: State, uri: str) -> Vec<u32> { if s.lib.list(uri) is .Some(l) { [r.song for r in l.rows] } else { [] } }
-
-pub fn State.dj_shows_cards(s: State) -> bool { s.dj.find.trim().is_empty() && s.dj.list.is_empty() && (s.dj.shelf is .Discover | .Playlists) }
-pub fn State.dj_cards(s: State) -> Vec<Card> {
-    let all: Vec<Card> = []
-    if s.dj.shelf is .Playlists {
-        for x in s.lib.side { if !x.folder && (sort_of(x.uri) is .Playlist | .Album | .Local) { all.push(Card { uri: x.uri.clone(), name: x.name.clone(), by: x.by.clone(), cover: x.cover.clone() }) } }
-        return all
-    }
-    // Each once, however many shelves have it.
-    let had: Set<str> = Set.new()
-    for c in s.recent { if !had.contains(c.uri) && c.uri != LIKED {
-        had.insert(c.uri.clone())
-        all.push(c.clone())
-    } }
-    for x in s.home { for c in x.cards { if !had.contains(c.uri) && all.len() < 120 {
-        had.insert(c.uri.clone())
-        all.push(c.clone())
-    } } }
-    all
-}
-
-pub const DJ_ROW: f32 = 54.0
-/// A card with its words.
-pub fn dj_card_h(w: f32) -> f32 { w + 58.0 }
-pub fn State.dj_grid(s: State) -> (u64, f32) {
-    let all = s.w - 56.0
-    let n = std.num.max((all / 168.0).to_u64(), 2)
-    (n, (all - 18.0 * (n - 1).to_f32()) / n.to_f32())
-}
-/// How high the part below is.
-pub fn State.dj_low(s: State) -> f32 { std.f32.max(s.h - DJ_TOP - DJ_UP, 160.0) }
-pub const DJ_TOP: f32 = 60.0
-pub const DJ_UP: f32 = 400.0
-pub const DJ_TABS: f32 = 56.0
-priv fn State.dj_most(s: State) -> f32 {
-    let all = if s.dj_shows_cards() {
-        let (n, w) = s.dj_grid()
-        ((s.dj_cards().len() + n - 1) / n).to_f32() * dj_card_h(w)
-    } else if s.dj_shows_cuts() { s.dj.cuts.len().to_f32() * DJ_ROW } else { s.dj_rows().len().to_f32() * DJ_ROW }
-    std.f32.max(all + 20.0 - (s.dj_low() - DJ_TABS), 0.0)
-}
-/// The list doesn't roll beyond its ends, also when it or the window has changed.
-fn State.dj_stays(mut s: State) { s.dj.off = std.f32.clamp(s.dj.off, 0.0, s.dj_most()) }
-pub fn State.dj_shows_cuts(s: State) -> bool { s.dj.shelf is .Cuts && s.dj.list.is_empty() && s.dj.find.trim().is_empty() }
-
 priv fn State.dj_chosen(s: State) -> Option<u32> {
     let rows = s.dj_rows()
     let i = s.dj.row ?? 0
@@ -1648,7 +1726,7 @@ priv fn State.dj_chosen(s: State) -> Option<u32> {
 /// The controller's knob, or the arrow keys.
 priv fn State.dj_move(mut s: State, by: i64) {
     let cards = s.dj_shows_cards()
-    let n = if cards { s.dj_cards().len() } else if s.dj_shows_cuts() { s.dj.cuts.len() } else { s.dj_rows().len() }
+    let n = if cards { s.dj_cards().len() } else if s.dj_shows_cuts() { s.dj.cuts.len() } else { s.dj_rows_n() }
     if n == 0 { return }
     let at = if s.dj.row is .Some(i) { std.num.clamp(i.to_i64() + by, 0, n.to_i64() - 1).to_u64() } else { 0 }
     s.dj.row = .Some(at)
@@ -1656,7 +1734,7 @@ priv fn State.dj_move(mut s: State, by: i64) {
         let (k, w) = s.dj_grid()
         ((at / k).to_f32() * dj_card_h(w), dj_card_h(w))
     } else { (at.to_f32() * DJ_ROW, DJ_ROW) }
-    let room = s.dj_low() - DJ_TABS
+    let room = s.h - s.dj_rows_top()
     if top < s.dj.off { s.dj.off = top } else if top + h > s.dj.off + room { s.dj.off = std.f32.min(top + h - room, s.dj_most()) }
 }
 
@@ -1667,7 +1745,10 @@ fn State.dj_takes(mut s: State, m: Msg, t: u64, mut cmds: ui.Cmds<Msg>) -> bool 
     match m {
         .DragTo { x, y } => s.dj_drag_to(x, y, t, mut cmds)
         .LetGo { x, y } => s.dj_let_go(x, y, t, mut cmds)
-        .Toggle => s.dj_play(s.dj.front, t, mut cmds)
+        .Toggle => {
+            let front = s.dj.front
+            s.dj_play(front, t, mut cmds)
+        }
         .Next => s.dj_mix(t, false, mut cmds)
         .Previous => s.dj_reach(s.dj.front, 0.0)
         .Seek(x) => s.dj_reach(s.dj.front, x.to_f64() * s.dj.of(s.dj.front).total.to_f64())
@@ -1677,18 +1758,18 @@ fn State.dj_takes(mut s: State, m: Msg, t: u64, mut cmds: ui.Cmds<Msg>) -> bool 
         }
         .PlaySong(n) => s.dj_on_(.Now(n), t, mut cmds)
         .Go(p) => match p {
-            .Search => cmds.focus(ui.key("window").child("dj").child("low").child("tabs").child("find").child("field").child("f"))
+            .Search => cmds.focus(ui.key("window").child("dj").child("low").child("parts").child("mid").child("head").child("find").child("field").child("f"))
             .List(u) => s.dj_on_(if u == LIKED { .Shelf(.Liked) } else { .Open(u.clone()) }, t, mut cmds)
             .Home => s.dj_on_(.Shelf(.Discover), t, mut cmds)
             _ => return false
         }
         .SearchFor(x) => s.dj_on_(.Find(x.clone()), t, mut cmds)
-        .Show(.Queue) => s.dj_on_(.Shelf(.Queue), t, mut cmds)
+        .Show(.Queue) => s.dj_on_(.LineOpen, t, mut cmds)
         .Back => if !s.dj.find.is_empty() || !s.dj.list.is_empty() { return s.dj_takes(.Close, t, mut cmds) }
         .Ahead | .Show(_) | .Stage(_) | .WatchVideo(_) | .Mini | .LargeVideo | .Line(_) | .Equalizer | .WordsAt(_) => {}
         .Close => {
             if s.menu is .Some(_) || s.palette is .Some(_) || s.dialog is .Some(_) || s.adder is .Some(_) || s.solo.open || s.halt is .Some(_) { return false }
-            if s.drag is .Some(_) { s.drag = .None } else if s.dj.setup { s.dj_on_(.Setup, t, mut cmds) } else if !s.dj.find.is_empty() { s.dj_leave_find() } else if !s.dj.list.is_empty() {
+            if s.drag is .Some(_) { s.drag = .None } else if s.dj.by_open { s.dj.by_open = false } else if s.dj.setup { s.dj_on_(.Setup, t, mut cmds) } else if !s.dj.find.is_empty() { s.dj_leave_find() } else if !s.dj.list.is_empty() {
                 s.dj.list = ""
                 s.dj.off = 0.0
             }
@@ -1702,7 +1783,9 @@ fn State.dj_takes(mut s: State, m: Msg, t: u64, mut cmds: ui.Cmds<Msg>) -> bool 
 // From one time to the next
 
 pub fn State.dj_kept(s: State) -> DjKept {
-    let k = DjKept { cuts: s.dj.cuts.clone(), controls: s.dj.controls.clone(), auto: s.dj.auto, beats_long: s.dj.beats_long, snap: s.dj.snap, phones: s.dj.phones.0.clone(), phones_first: s.dj.phones.1, split: s.dj.split }
+    let k = DjKept { cuts: s.dj.cuts.clone(), controls: s.dj.controls.clone(), auto: s.dj.auto, beats_long: s.dj.beats_long, snap: s.dj.snap, phones: s.dj.phones.0.clone(), phones_first: s.dj.phones.1, split: s.dj.split, start: s.dj.start, line_open: s.dj.line_open,
+        curve: CURVES.find_index({ c => c == s.dj.curve }) ?? 0, by: ORDERS.find_index({ b => b == s.dj.by }) ?? 0 }
+    for u in s.dj.sorts.keys_view() { if s.dj.sorts.get_cloned(u) is .Some((by, down)) { k.sorts.push(DjSort { list: u.clone(), by, down }) } }
     for u in s.dj.beats.keys_view() { if s.dj.beats.get_cloned(u) is .Some(b) { k.beats.push(b) } }
     let had: Set<str> = Set.new()
     for c in s.dj.cuts { if !had.contains(c.uri) && s.lib.songs.find(c.uri) is .Some(n) {
@@ -1721,6 +1804,11 @@ pub fn State.dj_recall(mut s: State, k: DjKept) {
     s.dj.snap = k.snap
     s.dj.phones = (k.phones.clone(), k.phones_first)
     s.dj.split = k.split
+    s.dj.curve = CURVES[std.num.min(k.curve, 2)]
+    s.dj.start = k.start
+    s.dj.line_open = k.line_open
+    s.dj.by = ORDERS[std.num.min(k.by, 4)]
+    for x in k.sorts { s.dj.sorts.insert(x.list.clone(), (x.by, x.down)) }
     for b in k.beats { s.dj.beats.insert(b.uri.clone(), b.clone()) }
 }
 
@@ -1737,8 +1825,4 @@ fn DjDo.run(d: DjDo) needs { dj.Mac } {
         .Spin { side, x, y, per } => side.spin(x, y, per)
         .Split(on) => dj.split(on)
     }
-}
-
-pub fn State.dj_known_bpm(s: State, uri: str) -> str {
-    if s.dj.beats.get_cloned(uri) is .Some(b) && b.period > 0.0 { "${std.f64.round(60.0 * dj.RATE / b.period).to_u64()}" } else { "" }
 }

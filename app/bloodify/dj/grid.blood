@@ -1,0 +1,184 @@
+/// What is known of a song's beat before it is heard: Spotify tells its tempo and key, and where each of its beats falls. A
+/// deck wants one even grid, so the beats around the place where it stands are laid on a line; in a song that a drummer
+/// plays the line is laid anew as it goes. What Spotify doesn't know, and every file of this Mac, is listened to (`Ear`).
+namespace bloodify
+
+/// A song's beats are the seconds where each falls, and which one of its bar it is, from 1 on; 0 when that isn't known.
+/// From beat to beat and one of them, in seconds, as they are around `at`. `.None` where there are too few, or no order.
+fn grid_near(beats: [(f64, u32)], at: f64) -> Option<(f64, f64)> {
+    let n = beats.len()
+    if n < 8 { return .None }
+    let mid: u64 = 0
+    while mid + 1 < n && beats[mid + 1].0 <= at { mid += 1 }
+    // A machine's beat is the same all through: the longer the line, the finer. A hand's is only followed for a while.
+    for (reach, most) in [(n, 0.008f64), (64, 0.010), (16, 0.045)] {
+        let from = if mid > reach { mid - reach } else { 0 }
+        let to = std.num.min(mid + reach + 1, n)
+        if to - from < 8 { from = if to > 8 { to - 8 } else { 0 } }
+        if to - from < 8 { to = 8 }
+        if line_of_beats(beats[from..to], most) is .Some(l) {
+            let (period, first) = l
+            return .Some((period, first + std.f64.round((at - first) / period) * period))
+        }
+    }
+    .None
+}
+
+/// The line through these beats, if none of them is further from it than `most` on the average. One that is missing counts.
+priv fn line_of_beats(beats: [(f64, u32)], most: f64) -> Option<(f64, f64)> {
+    let n = beats.len()
+    let steps = [beats[i + 1].0 - beats[i].0 for i in 0..n - 1]
+    steps.sort_by { a, b => if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+    let usual = steps[steps.len() / 2]
+    if usual < 0.15 || usual > 3.0 { return .None }
+    let (x, k) = (Vec.filled(n, 0.0f64), 0.0f64)
+    for i in 1..n {
+        k += std.f64.max(std.f64.round((beats[i].0 - beats[i - 1].0) / usual), 1.0)
+        x[i] = k
+    }
+    let (mx, my) = (0.0f64, 0.0f64)
+    for i in 0..n {
+        mx += x[i] / n.to_f64()
+        my += beats[i].0 / n.to_f64()
+    }
+    let (xy, xx) = (0.0f64, 0.0f64)
+    for i in 0..n {
+        xy += (x[i] - mx) * (beats[i].0 - my)
+        xx += (x[i] - mx) * (x[i] - mx)
+    }
+    if xx <= 0.0 { return .None }
+    let period = xy / xx
+    let off: f64 = 0.0
+    for i in 0..n { let d = beats[i].0 - (my + (x[i] - mx) * period); off += d * d / n.to_f64() }
+    if std.f64.sqrt(off) > most || period < 0.15 { return .None }
+    .Some((period, my - mx * period))
+}
+
+/// Which beat of its bar the one nearest to `at` is, and how many a bar has; 0 when nobody knows.
+fn count_near(beats: [(f64, u32)], at: f64) -> (u32, u32) {
+    let (best, off, bar): (u32, f64, u32) = (0, 0.25, 0)
+    for (t, k) in beats {
+        if k > bar { bar = k }
+        let far = std.f64.abs(t - at)
+        if far < off {
+            off = far
+            best = k
+        }
+    }
+    (best, bar)
+}
+
+/// A place on the DJs' wheel of keys as a number to sort by: "8A" before "8B" before "9A"; what isn't one comes last.
+fn key_rank(key: str) -> u64 {
+    if key.len() < 2 { return 999 }
+    let n = std.num.parse_u64(key[0..key.len() - 1]) ?? return 999
+    n * 2 + (if key.ends_with("B") { 1 } else { 0 })
+}
+/// Whether two songs in these keys sound well over each other: the same, its neighbours on the wheel, or its other half.
+fn keys_go(a: str, b: str) -> bool {
+    let (x, y) = (key_rank(a), key_rank(b))
+    if x == 999 || y == 999 { return false }
+    let (n, m) = (x / 2, y / 2)
+    if x % 2 != y % 2 { return n == m }
+    let far = if n > m { n - m } else { m - n }
+    far <= 1 || far == 11
+}
+
+// Tempos
+
+/// How fast a song goes, 0 when nobody knows; what the person has set by hand counts first, then what Spotify says.
+pub fn State.dj_bpm_of(s: State, n: u32) -> f64 {
+    let kept = s.dj.beats.get_cloned(s.lib.songs.get(n).uri)
+    if kept is .Some(b) && b.mine { return 60.0 * dj.RATE / b.period }
+    if s.dj.tempos.get_cloned(n) is .Some((bpm, _)) && bpm > 0.0 { return bpm }
+    if kept is .Some(b) && b.period > 0.0 { 60.0 * dj.RATE / b.period } else { 0.0 }
+}
+pub fn State.dj_key_of(s: State, n: u32) -> str { if s.dj.tempos.get_cloned(n) is .Some((_, key)) { key } else { "" } }
+
+fn State.dj_tempos(mut s: State, xs: Vec<(str, f64, str)>) {
+    for (uri, bpm, key) in xs { if s.lib.songs.find(uri) is .Some(n) { s.dj.tempos.insert(n, (bpm, key.clone())) } }
+    s.dj.tempo_rev += 1
+}
+fn State.dj_beats_come(mut s: State, uri: str, beats: Vec<(f64, u32)>) {
+    if s.dj.pulses.len() > 24 { s.dj.pulses = Map.new() }
+    s.dj.pulses.insert(uri.clone(), beats.clone())
+}
+
+/// Asks for the tempos of everything that shows or comes next, a few hundred at a time so that no song waits for them; and
+/// for every beat of what lies on the decks and of what comes after.
+fn State.dj_wants_tempos(mut s: State) {
+    let seen = stamp([s.dj.table_key, s.queue.key, s.queue.len(), s.dj.of(.A).ticket, s.dj.of(.B).ticket])
+    if seen == s.dj.looked { return }
+    s.dj.looked = seen
+    let all = [r.song for r in s.dj.table]
+    for part in [s.queue.mine.view_of(), s.queue.rest.view_of()] { for e in part { all.push(e.song) } }
+    let close: Vec<u32> = []
+    for side in [dj.Side.A, dj.Side.B] { if s.dj.of(side).ticket != 0 { close.push(s.dj.of(side).song) } }
+    if s.queue.peek(true) is .Some(e) { close.push(e.song) }
+    all.append_copy(close)
+    let out: Vec<str> = []
+    for n in all {
+        if !s.dj.asked.insert(n) { continue }
+        let uri = s.lib.songs.get(n).uri.clone()
+        if uri.starts_with("spotify:track:") { out.push(uri.clone()) } else if uri.starts_with("file:") && s.dj.beats.get_view(uri) is .None && s.dj.listens < 400 {
+            s.dj.listens += 1
+            s.dj.desk.push(.Listen { uri: uri.clone(), path: uri.replace("file:", "") })
+        }
+        if out.len() == 400 { s.asks.push(.Tempos(std.mem.replace(mut out, []))) }
+    }
+    if !out.is_empty() { s.asks.push(.Tempos(out)) }
+    for n in close {
+        let uri = s.lib.songs.get(n).uri.clone()
+        if uri.starts_with("spotify:track:") && !s.dj.pulses.contains(uri) {
+            s.dj.pulses.insert(uri.clone(), [])
+            s.asks.push(.Pulses(uri))
+        }
+    }
+}
+
+// The grid of what lies on a deck
+
+/// Lays the grid under a deck as soon as its beats are known, and anew where the song doesn't keep to it.
+fn State.dj_grids(mut s: State, side: dj.Side, t: u64) {
+    let i = side.index()
+    let d = s.dj.look[i]
+    let (laid, off, heard, file) = (s.dj.of(side).laid, s.dj.of(side).off, s.dj.of(side).heard, s.dj.of(side).file)
+    if !s.dj.has(side) || t < laid { return }
+    let uri = s.lib.songs.get(s.dj.of(side).song).uri.clone()
+    if s.dj.beats.get_cloned(uri) is .Some(b) && b.mine { return }
+    let beats = s.dj.pulses.get_cloned(uri) ?? return
+    if beats.is_empty() { return }
+    s.dj.load[i].laid = t + 500_000_000
+    let .Some((p, a)) = grid_near(beats, (d.pos - off) / dj.RATE) else { return }
+    let (period, anchor) = (p * dj.RATE, a * dj.RATE + off)
+    // The first time it takes the place of what was heard, however close that came.
+    if laid != 0 && d.period > 0.0 {
+        let e = (d.pos - anchor) / period - (d.pos - d.anchor) / d.period
+        if std.f64.abs(period / d.period - 1.0) < 0.0003 && std.f64.abs(e - std.f64.round(e)) < 0.015 { return }
+    }
+    let ticket = d.song
+    // Of Soloist nobody knows the song's first frame for sure: the ear sets that right.
+    let hear = s.solo.on && !file && !heard
+    s.dj.desk.push(.Known { side, ticket, beat: dj.Beat { period, anchor, sure: 1.0 }, hear })
+}
+
+/// Which beat of its bar a deck is at, or is next after `ahead` frames, from 1 on, and how long a bar is. 0: nobody knows.
+pub fn State.dj_count(s: State, side: dj.Side, at: f64) -> (u32, u32) {
+    let l = s.dj.of(side)
+    if l.ticket == 0 { return (0, 0) }
+    if s.dj.pulses.get_view(s.lib.songs.get(l.song).uri) is .Some(beats) { count_near(beats.view_of(), (at - l.off) / dj.RATE) } else { (0, 0) }
+}
+
+/// Where a deck that is about to come in begins: on its first beat, or the one of its first bar that counts as the other
+/// one's next beat does, so that the bars fall together too.
+fn State.dj_first_beat(s: State, side: dj.Side) -> f64 {
+    let (d, o) = (s.dj.deck(side), s.dj.deck(side.other()))
+    let first = d.anchor + std.f64.ceil((std.f64.max(d.pos, d.lo) - d.anchor) / d.period - 0.02) * d.period
+    let ratio = d.period / o.period * o.tempo
+    if ratio > 1.45 || ratio < 0.69 { return first }
+    let next = o.anchor + std.f64.ceil((o.pos + 0.05 * dj.RATE - o.anchor) / o.period) * o.period
+    let ((mine, bar), (theirs, other)) = (s.dj_count(side, first), s.dj_count(side.other(), next))
+    if mine == 0 || theirs == 0 || bar != other { return first }
+    let on = first + ((theirs + bar - mine) % bar).to_f64() * d.period
+    if on < d.hi - 0.4 * dj.RATE { on } else { first }
+}

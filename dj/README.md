@@ -35,6 +35,11 @@ provide { sound.Mac, dj.Mac } {
 - Every break (a jump, a loop's end, another song) is a crossfade of a few milliseconds, so nothing clicks.
 - Tempo without pitch and pitch without tempo are stretched by the deck itself. While a hand is on the record it sounds as
   a record does: slower is lower.
+- The crossfader and every other fader glide to where the hand is, within a few hundredths of a second, so steps of the mouse
+  or of a controller can't be heard. Until the next song has sound the one that plays stays, wherever the crossfader is
+  (`Hold`); `look` and `mix` tell both where the hand is and what is heard.
+- Spotify tells where each beat of a song falls, and that is what a deck's grid is laid on (`app/bloodify/dj/grid.blood`).
+  Where it doesn't, and for files, the beat is heard.
 - Nothing is repeated to fill a gap. A deck whose stream has gone to the other one (`Ends`) fades with the last of its sound;
   one that has run dry waits (`thirsty`) until there is a third of a second again.
 - Soloist sends a song no faster than it is played, so a deck would never get ahead of it. Alone, it turns 1 % slower until it
@@ -47,7 +52,7 @@ provide { sound.Mac, dj.Mac } {
 
 `mac/check.sh` plays the engine by itself: loops to the sample, scratches, stretches, fades; then the same with the thread and
 the address sanitizer, and proves that the callback can't block. `blood test dj` is the beat, the joining and the controllers.
-The whole of it runs in `app/bloodify/check.sh` (`only decks`, `only party`, `only drags`): the real app, a pretended Spotify and a
+The whole of it runs in `app/bloodify/check.sh` (`only decks`, `only mixes`, `only party`, `only drags`): the real app, a pretended Spotify and a
 controller that isn't there.
 
 ## Keeping up with Bloodify

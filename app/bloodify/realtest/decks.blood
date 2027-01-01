@@ -3,6 +3,8 @@
 namespace bloodify.real
 
 priv const BEAT: f64 = 60.0 * 44_100.0 / 124.0
+/// Where the button of the first cut is.
+priv const CUT_X: f64 = 741.0
 priv fn at(d: dj.Deck) -> u64 { std.f64.max(d.pos, 0.0).to_u64() * 10 / 441 }
 priv fn close_to(a: f64, b: f64, by: f64) -> bool { std.f64.abs(a - b) < by }
 
@@ -52,8 +54,8 @@ fn Run.decks(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand, std.s
         7 => {
             r.says("L goes on again", !a.looping && a.playing, "${a.looping} ${a.playing}")
             // The record under the hand: it stands still, however long it is held.
-            press(0, 102.0, 85.0, 0)
-            press(1, 102.0, 85.0, 0)
+            press(0, 91.0, 76.0, 0)
+            press(1, 91.0, 76.0, 0)
         }
         8 => {
             r.says("a hand on the record stops it", a.touched, "${a.touched}")
@@ -62,12 +64,12 @@ fn Run.decks(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand, std.s
         9 => {
             r.says("and it stands still", close_to(a.pos, r.from, 400.0), "${a.pos} after ${r.from}")
             // A quarter of a turn on, clockwise.
-            for k in 1u64..=6 { let w = k.to_f64() / 6.0 * 1.5708; press(3, 102.0 + 50.0 * w.sin(), 135.0 - 50.0 * w.cos(), 0) }
+            for k in 1u64..=6 { let w = k.to_f64() / 6.0 * 1.5708; press(3, 91.0 + 50.0 * w.sin(), 126.0 - 50.0 * w.cos(), 0) }
             r.due = ms + 300
         }
         10 => {
             r.says("a turn of the record moves the song", a.touched && close_to(a.pos - r.from, 44_100.0 * 1.8 / 4.0, 3500.0), "${a.pos - r.from}")
-            press(2, 152.0, 135.0, 0)
+            press(2, 141.0, 126.0, 0)
             r.due = ms + 900
         }
         11 => {
@@ -261,7 +263,7 @@ fn Run.party(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand, std.s
             r.says("Escape closes the settings", s.dj.on && !s.dj.setup, "${s.dj.on} ${s.dj.setup}")
             r.says("and it plays", a.playing, "${a.playing}")
             // Liked Songs, to the third with the knob, over the end.
-            click(242.0, 488.0)
+            click(100.0, 559.0)
             r.due = ms + 700
         }
         13 => for x in [1i32, 1, 1, 1] { Hand.midi(0xB6, 0x40, x) }
@@ -275,7 +277,7 @@ fn Run.party(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand, std.s
         15 => {
             r.says("its button sets it next", s.queue.peek(true) is .Some(e) && s.lib.songs.get(e.song).uri == r.note && s.dj_song(.B) is .Some(x) && x.uri == r.note, if s.dj_song(.B) is .Some(x) { x.name.clone() } else { "nothing there" })
             // Near the end of the song.
-            click(28.0 + 466.0 * 0.78, 313.0)
+            click(28.0 + 466.0 * 0.78, 288.0)
             r.due = ms + 2500
         }
         16 => {
@@ -304,7 +306,7 @@ fn Run.party(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand, std.s
             r.says("the third song plays", a.playing && !b.playing, "${a.playing} ${b.playing}")
             // Mix, and the first song next, so that the other deck gets that; then its cut again.
             Hand.key("s", 1, 0)
-            click(242.0, 488.0)
+            click(100.0, 559.0)
             r.due = ms + 700
         }
         21 => {
@@ -318,13 +320,13 @@ fn Run.party(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand, std.s
             r.due = ms + 500
         }
         23 => {
-            // The last one of the tabs is Cuts.
-            click(422.0, 488.0)
+            // Cuts, below the queue.
+            click(100.0, 627.0)
             r.due = ms + 500
         }
         24 => {
             r.says("the cuts are listed", s.dj_shows_cuts(), "no")
-            click(1215.0, 543.0)
+            click(CUT_X, 530.0)
             r.due = ms + 7000
         }
         25 => {
@@ -345,7 +347,7 @@ priv fn carry(x0: f64, y0: f64, x1: f64, y1: f64) needs { Hand } {
     press(1, x0, y0, 0)
     for k in 1u64..=8 { let w = k.to_f64() / 8.0; press(3, x0 + (x1 - x0) * w, y0 + (y1 - y0) * w, 0) }
 }
-priv fn row(i: u64) -> f64 { 543.0 + 54.0 * i.to_f64() }
+priv fn row(i: u64) -> f64 { 556.0 + 44.0 * i.to_f64() }
 
 /// Songs are carried onto the decks: one that rests, one that plays, and in the samples.
 fn Run.drags(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand, std.sys.Stdio } {
@@ -376,7 +378,7 @@ fn Run.drags(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand, std.s
             r.due = ms + 9000
         }
         4 => {
-            click(242.0, 488.0)
+            click(100.0, 559.0)
             r.due = ms + 700
         }
         5 => {
@@ -430,7 +432,7 @@ fn Run.drags(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand, std.s
         14 => {
             r.says("a piece is kept", s.dj.cuts.len() == 1 && (s.dj.shelf is .Cuts), "${s.dj.cuts.len()}")
             r.from = if s.dj.cuts.is_empty() { 0.0 } else { s.dj.cuts[0].from.to_f64() }
-            carry(400.0, row(0), 300.0, 250.0)
+            carry(400.0, 530.0, 300.0, 250.0)
             press(2, 300.0, 250.0, 0)
             r.due = ms + 6000
         }
@@ -439,12 +441,12 @@ fn Run.drags(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand, std.s
             Hand.key(" ", 49, 0)
             Hand.key("s", 1, 0)
             // The playlists, and the first of them onto B.
-            click(143.0, 488.0)
+            click(100.0, 525.0)
             r.due = ms + 700
         }
         16 => {
             r.says("the playlists show", s.dj_shows_cards() && !s.dj_cards().is_empty(), "${s.dj_cards().len()}")
-            carry(100.0, 590.0, 950.0, 200.0)
+            carry(330.0, 590.0, 950.0, 200.0)
             press(2, 950.0, 200.0, 0)
             r.due = ms + 5000
         }
@@ -455,7 +457,7 @@ fn Run.drags(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand, std.s
         }
         18 => {
             // To the last of the liked songs, and from there into the search.
-            click(242.0, 488.0)
+            click(100.0, 559.0)
             r.due = ms + 700
         }
         19 => {
@@ -484,6 +486,137 @@ fn Run.drags(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand, std.s
             r.due = ms + 1500
         }
         24 => r.says("and the keys are keys again: D goes back", !s.dj.on, "${s.dj.on}")
+        _ => return false
+    }
+    true
+}
+
+/// Where the crossfader's knob is when it stands at `at`.
+priv fn knob(at: f64) -> f64 { 455.0 + 370.0 * at }
+priv fn slide(from: f64, to: f64) needs { Hand } {
+    carry(knob(from), 400.0, knob(to), 400.0)
+    press(2, knob(to), 400.0, 0)
+}
+/// Which song comes so many after this one.
+priv fn in_line(s: bloodify.State, i: u64) -> str { if s.queue.at(i) is .Some(e) { s.lib.songs.get(e.song).uri.clone() } else { "" } }
+/// How far the beats of the two decks are from each other, in beats.
+priv fn apart(a: dj.Deck, b: dj.Deck) -> f64 {
+    let off = (b.pos - b.anchor) / b.period - (a.pos - a.anchor) / a.period
+    off - std.f64.round(off)
+}
+
+/// The crossfader in a hand: it brings the other deck in on the beat, moves only when the hand does, and can be turned
+/// back. Then the songs below: sorted, and put in line.
+fn Run.mixes(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand, std.sys.Stdio } {
+    if Hand.ready() == 0 { return true }
+    let (a, b) = (s.dj.deck(.A), s.dj.deck(.B))
+    if ms < r.due { return true }
+    r.due = ms + 400
+    r.step += 1
+    match r.step {
+        1 => {
+            click(100.0, line_of(s, bloodify.LIKED))
+            r.due = ms + 900
+        }
+        2 => {
+            click(600.0, row_y(s, 0))
+            Hand.mouse(1, 600.0, row_y(s, 0), 2, 0)
+            Hand.mouse(2, 600.0, row_y(s, 0), 2, 0)
+            r.due = ms + 2500
+        }
+        3 => {
+            Hand.key("d", 2, 0)
+            r.due = ms + 8000
+        }
+        4 => {
+            r.says("one deck plays, the other is ready", a.playing && !b.playing && s.dj.lead(.B) > 3.0, "${a.playing} ${b.playing} ${s.dj.lead(.B)}")
+            r.says("the beat is the one that Spotify tells", close_to(a.period, BEAT, 3.0) && close_to((a.anchor / BEAT) - std.f64.round(a.anchor / BEAT), 0.0, 0.03), "${a.period}, at ${a.anchor}")
+            r.note = if s.dj_song(.B) is .Some(x) { x.uri.clone() } else { "" }
+            slide(0.0, 0.5)
+            r.due = ms + 2500
+        }
+        5 => {
+            r.says("the crossfader brings the other deck in", a.playing && b.playing && !s.dj.mix.fading, "${a.playing} ${b.playing} ${s.dj.mix.fading}")
+            r.says("on the beat", b.sync && close_to(apart(a, b), 0.0, 0.03), "${b.sync} ${apart(a, b)}")
+            r.says("both are heard", close_to(s.dj.mix.heard.to_f64(), 0.5, 0.02), "${s.dj.mix.heard}")
+            r.due = ms + 4000
+        }
+        6 => {
+            r.says("and it stays where the hand left it", a.playing && b.playing && close_to(s.dj.mix.cross.to_f64(), 0.5, 0.02) && close_to(apart(a, b), 0.0, 0.03), "${a.playing} ${b.playing} ${s.dj.mix.cross} ${apart(a, b)}")
+            slide(0.5, 1.0)
+            r.due = ms + 2500
+        }
+        7 => {
+            r.says("at the other end the first deck stops", !a.playing && b.playing && (s.dj.front is .B), "${a.playing} ${b.playing}")
+            r.says("and the queue has gone on", s.play.song is .Some(n) && s.lib.songs.get(n).uri == r.note, "another song")
+            r.due = ms + 5000
+        }
+        8 => {
+            r.says("the next song lies on the deck that is free", s.dj.has(.A) && !a.playing && s.dj_song(.A) is .Some(x) && x.uri != r.note, "${s.dj.has(.A)} ${a.playing}")
+            slide(1.0, 0.7)
+            r.due = ms + 1800
+        }
+        9 => {
+            r.says("back a bit, it comes in", a.playing && b.playing && close_to(apart(b, a), 0.0, 0.03), "${a.playing} ${b.playing} ${apart(b, a)}")
+            slide(0.7, 1.0)
+            r.due = ms + 2500
+        }
+        10 => {
+            r.says("turned back, it waits at its beginning again", !a.playing && b.playing && (s.dj.front is .B) && close_to(a.pos, a.cue, 2000.0), "${a.playing} ${b.playing} at ${a.pos}, cue ${a.cue}")
+            Hand.key("n", 45, 0)
+            r.due = ms + 2500
+        }
+        11 => {
+            r.says("N goes over by itself", s.dj.mix.fading && a.playing && b.playing, "${s.dj.mix.fading} ${a.playing} ${b.playing}")
+            r.from = s.dj.mix.cross.to_f64()
+            slide(r.from, 0.4)
+            r.due = ms + 7000
+        }
+        12 => {
+            r.says("until a hand takes the crossfader", !s.dj.mix.fading && a.playing && b.playing && close_to(s.dj.mix.cross.to_f64(), 0.4, 0.04), "${s.dj.mix.fading} ${a.playing} ${b.playing} ${s.dj.mix.cross} from ${r.from}")
+            slide(0.4, 0.0)
+            r.due = ms + 2500
+        }
+        13 => {
+            r.says("and brings it to its end", a.playing && !b.playing && (s.dj.front is .A), "${a.playing} ${b.playing}")
+            click(100.0, 559.0)
+            r.due = ms + 900
+        }
+        14 => {
+            click(712.0, 520.0)
+            r.due = ms + 600
+        }
+        15 => {
+            let songs = s.dj_rows()
+            let tempos = [s.dj_bpm_of(n) for n in songs]
+            r.says("a press on BPM sorts by it", songs.len() > 2 && tempos[0] > 100.0 && [i for i in 1..tempos.len() if tempos[i - 1] > tempos[i] && tempos[i] > 0.0].is_empty(), "${songs.len()} songs, the first ${if tempos.is_empty() { 0.0 } else { tempos[0] }}")
+            // The third to the front of what comes next.
+            r.note = if songs.len() > 2 { s.lib.songs.get(songs[2]).uri.clone() } else { "" }
+            carry(400.0, row(2), 1120.0, 513.0)
+            press(2, 1120.0, 513.0, 0)
+            r.due = ms + 900
+        }
+        16 => {
+            r.says("a song that is carried over what comes next stands there", in_line(s, 0) == r.note, in_line(s, 0))
+            r.was = [r.note.clone()]
+            // The first one before it, and then the two the other way round.
+            let songs = s.dj_rows()
+            r.note = if songs.is_empty() { "" } else { s.lib.songs.get(songs[0]).uri.clone() }
+            carry(400.0, row(0), 1120.0, 513.0)
+            press(2, 1120.0, 513.0, 0)
+            r.due = ms + 900
+        }
+        17 => {
+            r.says("another one goes before it", in_line(s, 0) == r.note && in_line(s, 1) == r.was[0], "${in_line(s, 0)} ${in_line(s, 1)}")
+            carry(1120.0, 530.0 + 44.0, 1120.0, 513.0)
+            press(2, 1120.0, 513.0, 0)
+            r.due = ms + 4500
+        }
+        18 => {
+            r.says("and what is in line can be moved", in_line(s, 0) == r.was[0] && in_line(s, 1) == r.note, "${in_line(s, 0)} ${in_line(s, 1)}")
+            r.says("the deck that is free gets the one that is first", s.dj_song(.B) is .Some(x) && x.uri == r.was[0], if s.dj_song(.B) is .Some(x) { x.name.clone() } else { "none" })
+            r.says("and the music went on all the while", a.playing && !a.thirsty, "${a.playing} ${a.thirsty}")
+        }
         _ => return false
     }
     true

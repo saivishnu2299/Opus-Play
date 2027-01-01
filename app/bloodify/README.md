@@ -23,7 +23,7 @@ A change shows at once and is sent after. If Spotify refuses it, it is taken bac
 
 `mac/bloodify.m` is what only macOS offers: media keys and Now Playing, the menu bar, choosing a folder, moving the window, textures. `mac/mini.m` is the mini player, a window of its own that draws itself: `plan` says for every size where everything stands, and between two sizes it is all on springs.
 
-The DJ mode is `dj/`: `booth.blood` is its state and all its decisions, `draw.blood` the window, `wires.blood` the three calls that `main.blood` makes. The sound is the package [`dj`](../../dj/README.md). While it is on, the player plays to nobody: it lends its samples (`ToPlayer.Lend`, `ToSolo.Lend`) to the decks. [What it touches outside its folder](../../dj/README.md#keeping-up-with-bloodify).
+The DJ mode is `dj/`: `booth.blood` is its state and all its decisions, `grid.blood` the tempos and beats, `songs.blood` the lists, their order and the queue below the decks, `draw.blood` and `below.blood` the window, `wires.blood` the three calls that `main.blood` makes. The sound is the package [`dj`](../../dj/README.md). While it is on, the player plays to nobody: it lends its samples (`ToPlayer.Lend`, `ToSolo.Lend`) to the decks. [What it touches outside its folder](../../dj/README.md#keeping-up-with-bloodify).
 
 How things move is said once, in `draw/move.blood`. What a thing's style moves is its place too: what stands by the window's width gets `snap_children` from its row, or it trails behind the edge.
 

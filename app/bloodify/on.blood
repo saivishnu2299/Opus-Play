@@ -704,7 +704,8 @@ const FIND_FIRST: u64 = 10
 const FIND_MORE: u64 = 50
 pub fn State.find_more(mut s: State) {
     let f = s.found
-    if !(s.place is .Search) || s.find_only.is_empty() || f.busy || f.coming || !f.more || f.text.is_empty() || s.off() + 2.0 * s.main_h() < s.most() { return }
+    let due = if s.dj.on { s.dj.off + 2.0 * s.dj_low() >= s.dj_most() } else { (s.place is .Search) && !s.find_only.is_empty() && s.off() + 2.0 * s.main_h() >= s.most() }
+    if !due || f.busy || f.coming || !f.more || f.text.is_empty() { return }
     s.found.coming = true
     s.asks.push(.Find { text: s.found.text.clone(), from: s.found.to, count: FIND_MORE })
 }
@@ -980,7 +981,7 @@ priv fn State.things(s: State, on: Spot) -> Drag {
     d
 }
 
-priv fn State.name_of(s: State, uri: str) -> str {
+fn State.name_of(s: State, uri: str) -> str {
     if s.lib.list(uri) is .Some(l) { return l.name.clone() }
     for x in s.lib.side { if x.uri == uri { return x.name.clone() } }
     for f in s.home { for c in f.cards { if c.uri == uri { return c.name.clone() } } }
@@ -1432,7 +1433,7 @@ priv fn State.new_rows(mut s: State, which: Vec<u32>) -> Vec<Row> {
 }
 
 /// Adds songs at the end of a playlist, but none that it has.
-priv fn State.add_to(mut s: State, uri: str, which: Vec<u32>, mut cmds: ui.Cmds<Msg>) {
+fn State.add_to(mut s: State, uri: str, which: Vec<u32>, mut cmds: ui.Cmds<Msg>) {
     if uri == LIKED {
         let new = [n for n in which if !s.lib.liked.contains(n)]
         if new.is_empty() { s.say("Liked already", .Plain, mut cmds) } else { s.like(new, mut cmds) }

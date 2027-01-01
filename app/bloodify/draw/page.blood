@@ -353,7 +353,7 @@ fn draw_title(mut v: ui.View<Msg>, s: State, key: str, name: str, w: ui.Sizing, 
         }
     }
 }
-fn title_word(c: Col) -> str { match c { .Title => "title", .Artist => "artist", .Album => "album", .Added => "date added", .Length => "duration" } }
+fn title_word(c: Col) -> str { match c { .Title => "title", .Artist => "artist", .Album => "album", .Added => "date added", .Length => "duration", .Bpm => "beats a minute", .Key => "key" } }
 fn draw_way(mut v: ui.View<Msg>, down: bool) {
     v.canvas_static(if down { "down" } else { "up" }, ui.Size { w: 9.0, h: 6.0 }) { mut c =>
         let (tip, foot) = if down { (5.5f32, 0.5f32) } else { (0.5f32, 5.5f32) }

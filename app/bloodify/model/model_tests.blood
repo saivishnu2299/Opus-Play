@@ -324,3 +324,21 @@ test "a sorted list plays, is searched, and loses the right row, a double one to
     on(mut s, .SortBy(.Album), mut cmds)
     assert s.order.is_empty() && s.row_count() == 2
 }
+
+test "songs in line are put anywhere in it, and what stands among the person's own becomes theirs" {
+    let q = Queue {}
+    q.start("list:x", "x", [1, 2, 3, 4], .Some(0))
+    q.add([10, 11])
+    let songs_of = [e.song for e in q.mine]
+    assert songs_of == [10, 11]
+    // From the rest to the front.
+    q.place_at([q.rest[1].key], 0, false)
+    assert [e.song for e in q.mine] == [3, 10, 11] && [e.song for e in q.rest] == [2, 4] && q.mine[0].mine
+    // The first one behind the whole list, and one of it to where it is.
+    q.place_at([q.mine[0].key], 5, false)
+    assert [e.song for e in q.mine] == [10, 11] && [e.song for e in q.rest] == [2, 4, 3]
+    q.place_at([q.rest[0].key], 3, false)
+    assert [e.song for e in q.rest] == [2, 4, 3] && q.len() == 5
+    q.place_at([12345], 0, false)
+    assert q.len() == 5
+}

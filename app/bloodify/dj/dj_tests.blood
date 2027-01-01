@@ -33,18 +33,18 @@ test "cuts, beats and what a controller has learned are there the next time, wit
     let uri = s.lib.songs.get(4).uri.clone()
     s.dj.cuts.push(Cut { uri: uri.clone(), name: "x", from: 441_000, to: 529_200, key: -2.0, tempo: 0.97 })
     s.dj.controls = ["146 48 A play button"]
-    s.dj_keep_beat(uri, dj.Beat { period: 21_000.0, anchor: 88.0, sure: 1.0 }, true)
+    s.dj_keep_beat(uri, dj.Beat { period: 21_000.0, anchor: 88.0, sure: 1.0 }, true, true)
     let text = std.json.encode(s.dj_kept())
     let t = State { lib: Library {} }
     t.dj_recall(std.json.decode<DjKept>(text) ?? DjKept {})
     assert t.dj.cuts.len() == 1 && t.dj.cuts[0].from == 441_000 && t.dj.cuts[0].key == -2.0
-    assert t.dj.controls.len() == 1 && t.dj_known_bpm(uri) == "126"
+    assert t.dj.controls.len() == 1 && std.f64.round(t.dj_bpm_of(t.lib.songs.find(uri) ?? 0)) == 126.0
     assert t.lib.songs.find(uri) is .Some(_)
 }
 
 priv fn takes(mut s: State, row: u64, x: f32, y: f32) {
     let c = ui.Cmds.new<Msg>()
-    s.dj_on_(.Grab { row, x: 300.0, y: 560.0, clicks: 1 }, 1, mut c)
+    s.dj_on_(.Grab { from: .Row(row), x: 300.0, y: 560.0, clicks: 1 }, 1, mut c)
     let _ = s.dj_takes(.DragTo { x, y }, 1, mut c)
     let _ = s.dj_takes(.LetGo { x, y }, 1, mut c)
 }
@@ -68,11 +68,11 @@ test "a song that is dragged goes on the deck under it, also on one that plays, 
         let (q, c) = (at_decks(), ui.Cmds.new<Msg>())
         q.dj.shelf = .Liked
         for (row, clicks) in [(4u64, 2u32), (4, 1)] {
-            q.dj_on_(.Grab { row, x: 300.0, y: 560.0, clicks }, 1, mut c)
+            q.dj_on_(.Grab { from: .Row(row), x: 300.0, y: 560.0, clicks }, 1, mut c)
             let _ = q.dj_takes(.LetGo { x: 300.0, y: 560.0 }, 1, mut c)
         }
         assert q.dj.of(.A).ticket == 0 && q.dj.of(.B).ticket == 0
-        q.dj_on_(.Grab { row: 4, x: 300.0, y: 560.0, clicks: 2 }, 1, mut c)
+        q.dj_on_(.Grab { from: .Row(4), x: 300.0, y: 560.0, clicks: 2 }, 1, mut c)
         let _ = q.dj_takes(.LetGo { x: 300.0, y: 560.0 }, 1, mut c)
         assert q.dj.of(.A).song == q.dj_rows()[4] && q.dj.of(.A).play
     }
@@ -81,25 +81,26 @@ test "a song that is dragged goes on the deck under it, also on one that plays, 
     takes(mut s, 3, 900.0, 700.0)
     assert s.dj.of(.B).ticket == had
     let c = ui.Cmds.new<Msg>()
-    s.dj_on_(.Grab { row: 3, x: 300.0, y: 560.0, clicks: 1 }, 1, mut c)
+    s.dj_on_(.Grab { from: .Row(3), x: 300.0, y: 560.0, clicks: 1 }, 1, mut c)
     let _ = s.dj_takes(.DragTo { x: 900.0, y: 200.0 }, 1, mut c)
     let _ = s.dj_takes(.Close, 1, mut c)
     let _ = s.dj_takes(.LetGo { x: 900.0, y: 200.0 }, 1, mut c)
     assert s.dj.of(.B).ticket == had && s.dj.on
 }
 
-test "from the queue it leaves the queue, on the line below the decks it joins it, and over Sample that opens" {
+test "from the queue it leaves the queue, over what comes next it joins it where it is let go, and over Sample that opens" {
     let s = at_decks()
     s.dj.shelf = .Queue
     let (n, key) = (s.dj_rows()[1], s.queue.mine[1].key)
     takes(mut s, 1, 900.0, 200.0)
     assert s.dj.of(.B).song == n && !s.queue.mine.any({ e => e.key == key })
     s.dj.shelf = .Liked
-    let had = s.queue.mine.len()
-    takes(mut s, 0, 700.0, 480.0)
-    assert s.queue.mine.len() == had + 1
+    let (had, first) = (s.queue.mine.len(), s.dj_rows()[0])
+    // Into the first half of the second row.
+    takes(mut s, 0, s.w - 100.0, 460.0 + 48.0 + 50.0)
+    assert s.queue.mine.len() == had + 1 && s.queue.mine[1].song == first
     let c = ui.Cmds.new<Msg>()
-    s.dj_on_(.Grab { row: 0, x: 300.0, y: 560.0, clicks: 1 }, 1, mut c)
+    s.dj_on_(.Grab { from: .Row(0), x: 300.0, y: 560.0, clicks: 1 }, 1, mut c)
     let _ = s.dj_takes(.DragTo { x: 670.0, y: 30.0 }, 1, mut c)
     assert (s.dj.tab is .Sample) && (s.drag is .Some(_))
     let _ = s.dj_takes(.LetGo { x: 100.0, y: 200.0 }, 1, mut c)
@@ -108,7 +109,7 @@ test "from the queue it leaves the queue, on the line below the decks it joins i
 
 test "of a list the first song goes on the deck and the others follow, as soon as they are known; a cut brings its piece" {
     let s = at_decks()
-    s.dj.shelf = .Playlists
+    s.dj.shelf = .Discover
     let i = s.dj_cards().find_index({ c => s.songs_of(c.uri).len() > 3 }) ?? 0
     let songs = [n for n in s.songs_of(s.dj_cards()[i].uri) if s.lib.songs.get(n).blocked.is_empty()]
     takes(mut s, i, 900.0, 200.0)
@@ -234,13 +235,13 @@ test "the list below stays within its ends, and Return does what its view is for
     let s = at_decks()
     let c = ui.Cmds.new<Msg>()
     s.dj.shelf = .Liked
-    s.dj_on_(.Scroll(1e6), 1, mut c)
+    s.dj_on_(.Scroll { part: .Songs, by: 1e6 }, 1, mut c)
     let most = s.dj.off
     assert most > 0.0
     s.dj_on_(.Find("x"), 1, mut c)
     assert s.dj.off == 0.0
     s.dj_on_(.Find(""), 1, mut c)
-    s.dj_on_(.Scroll(1e6), 1, mut c)
+    s.dj_on_(.Scroll { part: .Songs, by: 1e6 }, 1, mut c)
     on(mut s, .Resized { w: s.w, h: s.h + 200.0, focused: true, scale: 2.0 }, mut c)
     assert std.f32.abs(s.dj.off - (most - 200.0)) < 0.5
     // In Mix it is the next one, in Sample the one to cut, and of the cuts the one that goes round.
@@ -316,4 +317,194 @@ test "the line of the player's song isn't laid over the decks" {
     assert s.line_of_mac(false, false) != 0
     s.dj.on = true
     assert s.line_of_mac(false, false) == 0
+}
+
+// The crossfader by hand
+
+/// A plays, B lies there with `has` seconds of its sound, and the hand takes the crossfader to `at`.
+priv fn hand_at(solo: bool, has: f64, at: f32) -> State {
+    let s = at_decks()
+    let c = ui.Cmds.new<Msg>()
+    s.solo.on = solo
+    s.dj_on_(.Load(.A, 1), 1, mut c)
+    s.dj_flow(1)
+    s.dj_on_(.Load(.B, 2), 1, mut c)
+    s.dj.look[0] = dj.Deck { song: s.dj.of(.A).ticket, playing: true, loaded: true, pos: 441_000.0, hi: 441_000.0 + 12.0 * dj.RATE, period: 22_050.0 }
+    s.dj.look[1] = dj.Deck { song: s.dj.of(.B).ticket, loaded: true, hi: has * dj.RATE, period: 21_000.0, anchor: 5000.0 }
+    s.queue.start("", "", [1], .Some(0))
+    s.dj_fader()
+    s.dj.does = []
+    s.dj.mix.cross = at
+    s.dj.now = 1_000_000_000
+    s.dj_fader()
+    s.dj_mixes(1_000_000_000)
+    s
+}
+priv fn did(s: State, what: dj.Do, side: dj.Side) -> bool { s.dj.does.any({ x => if x is .Do(on, d) { on == side && d == what } else { false } }) }
+priv fn fades(s: State) -> bool { s.dj.does.any({ x => x is .FadeIn { .. } }) }
+/// The other deck has begun, and the fader rests at `at` for a while.
+priv fn rests(mut s: State, at: f32) {
+    s.dj.look[1] = dj.Deck { playing: true, sync: true, pos: 50_000.0, cue: 5000.0, ..s.dj.look[1] }
+    s.dj.mix.cross = at
+    s.dj.mix.heard = at
+    s.dj.does = []
+    for t in [2_000_000_000u64, 3_000_000_000, 4_000_000_000] { s.dj_mixes(t) }
+}
+
+test "the crossfader brings the other deck in on the beat, and nothing but the hand moves it" {
+    let s = hand_at(false, 10.0, 0.2)
+    assert s.dj.by_hand() == .Some(.B) && did(s, .Play { on_beat: true }, .B) && did(s, .Sync(true), .B) && did(s, .Jump(5000.0), .B) && !fades(s)
+    // In the middle both stay, for as long as the hand likes.
+    rests(mut s, 0.5)
+    assert s.dj.by_hand() == .Some(.B) && s.dj.does.is_empty() && (s.dj.front is .A)
+    // At the other end the first one goes, and the queue goes on.
+    rests(mut s, 1.0)
+    assert !s.dj.is_mixing() && did(s, .Pause, .A) && !fades(s) && (s.dj.front is .B) && s.dj.of(.A).spent && s.play.song == .Some(2u32)
+}
+
+test "the crossfader back where it was: the other deck waits at its beginning again" {
+    let s = hand_at(false, 10.0, 0.2)
+    rests(mut s, 0.0)
+    assert !s.dj.is_mixing() && did(s, .Pause, .B) && did(s, .Jump(5000.0), .B) && !did(s, .Pause, .A) && (s.dj.front is .A) && !s.dj.of(.B).spent
+    // One that is in the headphones plays on there.
+    let p = hand_at(false, 10.0, 0.2)
+    p.dj.look[1].phones = true
+    rests(mut p, 0.0)
+    assert !did(p, .Pause, .B)
+}
+
+test "a deck that has no sound yet is waited for, and without fader start the crossfader starts nothing" {
+    let s = hand_at(true, 0.2, 0.9)
+    assert s.dj.by_hand() == .Some(.B) && s.dj.does.is_empty() && s.dj.of(.B).wanted
+    s.dj.look[1].hi = 2.0 * dj.RATE
+    s.dj_mixes(2_000_000_000)
+    assert did(s, .Play { on_beat: true }, .B)
+    let n = at_decks()
+    n.dj.start = false
+    n.dj.look[0] = dj.Deck { song: 5, playing: true, hi: 1e6 }
+    n.dj.load[0] = DjLoad { ticket: 5, song: 0, total: 9_000_000, ..DjLoad.new() }
+    n.dj_fader()
+    n.dj.mix.cross = 0.5
+    n.dj_fader()
+    assert !n.dj.is_mixing()
+}
+
+test "a mix by hand ends by itself where the sound of the last song does, and N finishes it" {
+    let s = hand_at(true, 3.0, 0.4)
+    rests(mut s, 0.4)
+    assert s.dj.by_hand() == .Some(.B) && !fades(s)
+    s.dj.look[0].pos = s.dj.look[0].hi - 1.0 * dj.RATE
+    s.dj_mixes(5_000_000_000)
+    assert s.dj.is_mixing() && s.dj.by_hand() is .None && (s.dj.front is .B)
+    let long = fade_of(s)
+    assert long > 0.9 && long < 1.0
+    let n = hand_at(false, 10.0, 0.5)
+    rests(mut n, 0.5)
+    let c = ui.Cmds.new<Msg>()
+    n.dj_on_(.Mix, 5_000_000_000, mut c)
+    // Half of the way is left: half of sixteen beats.
+    assert std.f64.abs(fade_of(n) - 4.0) < 0.01 && (n.dj.front is .B)
+}
+
+test "whoever takes the crossfader out of a mix that goes by itself has it" {
+    let s = hand_at(false, 10.0, 0.0)
+    let c = ui.Cmds.new<Msg>()
+    s.dj_on_(.Mix, 2_000_000_000, mut c)
+    s.dj_mixes(2_000_000_000)
+    assert fades(s)
+    s.dj.look[1].playing = true
+    s.dj.mix.fading = true
+    s.dj_mixes(2_100_000_000)
+    s.dj.mix.fading = false
+    s.dj.mix.cross = 0.3
+    s.dj_mixes(2_200_000_000)
+    assert s.dj.by_hand() == .Some(.B)
+}
+
+// The beat that Spotify tells
+
+test "the beats that are told lie on a line, also where one is missing, and a drummer's are followed" {
+    let even: Vec<(f64, u32)> = [(0.31 + i.to_f64() * 0.5, (i % 4).to_u32() + 1) for i in 0u64..200 if i != 50]
+    assert grid_near(even, 30.0) is .Some((p, a)) && std.f64.abs(p - 0.5) < 1e-6 && std.f64.abs(a - 30.0) < 0.26 && std.f64.abs((a - 0.31) / 0.5 - std.f64.round((a - 0.31) / 0.5)) < 1e-4
+    // It gets faster: near the place the line has the tempo that it has there.
+    let t = 0.0f64
+    let hand: Vec<(f64, u32)> = []
+    for i in 0u64..300 {
+        hand.push((t, 0))
+        t += 0.5 - i.to_f64() * 0.0003
+    }
+    assert grid_near(hand, hand[250].0) is .Some((p, _)) && std.f64.abs(p - 0.425) < 0.004
+    assert grid_near(even[0..5], 1.0) is .None
+    assert count_near(even, 1.32) == (3, 4) && keys_go("8A", "9A") && keys_go("12B", "1B") && keys_go("8A", "8B") && !keys_go("8A", "9B") && !keys_go("", "8A")
+}
+
+test "how late a song comes is heard, and another beat says nothing of it" {
+    let known = dj.Beat { period: 22_050.0, anchor: 1000.0, sure: 1.0 }
+    assert far_from(known, dj.Beat { period: 22_050.0, anchor: 2500.0, sure: 0.5 }, 400_000.0) == 1500.0
+    assert far_from(known, dj.Beat { period: 11_025.0, anchor: 2500.0 + 11_025.0, sure: 0.5 }, 400_000.0) == 1500.0
+    assert far_from(known, dj.Beat { period: 20_000.0, anchor: 2500.0, sure: 0.5 }, 400_000.0) == 0.0
+    assert far_from(known, dj.Beat { period: 22_050.0, anchor: 1100.0, sure: 0.5 }, 400_000.0) == 0.0
+}
+
+// The songs below
+
+test "a list is sorted by tempo and key with the unknown ones last, and plays in the order that shows" {
+    let s = at_decks()
+    let c = ui.Cmds.new<Msg>()
+    s.dj.shelf = .Liked
+    let all = s.dj_rows()
+    for i in 0..5u64 { s.dj.tempos.insert(all[i], ([120.0f64, 90.0, 140.0, 100.0, 128.0][i], ["8A", "12B", "1A", "8B", "2A"][i].clone())) }
+    s.dj_on_(.SortBy(.Bpm), 1, mut c)
+    assert s.dj_rows()[0..5] == [all[1], all[3], all[0], all[4], all[2]]
+    s.dj_on_(.SortBy(.Bpm), 1, mut c)
+    assert s.dj_rows()[0..6] == [all[2], all[4], all[0], all[3], all[1], all[5]]
+    s.dj_on_(.SortBy(.Key), 1, mut c)
+    assert s.dj_rows()[0..5] == [all[2], all[4], all[0], all[3], all[1]]
+    let order = s.dj_rows()
+    s.dj_on_(.PlayAll, 1, mut c)
+    assert s.queue.context == order
+    // Also when it is taken from the left while another one is open.
+    s.dj_on_(.Shelf(.Discover), 1, mut c)
+    assert s.dj_songs_of(LIKED) == order
+    s.dj_on_(.Shelf(.Liked), 1, mut c)
+    // The order is there the next time, and a third press takes it back.
+    let t = State { lib: Library {} }
+    t.dj_recall(std.json.decode<DjKept>(std.json.encode(s.dj_kept())) ?? DjKept {})
+    assert t.dj.sorts.get_cloned(LIKED) == .Some((6u64, false))
+    s.dj_on_(.SortBy(.Key), 1, mut c)
+    s.dj_on_(.SortBy(.Key), 1, mut c)
+    let back = s.dj_rows()
+    assert back == all
+}
+
+test "what comes next can be moved, taken away and played at once, and a list is carried to another place" {
+    let s = at_decks()
+    let c = ui.Cmds.new<Msg>()
+    let (x, top) = (s.w - 100.0, 508.0f32)
+    let second = s.queue.at(1) ?? Entry { key: 0, song: 0 }
+    // The second one before the first.
+    s.dj_on_(.Grab { from: .Line(1), x, y: top + 60.0, clicks: 1 }, 1, mut c)
+    let _ = s.dj_takes(.DragTo { x, y: top + 5.0 }, 1, mut c)
+    let _ = s.dj_takes(.LetGo { x, y: top + 5.0 }, 1, mut c)
+    assert s.queue.at(0) is .Some(e) && e.key == second.key
+    let n = s.queue.len()
+    s.dj_on_(.LineGone(second.key), 1, mut c)
+    assert s.queue.len() == n - 1 && !(s.queue.at(0) is .Some(e) && e.key == second.key)
+    s.dj_on_(.LineClear, 1, mut c)
+    assert s.queue.len() == 0
+    // The lists, in the person's own order.
+    s.dj_on_(.By(.Custom), 1, mut c)
+    s.dj_lists_fresh()
+    let names = [s.lib.side[i].uri.clone() for i in s.dj.lists]
+    let i = [k for k in 1..names.len() if sort_of(names[k]) is .Playlist][0]
+    let y = top + (DJ_SHELVES.len() + i).to_f32() * DJ_LIST_ROW + 10.0
+    s.dj_on_(.Grab { from: .List(DJ_SHELVES.len() + i), x: 80.0, y, clicks: 1 }, 1, mut c)
+    let first = [k for k in 0..names.len() if sort_of(names[k]) is .Playlist && (if s.dj_entry_list(DJ_SHELVES.len() + k) is .Some(l) { l.pinned == 0 } else { false })][0]
+    let to = top + (DJ_SHELVES.len() + first).to_f32() * DJ_LIST_ROW + 2.0
+    if first < i {
+        let _ = s.dj_takes(.DragTo { x: 80.0, y: to }, 1, mut c)
+        let _ = s.dj_takes(.LetGo { x: 80.0, y: to }, 1, mut c)
+        s.dj_lists_fresh()
+        assert s.lib.side[s.dj.lists[first]].uri == names[i]
+    }
 }

@@ -34,6 +34,15 @@ pub fn Side.listen(s: Side) -> Beat needs { Mac } {
     Beat { anchor: b.anchor + (from * HOP).to_f64(), ..b }
 }
 
+/// The beat of a piece of sound that lies on no deck; its anchor counts from the piece's first frame.
+pub fn hear_beat(samples: [f32]) -> Beat needs { Mac } {
+    let n = std.num.min(samples.len() / 2 / HOP, MOST)
+    if n < LEAST { return Beat {} }
+    let o: Vec<f32> = Vec.filled(n, 0.0)
+    let _ = Mac.onsets_of(samples, mut o)
+    find_beat(o)
+}
+
 /// A beat that still fits stays as it is, or a deck that follows it would never rest.
 pub fn Beat.keeps(was: Beat, new: Beat) -> bool {
     if was.period <= 0.0 { return false }

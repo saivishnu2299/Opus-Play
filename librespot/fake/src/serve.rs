@@ -393,6 +393,13 @@ fn spclient(w: &World, c: &mut TcpStream, method: &str, path: &str, query: &str,
             let kind = e.query[0].extension_kind.value();
             if busy { d.header.mut_or_insert_default().status_code = 502; arr.extension_data.push(d); continue }
             if let Some(b) = crate::library::record(kind, &id) { d.header.mut_or_insert_default().status_code = 200; d.extension_data.mut_or_insert_default().value = b; arr.extension_data.push(d); continue }
+            if kind == 222 || kind == 217 {
+                // The tempo and the beats of `beat.ogg`; a little faster from song to song, so that they can be sorted.
+                let mut v: Vec<u8> = vec![];
+                if kind == 222 { v.push(0x09); v.extend((124.0 + (id[15] % 7) as f64 * 0.1).to_le_bytes()); v.extend([0x12, 6, 0x1a, 4, 0x0a, 2]); v.extend([b'1' + id[15] % 9, b'A' + id[15] % 2]); }
+                else { for k in 0..640u32 { v.extend([0x12, 7, 0x0d]); v.extend((k as f32 * 60.0 / 124.0).to_le_bytes()); v.extend([0x18, (k % 4 + 1) as u8]); } }
+                d.header.mut_or_insert_default().status_code = 200; d.extension_data.mut_or_insert_default().value = v; arr.extension_data.push(d); continue
+            }
             if kind == 10 && id[..12] == [0x33; 12] && flag("FAKE_MANY") > 0 {
                 // Each with a cover, an artist and a file of its own, as in a real list.
                 let n = u32::from_be_bytes(id[12..].try_into().unwrap());

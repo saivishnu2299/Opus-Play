@@ -586,6 +586,14 @@ priv fn Desk.answer(mut d: Desk, mut s: librespot.Session, a: Ask, news: std.syn
             d.pending.push(.Ask(.Home))
         }
         .Side => try { d.side(mut s, news)? } catch { e => passed_over(e) }
+        .Tempos(us) => try {
+            let all = [librespot.Uri.parse(u)? for u in us]
+            let found = s.tempos(all)?
+            let _ = news.try_send(.Tempos([if found.get_view(all[i]) is .Some(t) { (us[i].clone(), t.bpm, t.key.clone()) } else { (us[i].clone(), 0.0, "") } for i in 0..us.len()]))
+        } catch { e => passed_over(e) }
+        .Pulses(u) => try {
+            let _ = news.try_send(.Pulses { uri: u.clone(), beats: [(p.at, p.of_bar) for p in s.pulses(librespot.Uri.parse(u)?)?] })
+        } catch { e => passed_over(e) }
         .Dress(us) => for u in us { d.want_dress(u) }
         .Home => d.home(mut s, news)
         .List(uri) => {

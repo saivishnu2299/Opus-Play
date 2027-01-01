@@ -1,0 +1,63 @@
+/// What Spotify worked out about a song's music: how fast it goes, its key, and where each beat falls.
+namespace librespot
+
+pub struct Tempo {
+    /// Beats a minute, 0 when it has none.
+    pub bpm: f64 = 0.0
+    /// As the DJs' wheel of keys has it: "8A" is a minor, "8B" is C major. Empty when it isn't known.
+    pub key: str = ""
+}
+
+/// One beat: where it falls, in seconds, and which one of its bar it is, the first being 1. 0 when that isn't known.
+@derive(Copy)
+pub struct Pulse { pub at: f64, pub of_bar: u32 }
+
+priv const DOING_TEMPO: str = "reading about a song's beat"
+// AUDIO_ATTRIBUTES_V2 and BEATS, among the kinds of things its metadata has about a song.
+priv const TEMPO: i32 = 222
+priv const BEATS: i32 = 217
+
+fn read_tempo(data: [u8]) -> Tempo fails { Error } {
+    let t = Tempo {}
+    try {
+        let r = proto.Reader.new(data, proto.Options {})?
+        while r.next(data)? is .Some(f) { if f.number() == 1 && f.wire() is .Fixed64 { t.bpm = r.double(data, f)? } }
+    } catch { e => fail .Garbled { doing: DOING_TEMPO, why: "${e.fault} at byte ${e.at}" } }
+    if !(t.bpm > 20.0 && t.bpm < 400.0) { t.bpm = 0.0 }
+    t.key = words(deep(data, [2, 3, 1], DOING_TEMPO)?)
+    t
+}
+
+fn read_pulses(data: [u8]) -> Vec<Pulse> fails { Error } {
+    let out: Vec<Pulse> = []
+    for p in parts(data, DOING_TEMPO)? {
+        if p.n != 2 { continue }
+        let one = cut(data, p)
+        let b = Pulse { at: 0.0, of_bar: 0 }
+        try {
+            let r = proto.Reader.new(one, proto.Options {})?
+            while r.next(one)? is .Some(f) {
+                if f.number() == 1 && f.wire() is .Fixed32 { b.at = r.float(one, f)?.to_f64() }
+                if f.number() == 3 && f.wire() is .Varint { b.of_bar = r.uint64(one, f)?.to_u32() }
+            }
+        } catch { e => fail .Garbled { doing: DOING_TEMPO, why: "${e.fault} at byte ${e.at}" } }
+        out.push(b)
+    }
+    out
+}
+
+/// The tempo of each of these songs; one that Spotify knows none of is missing.
+pub fn Session.tempos(mut s: Session, uris: Vec<Uri>) -> Map<Uri, Tempo> needs { World } fails { Error } {
+    let found: Map<Uri, Vec<u8>> = Map.new()
+    let _ = ask_records(mut s, [u for u in uris if u.kind is .Track], TEMPO, mut found)?
+    let out: Map<Uri, Tempo> = Map.new()
+    for u in uris { if found.get_view(u) is .Some(b) { out.insert(u, read_tempo(b.view_of())?) } }
+    out
+}
+
+/// Every beat of a song, in their order; none when Spotify doesn't know them.
+pub fn Session.pulses(mut s: Session, uri: Uri) -> Vec<Pulse> needs { World } fails { Error } {
+    let found: Map<Uri, Vec<u8>> = Map.new()
+    let _ = ask_records(mut s, [uri], BEATS, mut found)?
+    if found.get_view(uri) is .Some(b) { read_pulses(b.view_of())? } else { [] }
+}

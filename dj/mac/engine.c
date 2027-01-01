@@ -120,12 +120,15 @@ static struct {
     bool taken[2];      // the deck has it
     _Atomic float cross, phones, blend;
     _Atomic bool split;
-    float cross_now, volume;
+    _Atomic int curve; _Atomic bool hold;
+    float cross_now, cross_mid, volume; // what is heard of the fader, and the step before it
+    bool glides; float bend[3];          // how much each curve counts just now
     double fade_left, fade_all; float fade_from, fade_to; bool fade_bass, fade_stop;
     _Atomic double s_fade;
     _Atomic uint32_t faded;
     float look[LOOK][2]; uint32_t look_at; float squash;
-    _Atomic float s_level, s_squash;
+    _Atomic float s_level, s_squash, s_heard;
+    _Atomic bool s_waits;
     float level;
 } g = {.wish_lock = OS_UNFAIR_LOCK_INIT, .tapes = OS_UNFAIR_LOCK_INIT};
 
@@ -496,9 +499,11 @@ static void do_wish(struct wish *w) REALTIME {
         g.fade_from = g.cross_now; g.fade_to = w->deck ? 1 : 0;
         g.fade_left = g.fade_all = a < 64 ? 64 : a;
         g.fade_bass = (int)b & 1; g.fade_stop = (int)b & 2;
+        g.glides = false;
         if (g.fade_bass) d->bass = 0;
         break;
-    case W_CROSS: if (g.fade_left > 0) { g.fade_left = 0; g.deck[0].bass = g.deck[1].bass = 1; } break;
+    // Said once more: a fade that still ran may have written over it. The basses come back by themselves.
+    case W_CROSS: g.fade_left = 0; atomic_store_explicit(&g.cross, (float)a, ANY); break;
     case DJ_PLAY: play(d, other, a < 0 ? !d->playing : a > 0, b != 0); if (d->playing) d->stop_at = 0, d->pad = -1; break;
     case DJ_JUMP: jump(d, a); d->stop_at = 0; d->pad = -1; break;
     case DJ_SET_LOOP: loop_to(d, a, b); break;
@@ -603,13 +608,14 @@ static double within(double tempo, double ahead) REALTIME {
     return 1 + (tempo - 1) * (ahead > 0.3 ? ahead - 0.3 : 0);
 }
 
-// And by itself it would never get ahead. So it turns a hundredth slower until it is six seconds ahead, which nobody hears:
-// what it gains is there when the next song needs the stream. Almost dry, it slows down more rather than break off.
+// And by itself it would never get ahead. So it turns a little slower until it is twelve seconds ahead, which nobody hears:
+// what it gains is how long two songs can be mixed when the next one needs the stream. Almost dry, it slows down more rather
+// than break off.
 static double lean(struct deck *d, const struct deck *other, double ahead, uint32_t n) REALTIME {
     double to = 1;
-    if (ahead < 6 && !other->playing) to -= 0.01 * (ahead > 5 ? 6 - ahead : 1);
+    if (ahead < 12 && !other->playing) to -= 0.015 * (ahead > 11 ? 12 - ahead : 1);
     if (ahead < 0.12) to -= 0.05 * (ahead > 0.06 ? (0.12 - ahead) / 0.06 : 1);
-    double most = (to < 0.985 ? 0.5 : 0.02) * n / DJ_RATE; // so gently that it doesn't show
+    double most = (to < 0.98 ? 0.5 : 0.02) * n / DJ_RATE; // so gently that it doesn't show
     d->lean += to - d->lean > most ? most : to - d->lean < -most ? -most : to - d->lean;
     return d->lean;
 }
@@ -654,7 +660,7 @@ static void deck_run(struct deck *d, struct deck *other, float *out, uint32_t n,
         d->gate = 0;
     }
     if (d->now.tape) {
-        double rate = tempo, step = d->keylock ? leaned : tempo; // that hundredth is the record's own, not stretched
+        double rate = tempo, step = d->keylock ? leaned : tempo; // that little is the record's own, not stretched
         float loud = 1;
         if (key != 0) step *= exp2(key / 12);
         bool stretch = !d->touched && fabs(step - rate) > 1e-6;
@@ -739,6 +745,55 @@ static void show(struct deck *d) REALTIME {
     atomic_store_explicit(&d->s_flags, f, memory_order_release);
 }
 
+// ---- The crossfader ----
+
+// How loud a deck is, `at` from 0, where it is silent, to 1. Smooth: both together are as loud as one. Full: in the middle
+// both are all there. Cut: a deck is there as soon as the fader leaves the other end, for scratching.
+enum { SMOOTH, FULL, CUT };
+static float curve(int of, float at) REALTIME {
+    if (at <= 0) return 0;
+    if (at >= 1) return 1;
+    if (of == FULL) return at >= 0.5f ? 1 : sinf(at * (float)M_PI);
+    if (of == CUT) return at >= 0.06f ? 1 : at / 0.06f;
+    return sinf(at * (float)M_PI_2);
+}
+static float fader_gain(bool b, float x) REALTIME {
+    float v = 0;
+    for (int k = 0; k < 3; k++) if (g.bend[k] > 0) v += g.bend[k] * curve(k, b ? x : 1 - x);
+    return v;
+}
+static bool sounds(const struct deck *d) REALTIME { return d->now.tape && d->playing && !d->armed && !d->thirsty; }
+
+// Where the hand has the fader, as far as it may be heard. With `hold` a fader that goes to a deck which has no sound yet
+// takes nothing away from the one that has: it waits, and when the other one comes in it glides to where the hand is.
+static float hand_has(void) REALTIME {
+    float want = atomic_load_explicit(&g.cross, ANY);
+    bool a = sounds(&g.deck[0]), b = sounds(&g.deck[1]);
+    if (!atomic_load_explicit(&g.hold, ANY) || a == b) return want;
+    float stays = a ? fminf(want, g.cross_now) : fmaxf(want, g.cross_now);
+    if (fabsf(stays - want) > 0.01f) g.glides = true;
+    return stays;
+}
+
+// A hand comes in steps, a mouse's sixty times a second: they are rounded off twice, so that the loudness has no edge. What
+// goes far at once is meant to be a cut, and takes 6 ms.
+#define GLIDE 1.5 // seconds from one end to the other
+static float hand_moves(uint32_t n) REALTIME {
+    float want = hand_has(), x0 = g.cross_now;
+    atomic_store_explicit(&g.s_waits, fabsf(want - atomic_load_explicit(&g.cross, ANY)) > 0.01f, ANY);
+    if (g.glides) {
+        float most = (float)(n / (GLIDE * DJ_RATE)), off = want - x0;
+        if (fabsf(off) <= most) { g.glides = want != atomic_load_explicit(&g.cross, ANY); g.cross_mid = want; return want; }
+        return g.cross_mid = x0 + (off > 0 ? most : -most);
+    }
+    float far = fabsf(want - g.cross_mid);
+    g.cross_mid = near(g.cross_mid, want, 0.10f + 0.45f * fminf(1, far / 0.3f));
+    far = fabsf(g.cross_mid - x0);
+    float x1 = near(x0, g.cross_mid, 0.10f + 0.45f * fminf(1, far / 0.3f));
+    if (fabsf(want - x1) < 0.0003f && fabsf(want - g.cross_mid) < 0.0003f) x1 = g.cross_mid = want;
+    return x1;
+}
+
 static bool breaks(int op) REALTIME { return op != W_PAD && op != W_GRID && op != W_CROSS && op != DJ_ENDS && op != DJ_SET_CUE && op != DJ_PAD_MODE; }
 
 void dj_render(void *none, float *out, uint32_t frames, uint64_t at, float volume) REALTIME {
@@ -774,13 +829,17 @@ void dj_render(void *none, float *out, uint32_t frames, uint64_t at, float volum
                 atomic_fetch_add_explicit(&g.faded, 1, memory_order_release);
             }
             atomic_store_explicit(&g.cross, x1, ANY);
+            atomic_store_explicit(&g.s_waits, false, ANY);
+            g.cross_mid = x1;
         } else {
-            float want = atomic_load_explicit(&g.cross, ANY);
-            x1 = near(x0, want, 0.25f);
-            if (fabsf(x1 - want) < 0.0005f) x1 = want;
-            for (int i = 0; i < 2; i++) if (g.deck[i].bass < 1 && !g.deck[i].playing) g.deck[i].bass = 1;
+            x1 = hand_moves(n);
+            for (int i = 0; i < 2; i++) if (g.deck[i].bass < 1) { float b = near(g.deck[i].bass, 1, 0.02f); g.deck[i].bass = b > 0.999f ? 1 : b; }
         }
         g.cross_now = x1;
+        float c0[2] = {fader_gain(false, x0), fader_gain(true, x0)};
+        int shape = g.fade_left > 0 ? SMOOTH : atomic_load_explicit(&g.curve, ANY);
+        for (int k = 0; k < 3; k++) { float to = k == shape, b = near(g.bend[k], to, 0.1f); g.bend[k] = fabsf(b - to) < 0.001f ? to : b; }
+        float c1[2] = {fader_gain(false, x1), fader_gain(true, x1)};
         memset(phones, 0, sizeof phones);
         float *o = out + 2 * done, mix[2 * BLOCK];
         memset(mix, 0, sizeof mix);
@@ -798,10 +857,7 @@ void dj_render(void *none, float *out, uint32_t frames, uint64_t at, float volum
             if (atomic_load_explicit(&d->w_phones, ANY)) for (uint32_t j = 0; j < 2 * n; j++) phones[j] += x[j];
             float v0 = d->volume, v1 = near(v0, atomic_load_explicit(&d->w_volume, ANY), 0.2f);
             d->volume = v1;
-            float c0 = i ? sinf(x0 * (float)M_PI_2) : cosf(x0 * (float)M_PI_2), c1 = i ? sinf(x1 * (float)M_PI_2) : cosf(x1 * (float)M_PI_2);
-            if (x0 <= 0 && x1 <= 0) c0 = c1 = i ? 0 : 1;
-            if (x0 >= 1 && x1 >= 1) c0 = c1 = i ? 1 : 0;
-            float a = c0 * v0 * v0, b = c1 * v1 * v1;
+            float a = c0[i] * v0 * v0, b = c1[i] * v1 * v1;
             for (uint32_t j = 0; j < n; j++) {
                 float q = a + (b - a) * (float)j / (float)n;
                 mix[2 * j] += x[2 * j] * q; mix[2 * j + 1] += x[2 * j + 1] * q;
@@ -837,6 +893,7 @@ void dj_render(void *none, float *out, uint32_t frames, uint64_t at, float volum
         done += n;
     }
     atomic_store_explicit(&g.s_fade, g.fade_left, ANY);
+    atomic_store_explicit(&g.s_heard, g.cross_now, ANY);
     atomic_store_explicit(&g.s_level, g.level, ANY);
     atomic_store_explicit(&g.s_squash, g.squash, ANY);
     atomic_store(&g.inside, false);
@@ -869,7 +926,9 @@ static float unit(double x) { return x > 0 ? x < 1 ? (float)x : 1 : 0; }
 
 void dj_set(int32_t deck, int32_t c, double x) {
     if (!isfinite(x)) return;
-    if (c == DJ_CROSS) { atomic_store_explicit(&g.cross, unit(x), ANY); wish((struct wish){.op = W_CROSS}); return; }
+    if (c == DJ_CROSS) { atomic_store_explicit(&g.cross, unit(x), ANY); wish((struct wish){.op = W_CROSS, .a = unit(x)}); return; }
+    if (c == DJ_CURVE) { atomic_store_explicit(&g.curve, x < 0.5 ? SMOOTH : x < 1.5 ? FULL : CUT, ANY); return; }
+    if (c == DJ_HOLD) { atomic_store_explicit(&g.hold, x > 0.5, ANY); return; }
     if (c == DJ_PHONES_LEVEL) { atomic_store_explicit(&g.phones, unit(x), ANY); return; }
     if (c == DJ_BLEND) { atomic_store_explicit(&g.blend, unit(x), ANY); return; }
     if (deck < 0 || deck > 1) return;
@@ -932,7 +991,8 @@ void dj_deck_look(int32_t deck, struct dj_deck_state *o) {
 
 void dj_mix_look(struct dj_mix_state *o) {
     *o = (struct dj_mix_state){.fade_left = atomic_load(&g.s_fade), .cross = atomic_load(&g.cross), .level = atomic_load(&g.s_level), .phones = atomic_load(&g.phones),
-        .blend = atomic_load(&g.blend), .squash = atomic_load(&g.s_squash), .faded = atomic_load(&g.faded), .split = atomic_load(&g.split)};
+        .blend = atomic_load(&g.blend), .squash = atomic_load(&g.s_squash), .faded = atomic_load(&g.faded), .split = atomic_load(&g.split),
+        .heard = atomic_load(&g.s_heard), .waits = atomic_load(&g.s_waits)};
 }
 
 void dj_wave(int32_t deck, double from, double step, uint8_t *out, size_t bytes) {
@@ -1080,6 +1140,21 @@ uint64_t dj_onsets(int32_t deck, uint64_t from, float *out, size_t count) {
     return had;
 }
 
+uint64_t dj_onsets_of(const float *in, size_t samples, float *out, size_t count) {
+    memset(out, 0, count * 4);
+    uint32_t size = 1u << 16;
+    while (size < samples / 2 + 8192 && size < 1u << 23) size <<= 1;
+    size_t n = samples / 2 < size - 8192 ? samples / 2 : size - 8192;
+    struct tape *t = tape_new(size);
+    if (!t) return 0;
+    tape_start(t, 0);
+    tape_put(t, in, n);
+    uint64_t had = 0;
+    for (size_t i = 2; i < count && i < n / HOP; i++) { out[i] = t->beat[i]; had++; }
+    tape_free(t);
+    return had;
+}
+
 void dj_grid(int32_t deck, double period, double anchor) { if (period >= 0 && isfinite(period) && isfinite(anchor)) wish((struct wish){.op = W_GRID, .deck = deck, .a = period, .b = anchor}); }
 
 uint8_t dj_pads_set(int32_t deck) { return deck < 0 || deck > 1 ? 0 : atomic_load(&g.deck[deck].s_pads); }
@@ -1111,7 +1186,8 @@ void dj_open(void) {
         band_set(&d->sweep, 1000, 0.9f);
     }
     atomic_store(&g.cross, 0); atomic_store(&g.phones, 0.7f); atomic_store(&g.blend, 0); atomic_store(&g.split, false);
-    g.cross_now = 0; g.fade_left = 0; g.volume = 0; g.squash = 0; g.level = 0;
+    atomic_store(&g.curve, SMOOTH); atomic_store(&g.hold, false); atomic_store(&g.s_heard, 0); atomic_store(&g.s_waits, false);
+    g.cross_now = g.cross_mid = 0; g.glides = false; g.bend[0] = 1; g.bend[1] = g.bend[2] = 0; g.fade_left = 0; g.volume = 0; g.squash = 0; g.level = 0;
     memset(g.look, 0, sizeof g.look);
     atomic_store(&g.wish_out, atomic_load(&g.wish_in));
     atomic_store(&g.open, true);

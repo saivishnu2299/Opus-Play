@@ -178,6 +178,8 @@ priv fn State.learn(mut s: State, move n: News, mut cmds: ui.Cmds<Msg>) {
             s.adder = .Some(a)
         }
         .Dressed(xs) => for (uri, cover, of) in xs { s.lib.dress(uri, cover, of) }
+        .Tempos(xs) => s.dj_tempos(xs)
+        .Pulses { uri, beats } => s.dj_beats_come(uri, beats)
         .LookTrouble(why) => s.looks.trouble = why
         .KeysGiven(yes) => if s.who is .In { name } {
             if yes { s.keys_for = number_of(name) } else if !s.play.on && !s.solo.done && !s.solo.open && (s.halt is .None) { s.halt = .Some(Halt { refused: .Account, early: true }) }

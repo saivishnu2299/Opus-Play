@@ -39,12 +39,16 @@ struct dj_mix_state {
     float cross, level, phones, blend, squash; // squash: how much the limiter takes away, 0 to 1
     uint32_t faded;   // counts the fades that ended
     int32_t split;
+    float heard;      // where the crossfader is heard; `cross` is where the hand has it
+    int32_t waits;    // 1 while the two differ because the deck it goes to has no sound yet
 };
 
 // The knobs.
 enum dj_knob {
     DJ_TEMPO = 1, DJ_KEY, DJ_VOLUME, DJ_TRIM, DJ_LOW, DJ_MID, DJ_HIGH, DJ_FILTER, DJ_CROSS, DJ_TO_PHONES, DJ_KEEP_KEY, DJ_SLIPS,
     DJ_PHONES_LEVEL, DJ_BLEND,
+    DJ_CURVE, // of the crossfader. 0: together as loud as one, 1: both full in the middle, 2: a cut
+    DJ_HOLD,  // 1: a crossfader that goes to a deck without sound waits for it
 };
 
 // Things done to a deck; `a` and `b` as said.
@@ -99,6 +103,7 @@ void dj_whole(int32_t deck, int32_t on); // the song ends where the tape ends
 void dj_eject(int32_t deck);
 uint64_t dj_copy(int32_t deck, double from, float *out, size_t count); // what lies there; answers how many frames were there
 uint64_t dj_onsets(int32_t deck, uint64_t from, float *out, size_t count); // how much the sound grew, a number for 256 frames
+uint64_t dj_onsets_of(const float *in, size_t samples, float *out, size_t count); // the same of sound that lies on no deck
 void dj_grid(int32_t deck, double period, double anchor);
 uint8_t dj_pads_set(int32_t deck); // a bit for each pad with a place
 void dj_tidy(void);                // frees what the callback has put aside

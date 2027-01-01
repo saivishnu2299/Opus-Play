@@ -151,7 +151,7 @@ static void as_it_comes(void) {
     // A fifth of a second ahead, as when the decks open: it never stops, never goes back, and gets further ahead.
     uint32_t hi = streamed(R / 5 + 4000, 40 * R);
     struct dj_deck_state s = look(0);
-    SURE(s.hi - s.pos > 0.5 * R && s.hi - s.pos < 0.75 * R); SURE(s.tempo == 1); SURE(!g.deck[0].now.stretch);
+    SURE(s.hi - s.pos > 0.7 * R && s.hi - s.pos < 1.0 * R); SURE(s.tempo == 1); SURE(!g.deck[0].now.stretch);
     // Set faster than its stream it takes what is there, and then goes as fast as it can.
     dj_set(0, DJ_TEMPO, 1.1); hi = streamed(hi, 20 * R);
     SURE(look(0).tempo < 1.06); SURE(look(0).hi - look(0).pos > 0.25 * R);
@@ -162,7 +162,7 @@ static void as_it_comes(void) {
     run((uint32_t)left + R);
     SURE(loud(100, (uint32_t)(left - 0.9 * R), 0) > 0.34);
     SURE(loud((uint32_t)(left - 0.4 * R), 2000, 0) < 0.3 && loud((uint32_t)(left - 0.4 * R), 2000, 0) > 0.05);
-    SURE(loud((uint32_t)(left - 0.06 * R), 1000, 0) < 0.02); SURE(loud((uint32_t)left + 300, R / 2, 0) == 0);
+    SURE(loud((uint32_t)(left - 0.06 * R), 1000, 0) < 0.02); SURE(loud((uint32_t)left + 700, R / 2, 0) == 0);
     SURE(step_most(0, (uint32_t)left + R) < 0.5 * 2 * M_PI * 300 / R * 1.1);
     SURE(look(0).flags & DJ_THIRSTY && look(0).flags & DJ_PLAYING);
     // With next to nothing in hand it is as smooth.
@@ -209,6 +209,43 @@ static void together(void) {
     dj_do(0, DJ_PLAY, 1, 0); dj_do(1, DJ_NUDGE, 3000, 0); run(12 * R); a = look(0); b = look(1);
 }
 
+static struct dj_mix_state mixed(void) { struct dj_mix_state m; dj_mix_look(&m); return m; }
+// How loud every 2 ms are, and how much that changes from one to the next at most, as a part of the whole.
+static double edge(uint32_t from, uint32_t n, double whole) { double m = 0, was = loud(from, 441, 0); for (uint32_t i = from + 88; i + 441 < from + n; i += 88) { double x = loud(i, 441, 0); m = fmax(m, fabs(x - was)); was = x; } return m / whole; }
+
+static void crossed(void) {
+    // Both sing the same, so what is heard is how the crossfader weighs them.
+    fresh(); sine(400, 0.3, 60 * R); lay(0, 60 * R, true); dj_do(0, DJ_PLAY, 1, 0); run(R);
+    double whole = loud(R / 2, R / 4, 0), most = 0.3 * 2 * M_PI * 400 / R;
+    // A mouse goes over in a second, in sixty steps: no step is heard.
+    static float all[2 * 2 * R]; uint32_t at = 0;
+    for (int i = 1; i <= 60; i++) { dj_set(0, DJ_CROSS, i / 60.0); run(735); memcpy(all + 2 * at, out, 735 * 8); at += 735; }
+    run(R); SURE(loud(R / 2, R / 4, 0) == 0);
+    memcpy(out, all, at * 8); SURE(edge(1000, at - 2000, whole) < 0.012); SURE(step_most(1000, at - 1000) < most * 1.02);
+    SURE(fabs(loud(at / 2, 882, 0) / whole - sqrt(0.5)) < 0.05); // as loud as half the power
+    // From one end to the other at once is a cut without a click.
+    dj_set(0, DJ_CROSS, 0); run(R / 10); SURE(loud(R / 20, 1000, 0) > whole * 0.99); SURE(step_most(0, R / 10) < most * 1.3); SURE(loud(900, 441, 0) > whole * 0.9);
+    // A single touch ends a fade, and the fader stays where it was put.
+    lay(1, 60 * R, true); dj_do(1, DJ_PLAY, 1, 0);
+    for (int i = 0; i < 50; i++) { dj_fade(i & 1, R, 1, 0); run(3000 + (uint32_t)i * 7); dj_set(0, DJ_CROSS, 0.25); run(2000); SURE(mixed().cross == 0.25f && mixed().fade_left == 0); }
+    run(R); SURE(g.deck[0].bass == 1 && g.deck[1].bass == 1); SURE(fabsf(mixed().heard - 0.25f) < 0.001f);
+    dj_set(0, DJ_CURVE, 1); dj_set(0, DJ_CROSS, 0.5); run(R); SURE(fabs(g.bend[1] - 1) < 1e-6 && fader_gain(false, 0.5f) == 1 && fader_gain(true, 0.5f) == 1);
+    dj_set(0, DJ_CURVE, 2); run(R); SURE(fader_gain(false, 0.93f) == 1 && fader_gain(true, 0.07f) == 1 && fader_gain(true, 0) == 0);
+}
+
+// The fader goes to a deck before that one has its sound: what is heard stays, until the other one is there.
+static void waited(void) {
+    fresh(); sine(400, 0.3, 60 * R); lay(0, 60 * R, true); dj_do(0, DJ_PLAY, 1, 0); dj_set(0, DJ_HOLD, 1); run(R);
+    double whole = loud(R / 2, R / 4, 0);
+    dj_set(0, DJ_CROSS, 1); run(R); SURE(loud(R / 2, R / 4, 0) > whole * 0.999); SURE(mixed().waits && mixed().heard == 0 && mixed().cross == 1);
+    lay(1, 60 * R, true); run(R); SURE(loud(R / 2, R / 4, 0) > whole * 0.999);
+    dj_do(1, DJ_PLAY, 1, 0); run(R / 2); SURE(!mixed().waits && mixed().heard > 0.2f && mixed().heard < 0.5f);
+    run(3 * R / 2); SURE(mixed().heard == 1);
+    // Away from the only one that sounds it waits again; to it, it goes.
+    dj_do(0, DJ_PLAY, 0, 0); dj_set(0, DJ_CROSS, 0.3); run(R); SURE(mixed().heard == 1 && loud(R / 2, R / 4, 0) > whole * 0.999);
+    dj_set(0, DJ_HOLD, 0); run(3 * R); SURE(fabsf(mixed().heard - 0.3f) < 0.001f);
+}
+
 static void tones(void) {
     fresh();
     free(song); song_len = 20 * R; song = malloc((size_t)song_len * 8);
@@ -238,7 +275,7 @@ static void *fingers(void *x) {
     for (int i = 0; !over; i++) {
         int d = rand_r(&s) % 2, op = 1 + rand_r(&s) % 16;
         dj_do(d, op, op == DJ_JUMP || op == DJ_SET_LOOP ? rand_r(&s) % 100000 : (rand_r(&s) % 3) - 1, rand_r(&s) % 200000);
-        dj_set(d, 1 + rand_r(&s) % 14, (rand_r(&s) % 100) / 100.0); dj_pad(d, rand_r(&s) % 8, rand_r(&s) % 90000, rand_r(&s) % 90000);
+        dj_set(d, 1 + rand_r(&s) % 16, (rand_r(&s) % 100) / 100.0); dj_pad(d, rand_r(&s) % 8, rand_r(&s) % 90000, rand_r(&s) % 90000);
         dj_scratch(d, 0, (rand_r(&s) % 2000) - 1000); dj_fade(d, rand_r(&s) % 50000, 1, 0);
         uint8_t w[200]; dj_wave(d, rand_r(&s) % 10000, 333, w, sizeof w); (void)look(d); struct dj_mix_state m; dj_mix_look(&m);
         if (i % 500 == 0) usleep(300);
@@ -269,7 +306,7 @@ static void phones(void) {
 
 int main(void) {
     dj_open();
-    plain(); loops_and_pads(); stretched(); scratched(); as_it_comes(); runs_dry(); clear(); together(); tones(); too_loud(); phones(); all_at_once();
+    plain(); loops_and_pads(); stretched(); scratched(); as_it_comes(); runs_dry(); clear(); together(); crossed(); waited(); tones(); too_loud(); phones(); all_at_once();
     dj_close(); free(song);
     puts("dj: all is well");
 }

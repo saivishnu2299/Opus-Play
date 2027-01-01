@@ -643,6 +643,9 @@ pub enum Ask {
     Kept { clear: bool }
     /// In which of the person's playlists these songs are.
     Where { ticket: u64, songs: Vec<str> }
+    /// For the decks: how fast these songs go and in which key, and where each beat of one falls.
+    Tempos(Vec<str>)
+    Pulses(str)
 }
 
 /// What the library's thread answers.
@@ -673,6 +676,9 @@ pub enum News {
     Kept(u64)
     /// Playlists that were looked at: which of the songs each has, and when something was last added to it.
     Where { ticket: u64, lists: Vec<(str, Vec<u64>, i64)>, done: bool }
+    /// Each song asked for, beats a minute, 0 when nobody knows, and its key.
+    Tempos(Vec<(str, f64, str)>)
+    Pulses { uri: str, beats: Vec<(f64, u32)> }
     Looks(Vec<LookInfo>)
     LookTrouble(str)
     KeysGiven(bool)

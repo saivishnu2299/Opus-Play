@@ -32,6 +32,7 @@ pub shareable extern service Mac {
     priv fn eject(deck: i32) = "dj_eject"
     priv fn copy(deck: i32, from: f64, mut out: [f32]) -> u64 = "dj_copy"
     priv fn onsets(deck: i32, from: u64, mut out: [f32]) -> u64 = "dj_onsets"
+    priv fn onsets_of(samples: [f32], mut out: [f32]) -> u64 = "dj_onsets_of"
     priv fn grid(deck: i32, period: f64, anchor: f64) = "dj_grid"
     priv fn pads_set(deck: i32) -> u8 = "dj_pads_set"
     priv fn tidy() = "dj_tidy"
@@ -104,6 +105,8 @@ struct RawMix {
     priv squash: f32 = 0.0
     priv faded: u32 = 0
     priv split: i32 = 0
+    priv heard: f32 = 0.0
+    priv waits: i32 = 0
 }
 
 /// How a deck stands.
@@ -156,8 +159,11 @@ pub struct Deck {
 
 @derive(Copy)
 pub struct Mix {
-    /// 0 is A, 1 is B.
+    /// Where the hand has the crossfader: 0 is A, 1 is B. And where it is heard: with `Hold` it waits for a deck that has no
+    /// sound yet, and glides after the hand when it comes in.
     pub cross: f32 = 0.0
+    pub heard: f32 = 0.0
+    pub waits: bool = false
     pub level: f32 = 0.0
     pub phones: f32 = 0.7
     pub blend: f32 = 0.0
@@ -169,11 +175,17 @@ pub struct Mix {
 }
 
 @derive(Copy, std.Eq, Show)
-pub enum Knob { Tempo, Key, Volume, Trim, Low, Mid, High, Filter, Cross, Phones, KeepKey, Slip, PhonesLevel, Blend }
+pub enum Knob { Tempo, Key, Volume, Trim, Low, Mid, High, Filter, Cross, Phones, KeepKey, Slip, PhonesLevel, Blend, Curve, Hold }
 
 priv fn knob_no(k: Knob) -> i32 {
-    match k { .Tempo => 1, .Key => 2, .Volume => 3, .Trim => 4, .Low => 5, .Mid => 6, .High => 7, .Filter => 8, .Cross => 9, .Phones => 10, .KeepKey => 11, .Slip => 12, .PhonesLevel => 13, .Blend => 14 }
+    match k { .Tempo => 1, .Key => 2, .Volume => 3, .Trim => 4, .Low => 5, .Mid => 6, .High => 7, .Filter => 8, .Cross => 9, .Phones => 10, .KeepKey => 11, .Slip => 12, .PhonesLevel => 13, .Blend => 14, .Curve => 15, .Hold => 16 }
 }
+
+/// How the crossfader goes from one deck to the other: both together as loud as one; both full in the middle; or a cut, where
+/// a deck is there as soon as the fader leaves the other end.
+@derive(Copy, std.Eq, Show)
+pub enum Curve { Smooth, Full, Cut }
+pub fn Curve.knob(c: Curve) -> f64 { match c { .Smooth => 0.0, .Full => 1.0, .Cut => 2.0 } }
 
 /// What a pad does with its place: goes there and plays on, plays its piece once, or again and again.
 @derive(Copy, std.Eq, Show)
@@ -268,7 +280,7 @@ pub fn Side.look(s: Side) -> Deck needs { Mac } {
 pub fn mix() -> Mix needs { Mac } {
     let r = RawMix {}
     Mac.mix_look(mut r)
-    Mix { cross: r.cross, level: r.level, phones: r.phones, blend: r.blend, squash: r.squash, fading: r.fade_left > 0.0, faded: r.faded, split: r.split != 0 }
+    Mix { cross: r.cross, heard: r.heard, waits: r.waits != 0, level: r.level, phones: r.phones, blend: r.blend, squash: r.squash, fading: r.fade_left > 0.0, faded: r.faded, split: r.split != 0 }
 }
 /// Both ears of one output: the room on the left one, the headphones on the right.
 pub fn split(on: bool) needs { Mac } { Mac.split(if on { 1 } else { 0 }) }

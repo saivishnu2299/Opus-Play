@@ -40,6 +40,18 @@ pub fn pretend_dj(mut s: State, name: str) {
         s.w = 960.0
         s.h = 620.0
     }
+    if name.starts_with("dj-wide") {
+        s.w = 1680.0
+        s.h = 1020.0
+    }
+    // What Spotify would tell of them: a tempo and a place on the wheel of keys.
+    for n in 0..s.lib.songs.len() {
+        let (k, r) = (n * 7919 % 97, n * 31 % 24)
+        if n % 23 != 22 { s.dj.tempos.insert(n.to_u32(), (84.0 + k.to_f64() * 0.61, "${r / 2 + 1}${if r % 2 == 0 { "A" } else { "B" }}")) }
+    }
+    s.dj.tempos.insert(0, (118.0, "8A"))
+    s.dj.tempos.insert(8, (122.0, "9A"))
+    s.dj_lists_fresh()
     if name.starts_with("dj-empty") { return }
     made_deck(mut s, .A, 0, 48.6, 118.0, true)
     made_deck(mut s, .B, 8, 0.0, 122.0, false)
@@ -51,11 +63,35 @@ pub fn pretend_dj(mut s: State, name: str) {
             s.dj.look[1].tempo = 0.967
             s.dj.look[1].sync = true
             s.dj.mix.cross = 0.46
+            s.dj.mix.heard = 0.46
             s.dj.mix.fading = true
             s.dj.mixing = .Some(Mixing { to: .B, since: 0, ready: 0, fading: true, faded: 0, late: false })
             s.dj.front = .B
             s.dj.look[0].low = 0.22
-            s.dj.shelf = .Queue
+            s.dj.shelf = .Liked
+        }
+        // The hand has gone ahead, and the music follows.
+        "dj-hand" | "dj-hand-small" => {
+            s.dj.look[1].playing = true
+            s.dj.look[1].level = 0.6
+            s.dj.look[1].tempo = 0.967
+            s.dj.look[1].sync = true
+            s.dj.mix.cross = 0.72
+            s.dj.mix.heard = 0.44
+            s.dj.mixing = .Some(Mixing { to: .B, hand: true, on: true })
+            s.dj.list = "spotify:playlist:p1"
+            s.dj.sorts.insert("spotify:playlist:p1", (5, false))
+        }
+        "dj-list" | "dj-wide" => {
+            s.dj.list = "spotify:playlist:p1"
+            s.dj.row = .Some(2)
+        }
+        "dj-orders" => s.dj.by_open = true
+        "dj-reorder" => {
+            s.dj.shelf = .Liked
+            s.dj.by = .Custom
+            s.dj_lists_fresh()
+            s.drag = .Some(Drag { songs: [s.queue.mine[0].song], keys: [s.queue.mine[0].key], label: s.lib.songs.get(s.queue.mine[0].song).name.clone(), x: s.w - 180.0, y: 640.0, live: true })
         }
         "dj-drag" | "dj-drag-small" => {
             s.dj.shelf = .Liked

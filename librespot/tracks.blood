@@ -224,7 +224,7 @@ priv fn records(mut s: Session, uris: Vec<Uri>) -> Map<Uri, Vec<u8>> needs { Wor
     let left = uris.clone()
     for wait in [0i64, 300, 900, 1800] {
         if wait > 0 { std.sys.Clock.sleep(std.time.millis(wait)) }
-        left = ask_records(mut s, left, mut found)?
+        left = ask_records(mut s, left, 0, mut found)?
         if left.is_empty() { break }
         Journal.note("Spotify was too busy to tell of ${left.len()} things")
     }
@@ -236,8 +236,9 @@ priv fn records(mut s: Session, uris: Vec<Uri>) -> Map<Uri, Vec<u8>> needs { Wor
 /// Whether Spotify had no time to answer when this was last asked for: it may well be there.
 pub fn Session.is_unsure(s: Session, u: Uri) -> bool { s.unsure.contains(u) }
 
-/// Asks 200 at a time, and as many as six such batches at once. Answers what is to be asked again.
-priv fn ask_records(mut s: Session, uris: Vec<Uri>, mut found: Map<Uri, Vec<u8>>) -> Vec<Uri> needs { World } fails { Error } {
+/// Asks 200 at a time, and as many as six such batches at once: for the record of each, or for what else Spotify keeps about
+/// it under the number `of`. Answers what is to be asked again.
+priv fn ask_records(mut s: Session, uris: Vec<Uri>, of: i32, mut found: Map<Uri, Vec<u8>>) -> Vec<Uri> needs { World } fails { Error } {
     let batches: Vec<Ask> = []
     let again: Vec<Uri> = []
     let seen: Set<Uri> = Set.new()
@@ -245,6 +246,7 @@ priv fn ask_records(mut s: Session, uris: Vec<Uri>, mut found: Map<Uri, Vec<u8>>
     let n: u64 = 0
     for u in uris {
         let kind: i32 = match u.kind { .Artist => 8, .Album => 9, .Track => 10, .Show => 11, .Episode => 12, .Playlist => 0 }
+        if of > 0 { kind = of }
         if kind == 0 || !seen.insert(u) { continue }
         let query = proto.Writer.new()
         query.int32(1, kind)

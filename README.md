@@ -18,11 +18,14 @@ Opus Play is a fork of [Bloodify](https://github.com/awesamarth/bloodify) by Awe
 
 Press **D**, or the record in the bar at the bottom, and the whole window turns into two decks. What plays goes over to them without a gap, and goes on in the player when you leave. It is all inside Opus Play: no other DJ software is needed.
 
-![DJ mode: two decks, the mixer, and your library below](docs/dj-mix.jpg)
+![DJ mode: a mix by hand, a playlist sorted by BPM, and what comes next](docs/dj-mix.jpg)
 
 **Drag a song onto deck A or B**, from your playlists, liked songs, the queue, the search or your cuts. A is the left half of the window, B the right one. On a deck that plays, the new song takes over as soon as it is here. Of an album or playlist the first song goes on the deck and, in Mix, the others follow.
 
 - **Mix**, for a party. The next song of the queue lies ready on the other deck, unless you put one there. **N** mixes it in on the beat, with the bass swapped halfway, and at the same tempo if the two are close enough. With *Auto mix* that happens by itself near the end of each song.
+- **The crossfader.** Move it away from the deck that plays, and the other one comes in on the beat, at the same tempo. It goes only where your hand goes: stop halfway and both play, take it back and the first song is alone again. At the far end the old song stops and the queue goes on. You can also take it out of a mix that runs by itself. Three curves: smooth, straight, and sharp for cuts. *Fader start* off means that it starts nothing.
+- **Your songs, below.** Every list shows artist, album, BPM, key, date added and time. Press a column to sort by it. A BPM or key in white goes well with what plays. The playlists on the left can be sorted too, or dragged into your own order.
+- **Up next** is always in sight. Drag songs into it and within it, remove them, shuffle the rest, or clear it.
 - **Sample**, for listening closely. Pull over the wave to mark a piece, loop it, or chop it onto eight pads. Play it higher or lower without changing its speed, or faster and slower without changing its pitch. *Keep cut* remembers the song and the place, not the sound.
 - **Scratch.** The record can be held, turned and scratched, with the mouse or a controller.
 - **MIDI controllers** work when they are plugged in. The layout of Pioneer DJ's small ones (DDJ-200, 400, FLX4) is built in. Any other one learns: press a name, then move the part that should do it. So far this has been tried with a pretended controller only, not with a real one.
@@ -32,6 +35,8 @@ Press **D**, or the record in the bar at the bottom, and the whole window turns 
 | --- | --- |
 | S | Mix, or Sample |
 | N | mix the next song in |
+| , . | the crossfader towards A, towards B |
+| Q | show or hide what comes next |
 | L | loop four beats, or the marked piece |
 | [ ] | the loop half as long, twice as long |
 | I O | the piece begins here, ends here |
@@ -45,6 +50,7 @@ Press **D**, or the record in the bar at the bottom, and the whole window turns 
 
 - **With Soloist**, DJ mode needs System Audio Recording, because the decks play what Opus Play hears of it. It asks the first time.
 - **Mixes of Spotify's songs can be short.** Spotify sends one song at a time, and Soloist no faster than it plays. So the next song begins about a second after you ask for it, and the two overlap only as long as the old one still has sound in hand: a moment early in a song, a few seconds later on. 8, 16 or 32 beats is the most a mix takes. Songs from your Mac are there as a whole, and mix at full length.
+- **BPM and key come from Spotify.** For your own files Opus Play finds the BPM itself, but not the key. Where nobody knows, there is a dash.
 - **Nothing is recorded.** The decks keep about a minute and a half of each of Spotify's songs in memory, never on the disk, and it is gone when you leave.
 
 ## What you need

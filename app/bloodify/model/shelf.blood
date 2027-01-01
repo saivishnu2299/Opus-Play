@@ -24,6 +24,8 @@ pub struct Browse {
     pub text: str = ""
     /// Folders that are open.
     pub open: Set<str> = Set.new()
+    /// No folders: what is in them stands for itself.
+    pub loose: bool = false
 }
 
 /// A line of the sidebar: which thing of `Library.side`, and how deep it stands.
@@ -45,7 +47,7 @@ priv fn Browse.wants(v: Browse, x: Side) -> bool {
 }
 
 /// Whether folders stand as such, or what is in them stands for itself.
-pub fn Browse.flat(v: Browse) -> bool { !(v.kind is .All | .Playlists) || !(v.whose is .Anyone) || !v.text.trim().is_empty() }
+pub fn Browse.flat(v: Browse) -> bool { v.loose || !(v.kind is .All | .Playlists) || !(v.whose is .Anyone) || !v.text.trim().is_empty() }
 
 pub fn Browse.arrange(v: Browse, side: Vec<Side>) -> Vec<Shown> {
     let out: Vec<Shown> = []

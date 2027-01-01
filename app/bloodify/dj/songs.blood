@@ -1,0 +1,523 @@
+/// The songs below the decks: on the left what there is to choose from, in the middle the songs of what is open, with all
+/// that is known of them, and on the right what comes next. Everything in it can be carried: onto a deck, into the line of
+/// what comes next, onto a playlist, and where it may be, to another place in its own list.
+namespace bloodify
+
+pub const DJ_TOP: f32 = 60.0
+pub const DJ_UP: f32 = 400.0
+/// Above each of the three parts a line with its name; above the songs the titles of their columns.
+pub const DJ_HEAD: f32 = 48.0
+pub const DJ_COLS: f32 = 26.0
+pub const DJ_ROW: f32 = 44.0
+pub const DJ_LIST_ROW: f32 = 34.0
+/// Between what the person put in line and what follows from the list that plays.
+pub const DJ_GAP: f32 = 28.0
+
+/// A row in the middle: its song, when it came into its list, its place there, and its key when it stands in line.
+@derive(Copy)
+pub struct DjRow { pub song: u32, pub added_ms: i64 = 0, pub place: u32 = 0, pub key: u64 = 0 }
+
+/// The order of a list here; `by` is a place in `DJ_COLUMNS`, or `OWN` for the list's own.
+@derive(std.Json)
+pub struct DjSort { pub list: str, pub by: u64, pub down: bool = false }
+const OWN: u64 = 99
+pub const DJ_COLUMNS: [Col; 7] = [.Title, .Artist, .Album, .Added, .Length, .Bpm, .Key]
+
+/// Where something can be let go that is dragged. `Line`: into what comes next, before this one. `Row`: before this row of
+/// the playlist that is open. `Into`: on this line of the left part. `Shelf`: before it, in the person's own order.
+@derive(Copy, Eq) pub enum DjPlace { Nowhere, Deck(dj.Side), Tab(DjTab), Line(u64), Row(u64), Into(u64), Shelf(u64) }
+
+// How it is laid out
+
+pub fn State.dj_low(s: State) -> f32 { std.f32.max(s.h - DJ_TOP - DJ_UP, 160.0) }
+pub fn State.dj_lists_w(s: State) -> f32 { if s.w >= 1180.0 { 236.0 } else { 196.0 } }
+/// What comes next stands on the right, unless it is in the middle or was put away. While something is dragged it is there.
+pub fn State.dj_shows_line(s: State) -> bool { !s.dj_in_line() && (s.dj.line_open || s.drag is .Some(d) && d.live) }
+pub fn State.dj_line_w(s: State) -> f32 { if !s.dj_shows_line() { 0.0 } else if s.w >= 1180.0 { 316.0 } else { 262.0 } }
+pub fn State.dj_mid_w(s: State) -> f32 { s.w - s.dj_lists_w() - s.dj_line_w() }
+/// The middle shows what comes next, in full.
+pub fn State.dj_in_line(s: State) -> bool { s.dj.shelf is .Queue && s.dj.list.is_empty() && s.dj.find.trim().is_empty() }
+pub fn State.dj_shows_cards(s: State) -> bool { s.dj.find.trim().is_empty() && s.dj.list.is_empty() && (s.dj.shelf is .Discover) }
+pub fn State.dj_shows_cuts(s: State) -> bool { s.dj.shelf is .Cuts && s.dj.list.is_empty() && s.dj.find.trim().is_empty() }
+/// Where the rows in the middle begin.
+pub fn State.dj_rows_top(s: State) -> f32 { DJ_TOP + DJ_UP + DJ_HEAD + (if s.dj_shows_cards() || s.dj_shows_cuts() { 0.0 } else { DJ_COLS }) }
+
+/// A card with its words.
+pub fn dj_card_h(w: f32) -> f32 { w + 54.0 }
+pub fn State.dj_grid(s: State) -> (u64, f32) {
+    let all = s.dj_mid_w() - 40.0
+    let n = std.num.max((all / 150.0).to_u64(), 2)
+    (n, (all - 16.0 * (n - 1).to_f32()) / n.to_f32())
+}
+
+fn State.dj_most(s: State) -> f32 {
+    let all = if s.dj_shows_cards() {
+        let (n, w) = s.dj_grid()
+        ((s.dj_cards().len() + n - 1) / n).to_f32() * dj_card_h(w)
+    } else if s.dj_shows_cuts() { s.dj.cuts.len().to_f32() * DJ_ROW } else { s.dj_rows_n().to_f32() * DJ_ROW }
+    std.f32.max(all + 16.0 - (s.h - s.dj_rows_top()), 0.0)
+}
+/// No part rolls beyond its ends, also when it or the window has changed.
+fn State.dj_stays(mut s: State) {
+    let room = s.dj_low() - DJ_HEAD
+    s.dj.off = std.f32.clamp(s.dj.off, 0.0, s.dj_most())
+    s.dj.lists_off = std.f32.clamp(s.dj.lists_off, 0.0, std.f32.max(s.dj_lists_n().to_f32() * DJ_LIST_ROW + 12.0 - room, 0.0))
+    s.dj.line_off = std.f32.clamp(s.dj.line_off, 0.0, std.f32.max(s.dj_line_y(s.queue.len()) + 16.0 - room, 0.0))
+}
+
+// On the left
+
+/// A line on the left: one of the four that are always there, or something of the library.
+pub enum DjEntry { Shelf(DjShelf), List(u64) }
+pub const DJ_SHELVES: [DjShelf; 4] = [.Discover, .Liked, .Queue, .Cuts]
+pub fn State.dj_lists_n(s: State) -> u64 { DJ_SHELVES.len() + s.dj.lists.len() }
+pub fn State.dj_entry(s: State, i: u64) -> Option<DjEntry> {
+    if i < DJ_SHELVES.len() { .Some(.Shelf(DJ_SHELVES[i])) } else if i - DJ_SHELVES.len() < s.dj.lists.len() && s.dj.lists[i - DJ_SHELVES.len()] < s.lib.side.len() { .Some(.List(s.dj.lists[i - DJ_SHELVES.len()])) } else { .None }
+}
+pub fn State.dj_entry_list(s: State, i: u64) -> Option<view Side> from { s } { if s.dj_entry(i) is .Some(.List(k)) { s.lib.side.get_view(k) } else { .None } }
+
+/// The playlists and albums of the library, in the order that was chosen here. What lies in folders stands for itself.
+fn State.dj_lists_fresh(mut s: State) {
+    let key = stamp([s.lib.rev, ORDERS.find_index({ x => x == s.dj.by }) ?? 0])
+    if key == s.dj.lists_key { return }
+    s.dj.lists_key = key
+    let b = Browse { by: s.dj.by, loose: true }
+    s.dj.lists = [x.i for x in b.arrange(s.lib.side) if s.lib.side[x.i].uri != LIKED && (sort_of(s.lib.side[x.i].uri) is .Playlist | .Album | .Local)]
+}
+
+// In the middle
+
+/// The list that the middle shows and that can be put in another order, "" for none.
+pub fn State.dj_open_list(s: State) -> str {
+    if !s.dj.find.trim().is_empty() { "" } else if !s.dj.list.is_empty() { s.dj.list.clone() } else if s.dj.shelf is .Liked { LIKED } else { "" }
+}
+/// The order it is in. As long as none was chosen here it is the one of the list's own page.
+pub fn State.dj_sorted(s: State) -> Option<Sorted> {
+    let uri = s.dj_open_list()
+    if uri.is_empty() { .None } else { s.dj_sorted_of(uri) }
+}
+priv fn State.dj_sorted_of(s: State, uri: str) -> Option<Sorted> {
+    if s.dj.sorts.get_cloned(uri) is .Some((by, down)) { return if by < DJ_COLUMNS.len() { .Some(Sorted { by: DJ_COLUMNS[by], down }) } else { .None } }
+    s.sorts.get_cloned(uri)
+}
+
+priv fn State.dj_table_stamp(s: State) -> u64 {
+    let (by, down): (u64, u64) = if s.dj_sorted() is .Some(o) { (DJ_COLUMNS.find_index({ c => c == o.by }) ?? 0, if o.down { 1u64 } else { 0 }) } else { (OWN, 0) }
+    // A queue that lost its first song, as it goes on, has the same last key.
+    let line = if s.dj_in_line() { stamp([s.queue.key, s.queue.len(), s.queue.mine.len(), s.dj.moves, if s.queue.peek(true) is .Some(e) { e.key } else { 0 }]) } else { 0 }
+    let tempos = if by == 5 || by == 6 { s.dj.tempo_rev } else { 0 }
+    stamp([number_of(s.dj.list), match s.dj.shelf { .Discover => 1, .Liked => 2, .Queue => 3, .Cuts => 4 }, s.lib.rev, if s.dj.find.trim().is_empty() { 0 } else { 1 + s.found.songs.len() + number_of(s.found.text) % 1_000_000_007 }, by, down, line, tempos]) | 1
+}
+/// Puts the middle's rows together anew when something of it has changed.
+fn State.dj_table_fresh(mut s: State) {
+    let key = s.dj_table_stamp()
+    if key == s.dj.table_key { return }
+    s.dj.table = s.dj_make_table()
+    s.dj.table_key = key
+}
+/// The middle's rows, in the order that shows.
+pub fn State.dj_table(s: State) -> Vec<DjRow> { if s.dj.table_key == s.dj_table_stamp() { s.dj.table.clone() } else { s.dj_make_table() } }
+/// The songs that the middle shows.
+pub fn State.dj_rows(s: State) -> Vec<u32> { [r.song for r in s.dj_table()] }
+pub fn State.dj_rows_n(s: State) -> u64 { if s.dj.table_key == s.dj_table_stamp() { s.dj.table.len() } else { s.dj_make_table().len() } }
+
+priv fn State.dj_make_table(s: State) -> Vec<DjRow> {
+    if !s.dj.find.trim().is_empty() {
+        // What was found has no day of its own, but may be among the liked ones.
+        let days = s.dj_days([LIKED])
+        return [DjRow { song: n, added_ms: days.get_cloned(n) ?? 0 } for n in s.found.songs]
+    }
+    if s.dj_in_line() {
+        let days = s.dj_days([s.queue.from.clone(), LIKED])
+        let out: Vec<DjRow> = []
+        for part in [s.queue.mine.view_of(), s.queue.rest.view_of()] { for e in part { out.push(DjRow { song: e.song, added_ms: days.get_cloned(e.song) ?? 0, place: e.place.to_u32(), key: e.key }) } }
+        return out
+    }
+    s.dj_ordered(s.dj_open_list(), s.dj_sorted())
+}
+/// The rows of a list, in this order.
+priv fn State.dj_ordered(s: State, uri: str, by: Option<Sorted>) -> Vec<DjRow> {
+    let .Some(l) = s.lib.list(uri) else { return [] }
+    let all = [DjRow { song: l.rows[i].song, added_ms: l.rows[i].added_ms, place: i.to_u32() } for i in 0..l.rows.len()]
+    let .Some(o) = by else { return all }
+    if o.by is .Bpm | .Key {
+        // What nobody knows comes last, whichever way.
+        let xs: Vec<(u64, u32)> = [(if o.by is .Bpm { (s.dj_bpm_of(r.song) * 100.0).to_u64() } else { let k = key_rank(s.dj_key_of(r.song)); if k == 999 { 0 } else { k } }, r.place) for r in all]
+        xs.sort_by { a, b => if (a.0 == 0) != (b.0 == 0) { if a.0 == 0 { .Greater } else { .Less } } else { (if o.down { b.0.cmp(a.0) } else { a.0.cmp(b.0) }).then(a.1.cmp(b.1)) } }
+        return [all[x.1.to_u64()] for x in xs]
+    }
+    [all[i.to_u64()] for i in l.sorted(s.lib.songs, o)]
+}
+/// When each song came into these lists; the first one that has it tells.
+priv fn State.dj_days(s: State, lists: Vec<str>) -> Map<u32, i64> {
+    let days: Map<u32, i64> = Map.new()
+    for u in lists { if s.lib.list(u) is .Some(l) { for r in l.rows { if r.added_ms > 0 && !days.contains(r.song) { days.insert(r.song, r.added_ms) } } } }
+    days
+}
+pub fn State.songs_of(s: State, uri: str) -> Vec<u32> { if s.lib.list(uri) is .Some(l) { [r.song for r in l.rows] } else { [] } }
+/// The same as they stand here: who takes a list from the left plays it in the order that was chosen for it.
+fn State.dj_songs_of(s: State, uri: str) -> Vec<u32> {
+    if uri == s.dj_open_list() { return s.dj_rows() }
+    [r.song for r in s.dj_ordered(uri, s.dj_sorted_of(uri))]
+}
+
+/// What the home page would show.
+pub fn State.dj_cards(s: State) -> Vec<Card> {
+    let all: Vec<Card> = []
+    // Each once, however many shelves have it.
+    let had: Set<str> = Set.new()
+    for c in s.recent { if !had.contains(c.uri) && c.uri != LIKED {
+        had.insert(c.uri.clone())
+        all.push(c.clone())
+    } }
+    for x in s.home { for c in x.cards { if !had.contains(c.uri) && all.len() < 120 {
+        had.insert(c.uri.clone())
+        all.push(c.clone())
+    } } }
+    all
+}
+
+// On the right
+
+/// The one at place `i` of what comes next.
+pub fn Queue.at(q: Queue, i: u64) -> Option<Entry> { if i < q.mine.len() { .Some(q.mine[i]) } else if i - q.mine.len() < q.rest.len() { .Some(q.rest[i - q.mine.len()]) } else { .None } }
+/// How far down the place `i` begins, and which place is that far down.
+pub fn State.dj_line_gap(s: State) -> f32 { if s.queue.rest.is_empty() || s.queue.list_name().is_empty() { 0.0 } else { DJ_GAP } }
+pub fn State.dj_line_y(s: State, i: u64) -> f32 { i.to_f32() * DJ_ROW + (if i >= s.queue.mine.len() { s.dj_line_gap() } else { 0.0 }) }
+fn State.dj_line_at(s: State, y: f32) -> u64 {
+    let mine = s.queue.mine.len().to_f32() * DJ_ROW
+    let y = if y > mine { std.f32.max(y - s.dj_line_gap(), mine) } else { y }
+    (std.f32.max(y, 0.0) / DJ_ROW).to_u64()
+}
+/// How long all of it lasts.
+pub fn State.dj_line_ms(s: State) -> u64 {
+    let sum: u64 = 0
+    for part in [s.queue.mine.view_of(), s.queue.rest.view_of()] { for e in part { sum += s.lib.songs.get(e.song).ms } }
+    sum
+}
+
+/// Puts songs, or what stands in line already, before the one at place `i`.
+fn State.dj_line_up(mut s: State, songs: Vec<u32>, keys: Vec<u64>, i: u64) {
+    let keys = keys.clone()
+    if keys.is_empty() {
+        let first = s.queue.key + 1
+        s.queue.add(songs)
+        keys = [k for k in first..=s.queue.key]
+        // They stand at the end of the person's own now, and the places behind those have moved.
+        s.queue.place_at(keys, std.num.min(i, s.queue.len() - keys.len()), true)
+    } else { s.queue.place_at(keys, i, false) }
+    s.dj.moves += 1
+    s.dj_restage()
+}
+/// What lies on the other deck only because it was the next one gives way to what is the next one now.
+priv fn State.dj_restage(mut s: State) {
+    let side = s.dj.next()
+    if s.dj.deck(side).playing || s.dj.mixing is .Some(_) { return }
+    if s.queue.peek(true) is .None && s.dj.of(side).staged {
+        s.dj.load[side.index()] = DjLoad.new()
+        s.dj.does.push(.Eject(side))
+    }
+}
+
+// By hand
+
+/// What can be dragged: songs, cuts, and whole lists by their cards or their lines.
+priv fn State.dj_grab(mut s: State, from: DjFrom, x: f32, y: f32, clicks: u32) {
+    s.drag = .None
+    s.dj.drag_cut = .None
+    // The second press counts on the row that had the first: a card pressed twice has opened, and another row is there.
+    let same = s.dj.pressed == .Some(from)
+    s.dj.pressed = .Some(from)
+    let d = Drag { x, y, x0: x, y0: y, clicks: if same { clicks } else { 1 } }
+    match from {
+        .List(i) => {
+            if s.dj_entry_list(i) is .Some(l) {
+                d.list = l.uri.clone()
+                d.label = l.name.clone()
+            } else if i < DJ_SHELVES.len() {
+                if DJ_SHELVES[i] is .Liked {
+                    d.list = LIKED
+                    d.label = "Liked Songs"
+                } else {
+                    d.keys = []
+                    d.marks = ["shelf"]
+                }
+            } else { return }
+        }
+        .Line(i) => {
+            let .Some(e) = s.queue.at(i) else { return }
+            d.songs = [e.song]
+            d.keys = [e.key]
+            d.label = s.lib.songs.get(e.song).name.clone()
+        }
+        .Row(row) => {
+            if s.dj_shows_cards() {
+                let cards = s.dj_cards()
+                if row >= cards.len() { return }
+                d.list = cards[row].uri.clone()
+                d.label = cards[row].name.clone()
+                s.drag = .Some(d)
+                return
+            }
+            if s.dj_shows_cuts() {
+                if row >= s.dj.cuts.len() { return }
+                let c = s.dj.cuts[row].clone()
+                let .Some(n) = s.lib.songs.find(c.uri) else { return }
+                d.songs = [n]
+                s.dj.drag_cut = .Some(c)
+            } else {
+                let rows = s.dj_table()
+                if row >= rows.len() { return }
+                d.songs = [rows[row].song]
+                if s.dj_in_line() { d.keys = [rows[row].key] } else if s.dj_sorted() is .None && s.lib.list(s.dj_open_list()) is .Some(l) && l.can_edit && rows[row].place.to_u64() < l.rows.len() {
+                    d.from = l.uri.clone()
+                    d.marks = [l.rows[rows[row].place.to_u64()].mark.clone()]
+                }
+            }
+            d.label = s.lib.songs.get(d.songs[0]).name.clone()
+            s.dj.row = .Some(row)
+        }
+    }
+    s.drag = .Some(d)
+}
+
+/// What is under the pointer while something is dragged. The decks are wide: a half of the window each.
+pub fn State.dj_place(s: State, d: Drag) -> DjPlace {
+    if d.y < 0.0 || d.x < 0.0 || d.x > s.w || d.y > s.h { return .Nowhere }
+    if d.y < DJ_TOP {
+        let x = d.x - s.w * 0.5
+        return if x < -75.0 || x > 75.0 { .Nowhere } else if x < -13.0 { .Tab(.Mix) } else { .Tab(.Sample) }
+    }
+    if d.y < DJ_TOP + DJ_UP { return .Deck(if d.x < s.w * 0.5 { .A } else { .B }) }
+    let down = d.y - DJ_TOP - DJ_UP - DJ_HEAD
+    if d.x < s.dj_lists_w() {
+        let y = down + s.dj.lists_off
+        if y < 0.0 { return .Nowhere }
+        let i = (y / DJ_LIST_ROW).to_u64()
+        if !d.list.is_empty() {
+            // Only the person's own order can be changed, and only what has a place in it.
+            let to = (y / DJ_LIST_ROW + 0.5).to_u64()
+            return if s.dj.by is .Custom && to >= DJ_SHELVES.len() && to <= s.dj_lists_n() && s.lib.side.any({ x => x.uri == d.list && x.ordered() }) { .Shelf(to) } else { .Nowhere }
+        }
+        if i < DJ_SHELVES.len() { return if (DJ_SHELVES[i] is .Queue) && d.keys.is_empty() && !s.dj_drags_cut() { .Line(s.queue.len()) } else { .Nowhere } }
+        return if s.dj_entry_list(i) is .Some(l) && l.mine && !s.dj_drags_cut() { .Into(i) } else { .Nowhere }
+    }
+    if s.dj_drags_cut() { return .Nowhere }
+    if s.dj_shows_line() && d.x >= s.w - s.dj_line_w() {
+        if down < 0.0 { return .Line(if d.keys.is_empty() { s.queue.mine.len() } else { 0 }) }
+        let y = down + s.dj.line_off
+        let i = s.dj_line_at(y)
+        let to = if y - s.dj_line_y(i) > DJ_ROW * 0.5 { i + 1 } else { i }
+        return .Line(std.num.min(to, s.queue.len()))
+    }
+    let y = d.y - s.dj_rows_top()
+    if y < 0.0 || s.dj_shows_cards() || s.dj_shows_cuts() { return .Nowhere }
+    let to = std.num.min(((y + s.dj.off) / DJ_ROW + 0.5).to_u64(), s.dj_rows_n())
+    if s.dj_in_line() { return .Line(to) }
+    if !d.from.is_empty() && d.from == s.dj_open_list() { .Row(to) } else { .Nowhere }
+}
+pub fn State.dj_drags_cut(s: State) -> bool { s.dj.drag_cut is .Some(_) }
+
+/// The first song of a list goes on the deck, and in Mix the others follow it.
+fn State.dj_give_list(mut s: State, uri: str, place: DjPlace, t: u64, mut cmds: ui.Cmds<Msg>) {
+    if !(place is .Deck(_) | .Line(_)) { return }
+    let songs = [n for n in s.dj_songs_of(uri) if s.lib.songs.get(n).blocked.is_empty()]
+    if songs.is_empty() {
+        s.dj.list_due = .Some((uri.clone(), place, t))
+        s.asks.push(.List(uri.clone()))
+        return
+    }
+    s.dj.list_due = .None
+    let side: dj.Side = match place {
+        .Deck(side) => side
+        .Line(i) => {
+            s.dj_line_up(songs, [], i)
+            s.say("${count_songs(songs.len())} added to what comes next", .Plain, mut cmds)
+            return
+        }
+        _ => return
+    }
+    let first = songs[0]
+    if songs.len() > 1 && (s.dj.tab is .Mix) {
+        s.queue.play_next(songs[1..songs.len()].to_vec())
+        s.say("Its other songs come next", .Plain, mut cmds)
+    }
+    s.dj_give(side, first, .None, mut cmds)
+}
+priv fn count_songs(n: u64) -> str { songs(n) }
+
+/// Its songs may be known by now.
+fn State.dj_list_comes(mut s: State, t: u64, mut cmds: ui.Cmds<Msg>) {
+    let .Some((uri, place, since)) = s.dj.list_due.clone() else { return }
+    if s.songs_of(uri).any({ n => s.lib.songs.get(n).blocked.is_empty() }) { s.dj_give_list(uri, place, since, mut cmds) } else if t - since > 12_000_000_000 {
+        s.dj.list_due = .None
+        s.say("There is nothing in it that can be played", .Grave, mut cmds)
+    }
+}
+
+fn State.dj_drag_to(mut s: State, x: f32, y: f32, t: u64, mut cmds: ui.Cmds<Msg>) {
+    let held = std.mem.replace(mut s.drag, .None)
+    if move held is .Some(d) {
+        d.live = d.live || (!d.songs.is_empty() || !d.list.is_empty()) && std.f32.abs(x - d.x0) + std.f32.abs(y - d.y0) > DRAG_FROM
+        d.x = x
+        d.y = y
+        let live = d.live
+        s.drag = .Some(d)
+        let place = if live && s.drag is .Some(d) { s.dj_place(d) } else { DjPlace.Nowhere }
+        // The other view opens under what is held over its name.
+        if place is .Tab(tab) && s.dj.tab != tab { s.dj_on_(.Tab(tab), t, mut cmds) }
+        if live { s.dj_rolls(x, y) }
+    }
+}
+/// What is held near the upper or lower end of a part that is longer than there is room for rolls it.
+priv fn State.dj_rolls(mut s: State, x: f32, y: f32) {
+    let top = DJ_TOP + DJ_UP + DJ_HEAD
+    let by = if y > s.h - 30.0 { 9.0f32 } else if y > top - 6.0 && y < top + 22.0 { -9.0f32 } else { 0.0 }
+    if by == 0.0 { return }
+    if x < s.dj_lists_w() { s.dj.lists_off += by } else if x > s.w - s.dj_line_w() { s.dj.line_off += by } else { s.dj.off += by }
+    s.dj_stays()
+}
+
+fn State.dj_let_go(mut s: State, x: f32, y: f32, t: u64, mut cmds: ui.Cmds<Msg>) {
+    let .Some(was) = s.drag else { return }
+    let d = was.clone()
+    d.x = x
+    d.y = y
+    let place = if d.live { s.dj_place(d) } else { DjPlace.Nowhere }
+    s.drag = .None
+    let from = s.dj.pressed
+    // A press right after something was carried is a first one again.
+    if d.live { s.dj.pressed = .None }
+    if from is .Some(.List(i)) && !d.live {
+        // A press opens it, two play it from its first song on.
+        if i < DJ_SHELVES.len() { s.dj_on_(.Shelf(DJ_SHELVES[i]), t, mut cmds) } else if d.clicks == 2 { s.dj_plays_list(d.list, t, mut cmds) } else { s.dj_on_(.Open(d.list.clone()), t, mut cmds) }
+        return
+    }
+    if !d.list.is_empty() {
+        if !d.live { s.dj_on_(.Open(d.list.clone()), t, mut cmds) } else if place is .Shelf(i) { s.dj_shelves(d.list, i, mut cmds) } else { s.dj_give_list(d.list.clone(), place, t, mut cmds) }
+        return
+    }
+    if d.songs.is_empty() { return }
+    let n = d.songs[0]
+    let cut = s.dj.drag_cut.clone()
+    if !d.live {
+        // As everywhere: twice plays it.
+        if d.clicks == 2 {
+            if cut is .Some(c) { s.dj_cut(c.clone(), mut cmds) } else if s.dj.tab is .Sample { s.dj_on_(.Sample(n), t, mut cmds) } else if d.keys.is_empty() { s.dj_on_(.Now(n), t, mut cmds) } else { s.dj_on_(.LineNow(d.keys[0]), t, mut cmds) }
+        }
+        return
+    }
+    match place {
+        .Deck(side) => {
+            // From the queue it goes there, and isn't left behind to come once more.
+            if s.lib.songs.get(n).blocked.is_empty() && !d.keys.is_empty() { s.queue.remove(d.keys) }
+            if cut is .Some(c) && s.dj_cut_here(side, n, c) { return }
+            s.dj_give(side, n, cut, mut cmds)
+        }
+        .Line(i) => s.dj_line_up([n], d.keys, i)
+        .Row(i) => if s.lib.list(d.from) is .Some(l) {
+            let before = if i < l.rows.len() { l.rows[i].mark.clone() } else { "" }
+            if !d.marks.contains(before) { s.change(.Move { list: d.from.clone(), marks: d.marks.clone(), before }, "", mut cmds) }
+        }
+        .Into(i) => if s.dj_entry_list(i) is .Some(l) {
+            let uri = l.uri.clone()
+            s.add_to(uri, [n], mut cmds)
+        }
+        .Tab(_) | .Nowhere | .Shelf(_) => {}
+    }
+}
+
+priv fn State.dj_folder_of(s: State, uri: str) -> str { if s.lib.side.find_index({ x => x.uri == uri }) is .Some(k) { s.lib.side[k].inside.clone() } else { "" } }
+
+/// A playlist or an album goes to another place in the person's own order.
+priv fn State.dj_shelves(mut s: State, uri: str, i: u64, mut cmds: ui.Cmds<Msg>) {
+    let name = if s.lib.side.find_index({ x => x.uri == uri }) is .Some(k) { s.lib.side[k].name.clone() } else { return }
+    let put: Put = if s.dj_entry_list(i) is .Some(x) && x.ordered() && x.pinned == 0 { if x.uri == uri { return } else { .Before(x.uri.clone()) } } else if i > DJ_SHELVES.len() && s.dj_entry_list(i - 1) is .Some(x) && x.ordered() { if x.uri == uri { return } else { .After(x.uri.clone()) } } else { return }
+    // Folders don't show here, but the order is the library's own: beside something in one it goes into that.
+    let beside = match put { .Before(u) | .After(u) | .Inside(u) => u.clone(), _ => "" }
+    let into = if s.dj_folder_of(beside) != s.dj_folder_of(uri) { s.dj_folder_of(beside) } else { "" }
+    let says = if into.is_empty() { "Moved $name" } else { "Moved $name into ${s.name_of(into)}" }
+    s.change(.Arrange { what: uri.clone(), put }, says, mut cmds)
+}
+
+/// The whole list, from its first song on, in the order that it has here.
+priv fn State.dj_plays_list(mut s: State, uri: str, t: u64, mut cmds: ui.Cmds<Msg>) {
+    let songs = s.dj_songs_of(uri)
+    if songs.is_empty() {
+        on(mut s, .PlayList { uri: uri.clone(), mixed: false }, mut cmds)
+        return
+    }
+    let name = if s.lib.list(uri) is .Some(l) { l.name.clone() } else { "" }
+    s.queue.start(uri, name, songs, .Some(0))
+    s.dj.moves += 1
+    s.dj_starts(mut cmds)
+    let _ = t
+}
+
+// What was pressed
+
+/// The messages that are about the songs below. Answers whether it was one.
+fn State.dj_low_on(mut s: State, m: DjMsg, t: u64, mut cmds: ui.Cmds<Msg>) -> bool {
+    match m {
+        .Grab { from, x, y, clicks } => s.dj_grab(from, x, y, clicks)
+        .Scroll { part, by } => {
+            match part { .Lists => s.dj.lists_off += by, .Songs => s.dj.off += by, .Line => s.dj.line_off += by }
+            s.dj_stays()
+        }
+        .SortBy(col) => {
+            let uri = s.dj_open_list()
+            if uri.is_empty() { return true }
+            let to = if sorted_next(s.dj_sorted(), col) is .Some(o) { (DJ_COLUMNS.find_index({ c => c == o.by }) ?? 0, o.down) } else { (OWN, false) }
+            s.dj.sorts.insert(uri, to)
+            s.dj.row = .None
+            s.dj.off = 0.0
+            s.dj.rev += 1
+        }
+        .ByMenu => {
+            s.dj.by_open = !s.dj.by_open
+            s.dj.lists_off = 0.0
+        }
+        .By(by) => {
+            s.dj.by = by
+            s.dj.by_open = false
+            s.dj.lists_off = 0.0
+            s.dj.rev += 1
+        }
+        .LineOpen => {
+            // In the middle it is more than put away: there it is left.
+            if s.dj_in_line() { s.dj_on_(.Shelf(.Liked), t, mut cmds) } else { s.dj.line_open = !s.dj.line_open }
+            s.dj.rev += 1
+        }
+        .LineAdd(n) => {
+            s.queue.add([n])
+            s.dj.moves += 1
+            s.say("Added to what comes next", .Plain, mut cmds)
+        }
+        .LineGone(key) => {
+            s.queue.remove([key])
+            s.dj.moves += 1
+            s.dj_restage()
+        }
+        .LineClear => {
+            s.queue.clear()
+            s.queue.rest = []
+            s.dj.moves += 1
+            s.dj_restage()
+        }
+        .PlayAll => if !s.dj_open_list().is_empty() { s.dj_plays_list(s.dj_open_list(), t, mut cmds) }
+        .LineMix => {
+            // Once, and for what stands there: the list that plays keeps its order.
+            s.queue.shuffle_rest()
+            s.dj.moves += 1
+        }
+        .LineNow(key) => {
+            let e = s.queue.mine.find({ e => e.key == key }) ?? (s.queue.rest.find({ e => e.key == key }) ?? return true)
+            if !s.lib.songs.get(e.song).blocked.is_empty() { return true }
+            s.queue.place_at([key], 0, false)
+            s.dj.moves += 1
+            s.dj_on_(.Now(e.song), t, mut cmds)
+        }
+        _ => return false
+    }
+    true
+}

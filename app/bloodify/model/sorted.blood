@@ -2,7 +2,8 @@
 namespace bloodify
 
 @derive(Copy, Eq)
-pub enum Col { Title, Artist, Album, Added, Length }
+pub enum Col { Title, Artist, Album, Added, Length, Bpm, Key }
+/// Those that a list knows by itself. How fast a song goes and in which key only the decks' list shows (`dj/songs.blood`).
 pub const COLS: [Col; 5] = [.Title, .Artist, .Album, .Added, .Length]
 
 @derive(Copy, Eq)
