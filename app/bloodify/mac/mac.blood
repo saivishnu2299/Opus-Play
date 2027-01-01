@@ -51,8 +51,8 @@ pub extern service MacWindow {
     /// Tells the other Bloodify on this Mac that this one plays now.
     fn playing() = "bl_playing"
     /// The line and the clock of the song that plays, above the window's picture: 1 the line, 2 the clock. Asks for the
-    /// window's attention once, in `wake` ms; 0 for never.
-    fn line(what: i32, at: f64, total: f64, wake: f64, zoom: f64, font: [u8]) = "bl_line"
+    /// window's attention once, in `wake` ms; 0 for never. The clock begins `off` points from the right edge.
+    fn line(what: i32, at: f64, total: f64, wake: f64, zoom: f64, off: f64, font: [u8]) = "bl_line"
     fn pointer_up() -> f64 = "bl_pointer_up"
     fn resources(mut out: [u8]) -> u64 = "bl_resources"
     fn memory() -> f64 = "bl_memory"

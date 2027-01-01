@@ -39,6 +39,7 @@ pub shareable extern service Hand {
     fn dock() = "brt_dock"
     fn shown() -> i32 = "brt_shown"
     fn line() -> i32 = "brt_line"
+    fn clock() -> f64 = "brt_clock"
     /// The mini player, when it is open: how wide and high, and how much shows of each of its buttons.
     fn mini(mut out: [f64]) -> i32 = "brt_mini"
     /// A controller that isn't there says something; with 0 it only gets plugged in.

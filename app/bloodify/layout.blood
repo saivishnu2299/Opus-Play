@@ -107,6 +107,25 @@ pub fn shelf_height(w: f32, n: u64, all: bool) -> f32 {
 pub fn State.side_w(s: State) -> f32 { if s.side_small || s.w - s.side_wide < PAGE_LEAST { SIDE_SMALL } else { s.side_wide } }
 /// A window as narrow as a pane beside something else: one thing at a time, and the player's most needed buttons.
 pub fn State.slim(s: State) -> bool { s.w < 860.0 }
+/// How wide the two ends of the player's bar are, the song's and the buttons'; between them is what plays and stops.
+pub fn State.bar_side(s: State) -> f32 {
+    if s.slim() { if s.w >= 560.0 { (s.w - 146.0) * 0.5 } else { std.f32.max(s.w - 212.0, 100.0) } } else { (s.w - 250.0) * 0.5 }
+}
+/// How wide the buttons at its right end are, from the first one to the window's edge, without the volume's line: each 36,
+/// and 2 between all that stands there.
+fn State.bar_signs(s: State) -> f32 { (if s.in_panel { 5.0 } else { 6.0 }) * 38.0 + 58.0 }
+/// The volume's line: shorter where there is little room, and 0 where there is none for it.
+pub fn State.bar_volume(s: State) -> f32 {
+    let room = s.bar_side() - s.bar_signs() - 2.0
+    if room < 44.0 { 0.0 } else { std.f32.min(room, 92.0) }
+}
+/// How far from the window's right edge the song's clock begins, `CLOCK_W` wide; 0 where it has no room: the line above tells
+/// the place too. The window draws it there, and while a song plays a layer of macOS (`bl_line`).
+pub fn State.bar_clock(s: State) -> f32 {
+    let from = s.bar_signs() + 94.0 + 12.0 + CLOCK_W
+    if s.slim() || s.bar_side() < from { 0.0 } else { from }
+}
+pub const CLOCK_W: f32 = 116.0
 /// Where there is no room beside the page the queue, the lyrics and the song's panel take its place; the panel is open from the
 /// start, so only when it was asked for there.
 pub fn State.right_alone(s: State) -> bool {

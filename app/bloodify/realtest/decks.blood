@@ -26,6 +26,7 @@ fn Run.decks(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand, std.s
         3 => {
             r.says("a song plays", s.play.on && s.play.at_ms > 1000, "${s.play.on} ${s.play.at_ms} ${s.play.trouble}")
             r.says("its line runs along the window", Hand.line() == 1, "no line")
+            r.says("its clock lies beside the buttons, not over them", close_to(Hand.clock(), 392.0, 1.5), "it ends ${Hand.clock()} from the edge, they begin at 380")
             r.goal = s.play.at_ms
             r.at = ms
             Hand.key("d", 2, 0)

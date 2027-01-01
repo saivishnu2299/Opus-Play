@@ -513,6 +513,13 @@ int32_t brt_line(void) {
     for (CALayer *x = l; x; x = x.superlayer) if (x.hidden || x.opacity == 0) return 0;
     return 1;
 }
+// How far from the window's right edge the clock that macOS draws ends; -1 when it doesn't show.
+double brt_clock(void) {
+    CALayer *l = named(g_w.contentView.layer, @"clock");
+    if (!l) return -1;
+    for (CALayer *x = l; x; x = x.superlayer) if (x.hidden || x.opacity == 0) return -1;
+    return l.superlayer.bounds.size.width - CGRectGetMaxX(l.frame);
+}
 // What macOS draws above the window's picture, as a picture.
 void brt_layers(const uint8_t *path, uint64_t n) {
     @autoreleasepool {

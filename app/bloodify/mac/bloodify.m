@@ -791,7 +791,7 @@ void bl_busy(int32_t on) {
 // GPU's memory for us. So the two things that move by themselves, the line and the clock, lie above it in layers of their
 // own, and a timer here moves them. The window is only drawn when something else changes.
 
-static struct { CALayer *all, *on, *knob, *time; CAGradientLayer *fade; CTFontRef font; dispatch_source_t timer; double at, total, zoom, wake; uint64_t since; int32_t what; long shown; } g_line;
+static struct { CALayer *all, *on, *knob, *time; CAGradientLayer *fade; CTFontRef font; dispatch_source_t timer; double at, total, zoom, off, wake; uint64_t since; int32_t what; long shown; } g_line;
 
 static double lin(double c) { return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4); }
 static double unlin(double c) { return c <= 0.0031308 ? c * 12.92 : 1.055 * pow(c, 1 / 2.4) - 0.055; }
@@ -854,7 +854,7 @@ static void line_look(void) {
         g_line.knob.cornerRadius = r / 2;
         g_line.time.hidden = !(g_line.what & 2);
         size_t w = (size_t)lround(116 * z * k), h = (size_t)lround(21 * z * k);
-        g_line.time.frame = CGRectMake(round((W - 432 * z) * k) / k, up(42.5, 21), w / k, h / k);
+        g_line.time.frame = CGRectMake(round((W - g_line.off * z) * k) / k, up(42.5, 21), w / k, h / k);
         long now = (long)(at / 1000) * 100000 + (long)(g_line.total / 1000);
         if ((g_line.what & 2) && now != g_line.shown) {
             g_line.shown = now;
@@ -869,8 +869,8 @@ static void line_look(void) {
     }
 }
 
-// What the layers show: 1 the line, 2 the clock, 0 nothing. In `wake` ms the window wants to be asked again.
-void bl_line(int32_t what, double at, double total, double wake, double zoom, const uint8_t *font, uint64_t n) {
+// What the layers show: 1 the line, 2 the clock, `off` points from the right edge, 0 nothing. In `wake` ms the window wants to be asked again.
+void bl_line(int32_t what, double at, double total, double wake, double zoom, double off, const uint8_t *font, uint64_t n) {
     if (!g_line.all) {
         if (!what) return;
         CALayer *home = nil;
@@ -893,6 +893,7 @@ void bl_line(int32_t what, double at, double total, double wake, double zoom, co
         }
         g_line.fade.colors = mix;
         g_line.on.name = @"line";
+        g_line.time.name = @"clock";
         g_line.fade.startPoint = CGPointMake(0, 0.5);
         g_line.fade.endPoint = CGPointMake(1, 0.5);
         g_line.knob.backgroundColor = rgb(0xff3550);
@@ -913,7 +914,7 @@ void bl_line(int32_t what, double at, double total, double wake, double zoom, co
     }
     if (zoom != g_line.zoom) g_line.shown = -1;
     bool runs = g_line.what || g_line.wake > 0, shall = what || wake > 0;
-    g_line.what = what; g_line.at = at; g_line.total = total; g_line.wake = wake; g_line.zoom = zoom;
+    g_line.what = what; g_line.at = at; g_line.total = total; g_line.wake = wake; g_line.zoom = zoom; g_line.off = off;
     g_line.since = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     if (runs != shall) dispatch_source_set_timer(g_line.timer, shall ? dispatch_time(DISPATCH_TIME_NOW, 0) : DISPATCH_TIME_FOREVER, shall ? 250 * NSEC_PER_MSEC : DISPATCH_TIME_FOREVER, 25 * NSEC_PER_MSEC);
     g_line.all.hidden = !what;
