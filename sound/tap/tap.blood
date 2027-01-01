@@ -122,6 +122,8 @@ pub enum Capture {
 
 pub fn CaptureCheck.open(own_pid: i32) -> CaptureCheck needs { Mac } fails { Error } {
     let hum = Speaker.open(ROOM)?
+    // It has to sound, or there is nothing to be heard; also while songs go to the decks.
+    hum.own()
     hum.resume()
     let tap = try { tap_on(own_pid, false)? } catch { e => {
         hum.close()

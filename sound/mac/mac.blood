@@ -20,6 +20,7 @@ pub shareable extern service Mac {
     priv fn speaker_pull(s: u64, mut out: [f32], at_ns: u64) = "sm_speaker_pull"
     priv fn speaker_unplug(s: u64) = "sm_speaker_unplug"
     priv fn speaker_guest(s: u64, guest: u64) = "sm_speaker_guest"
+    priv fn speaker_own(s: u64) = "sm_speaker_own"
     priv fn speaker_lend(s: u64, ticket: u64, frame: u64) = "sm_speaker_lend"
 
     priv fn lend(on: u8) = "sm_lend"

@@ -18,6 +18,15 @@ test "a lent speaker keeps still, and its samples come out with their notes" {
         assert got >= 3000 && out[(got - 1) * 2] == first[7998]
         assert lent_read(mut out) is .Note(.Here { ticket: 7, .. })
         assert lent_read(mut out) is .Nothing
+        // A speaker that keeps to itself goes on sounding.
+        let own = Speaker.silent(ROOM)?
+        defer own.close()
+        own.own()
+        own.resume()
+        assert own.write(first) == 4000
+        assert lent_read(mut out) is .Nothing
+        own.pull(mut heard, 0)
+        assert heard[1998] > 0.0
         s.note(.From { ticket: 8, frame: 100 })
         assert s.write(first) == 4000
         s.finish()

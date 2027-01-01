@@ -64,5 +64,8 @@ pub fn lent_read(mut out: [f32]) -> Lent needs { Mac } {
     }
 }
 
+/// What is written to this speaker is never lent: it isn't a song.
+pub fn Speaker.own(s: Speaker) needs { Mac } { Mac.speaker_own(s.handle) }
+
 /// Lets `guest`, the address of an `sm_guest` in C, add its sound to this speaker's. 0 takes it away.
 pub fn Speaker.guest(s: Speaker, guest: u64) needs { Mac } { Mac.speaker_guest(s.handle, guest) }

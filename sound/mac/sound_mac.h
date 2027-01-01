@@ -50,6 +50,7 @@ void sm_speaker_unplug(struct sm_speaker *s);
 // Somebody else's sound on top, called in the callback; `volume` is the speaker's. It has to be as careful as `render`.
 typedef void (*sm_guest)(void *none, float *out, uint32_t frames, uint64_t at_ns, float volume) REALTIME;
 void sm_speaker_guest(struct sm_speaker *s, uint64_t guest);
+void sm_speaker_own(struct sm_speaker *s); // what is written to it is never lent
 void sm_speaker_lend(struct sm_speaker *s, uint64_t ticket, uint64_t frame); // `frame` of the song is heard now
 
 // lend.c: what is written to any speaker, for somebody else

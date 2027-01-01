@@ -64,6 +64,8 @@ priv linear struct Solo {
     passed_at: u64 = 0
     nth: u64 = 0
     turn: u64 = 1_000_000_000_000
+    /// It is to play into the decks, which hear it only once it is tapped: it begins then, so that they have it from its start.
+    waits: bool = false
     /// When the song was over, while the last of it is on its way here still. For whom it is lent to.
     ending: u64 = 0
 }
@@ -178,9 +180,10 @@ priv fn Solo.play(mut p: Solo) needs { SoloWorld } {
     p.sought = .None
     p.asked = std.sys.Clock.now()
     p.before = p.s.now().uri
-    if p.s.state() is .Off { p.s.start() }
-    p.s.play(p.uri)
     p.ending = 0
+    p.waits = sound.is_lent() && (p.tap is .None) && p.hears != .No
+    if p.s.state() is .Off || p.waits && (p.s.state() is .Resting) { p.s.start() }
+    if !p.waits { p.s.play(p.uri) }
     sound.note(.About { ticket: p.ticket, frame: p.from_ms * 441 / 10 })
 }
 
@@ -390,6 +393,10 @@ priv fn Solo.look(mut p: Solo, news: std.sync.Channel<News>, told: std.sync.Chan
         if move c is .Some(x) { sound.CaptureCheck.close(move x) }
     }
     p.hear(ring)
+    if p.waits && ((p.tap is .Some(_)) || p.hears is .No) {
+        p.waits = false
+        if p.on && !p.uri.is_empty() { p.play() }
+    }
     p.arrive()
     if p.ending > 0 && std.sys.Clock.now() - p.ending > 400_000_000 {
         p.ending = 0

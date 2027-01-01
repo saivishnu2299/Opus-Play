@@ -65,6 +65,7 @@ struct sm_speaker {
     _Atomic float volume;
     _Atomic uint64_t floor; // the latest answer of `heard`
     _Atomic uint64_t lent;  // frames somebody else took since the last flush, see lend.c
+    bool own;               // never lent: it sounds whatever happens
     _Atomic(sm_guest) guest; // adds its own sound
 
     // The callback's side.
@@ -297,8 +298,10 @@ struct sm_speaker *sm_speaker_new(uint64_t room) {
     return s;
 }
 
+void sm_speaker_own(struct sm_speaker *s) { s->own = true; }
+
 uint64_t sm_speaker_write(struct sm_speaker *s, const float *in, size_t samples) {
-    if (sm_lent()) {
+    if (sm_lent() && !s->own) {
         uint64_t took = sm_lend_write(in, samples / 2, 2 * RATE);
         atomic_fetch_add_explicit(&s->lent, took, memory_order_relaxed);
         return took;
@@ -333,7 +336,7 @@ void sm_speaker_flush(struct sm_speaker *s) {
 }
 
 void sm_speaker_finish(struct sm_speaker *s) {
-    if (sm_lent()) sm_lend_note(0, 0, SM_NOTE_OVER);
+    if (sm_lent() && !s->own) sm_lend_note(0, 0, SM_NOTE_OVER);
     s->last = atomic_load_explicit(&s->written, memory_order_relaxed);
 }
 
@@ -388,7 +391,7 @@ void sm_speaker_state(struct sm_speaker *s, uint64_t now, struct sm_speaker_stat
     out->error = s->error;
     out->playing = s->playing;
     out->unplugged = s->unplugged;
-    if (sm_lent()) {
+    if (sm_lent() && !s->own) {
         // As if it were heard at once: what becomes of it is theirs to know.
         out->heard = s->lent;
         out->queued = 1;
