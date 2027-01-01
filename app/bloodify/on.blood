@@ -515,6 +515,7 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
             s.focused = focused
             s.scroll_to(s.off())
             s.side_scroll = std.f32.min(s.side_scroll, s.side_most())
+            if s.dj.on { s.dj_stays() }
         }
         .Fullscreen => s.wishes.push(.Fullscreen)
         .Drag(twice) => s.wishes.push(if twice { .ZoomWindow } else { .DragWindow })

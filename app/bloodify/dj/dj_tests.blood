@@ -160,3 +160,53 @@ test "a song that plays as fast as it comes gives the stream away when the next 
     s.dj_flow(6_000_000_000)
     assert s.dj.stream is .Some(x) && (x.side is .B)
 }
+
+test "while another device has Spotify the decks begin nothing by themselves" {
+    let s = at_decks()
+    let c = ui.Cmds.new<Msg>()
+    s.dj_on_(.Load(.A, 1), 1, mut c)
+    s.dj_flow(1)
+    s.dj.look[0] = dj.Deck { song: s.dj.of(.A).ticket, playing: true, loaded: true, pos: 441_000.0, hi: 1_000_000.0 }
+    let was = s.dj.look.clone()
+    s.dj_told(.Elsewhere(false), 2, mut c)
+    assert s.dj.stream is .None
+    // Near the end of the song, and then at it.
+    let end = s.dj.of(.A).total.to_f64()
+    s.dj.look[0] = dj.Deck { pos: end - 44_100.0, hi: end, whole: true, ..s.dj.look[0] }
+    s.dj_has_enough(.A)
+    s.dj_goes(was, 3, mut c)
+    s.dj_flow(3)
+    assert s.dj.stream is .None && !s.dj.is_mixing() && s.dj.of(.B).ticket == 0
+    // A press has it back.
+    s.dj_on_(.Mix, 4, mut c)
+    s.dj_flow(4)
+    assert s.dj.stream is .Some(x) && (x.side is .B)
+}
+
+test "the list below stays within its ends, and Return does what its view is for" {
+    let s = at_decks()
+    let c = ui.Cmds.new<Msg>()
+    s.dj.shelf = .Liked
+    s.dj_on_(.Scroll(1e6), 1, mut c)
+    let most = s.dj.off
+    assert most > 0.0
+    s.dj_on_(.Find("x"), 1, mut c)
+    assert s.dj.off == 0.0
+    s.dj_on_(.Find(""), 1, mut c)
+    s.dj_on_(.Scroll(1e6), 1, mut c)
+    on(mut s, .Resized { w: s.w, h: s.h + 200.0, focused: true, scale: 2.0 }, mut c)
+    assert std.f32.abs(s.dj.off - (most - 200.0)) < 0.5
+    // In Mix it is the next one, in Sample the one to cut, and of the cuts the one that goes round.
+    s.dj.row = .Some(3)
+    let n = s.dj_rows()[3]
+    s.dj_on_(.Choose, 1, mut c)
+    assert s.queue.peek(true) is .Some(e) && e.song == n
+    s.dj.tab = .Sample
+    s.dj_on_(.Choose, 1, mut c)
+    assert s.dj_song(s.dj.at) is .Some(x) && x.uri == s.lib.songs.get(n).uri
+    let x = s.lib.songs.get(4)
+    s.dj.cuts = [Cut { uri: x.uri.clone(), name: x.name.clone(), from: 441_000, to: 529_200 }]
+    s.dj_on_(.Shelf(.Cuts), 1, mut c)
+    s.dj_on_(.Choose, 1, mut c)
+    assert s.dj.of(s.dj.at).song == 4 && (s.dj.tab is .Sample)
+}

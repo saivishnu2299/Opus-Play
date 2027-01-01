@@ -192,6 +192,12 @@ test "a controller plays, turns, scratches and learns" {
         h.take(0x95, 1, 100, 0, mut acts)
         let _ = ran(200)
         assert Side.A.look().playing != was
+        // A deck without its sound: the window gets it some.
+        let n = acts.len()
+        h.take(0x91, 0x0B, 127, 0, mut acts)
+        h.take(0x91, 0x0B, 0, 0, mut acts)
+        h.take(0x91, 0x0C, 127, 0, mut acts)
+        assert acts.len() == n + 2 && acts[n] == .Play(.B) && acts[n + 1] == .Cue(.B)
         // The button it was before has no meaning now, and all of it survives a file.
         h.take(0x90, 0x0B, 127, 0, mut acts)
         let _ = ran(200)

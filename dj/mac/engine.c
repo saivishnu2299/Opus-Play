@@ -122,7 +122,7 @@ static struct {
     double fade_left, fade_all; float fade_from, fade_to; bool fade_bass, fade_stop;
     _Atomic double s_fade;
     _Atomic uint32_t faded;
-    float look[LOOK][2]; uint32_t look_at; float squash; float look_peak[LOOK];
+    float look[LOOK][2]; uint32_t look_at; float squash;
     _Atomic float s_level, s_squash;
     float level;
 } g = {.wish_lock = OS_UNFAIR_LOCK_INIT, .tapes = OS_UNFAIR_LOCK_INIT};
@@ -783,7 +783,6 @@ void dj_render(void *none, float *out, uint32_t frames, uint64_t at, float volum
             float *was = g.look[g.look_at];
             float ol = was[0], or = was[1];
             was[0] = l; was[1] = r;
-            g.look_peak[g.look_at] = p;
             g.look_at = (g.look_at + 1) % LOOK;
             float need = p > 0.985f ? 1 - 0.985f / p : 0;
             if (need > g.squash) g.squash += (need - g.squash) * 0.08f + 0.0002f; else g.squash += (need - g.squash) * 0.00006f;

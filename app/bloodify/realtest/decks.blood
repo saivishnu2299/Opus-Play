@@ -239,7 +239,7 @@ fn Run.party(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand, std.s
         }
         9 => {
             r.says("the slider's button opens the settings", s.dj.setup, "no")
-            click(256.0, 374.0)
+            click(256.0, 391.0)
         }
         10 => {
             r.says("a name waits for its button", s.dj.learning is .Some(_), "no")
@@ -449,6 +449,37 @@ fn Run.drags(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand, std.s
             r.says("a playlist's first song is on deck B", !songs.is_empty() && s.dj.of(.B).song == songs[0] && s.dj.has(.B), "${songs.len()} songs of ${s.dj_cards()[0].uri} ${s.dj_cards()[0].name}, ${s.dj.has(.B)}, drag ${s.drag is .Some(_)}, open ${s.dj.list}, ${std.text.join([x.text.clone() for x in s.toasts], ", ")}")
             r.says("and its others come next", songs.len() < 2 || s.queue.peek(true) is .Some(e) && e.song == songs[1], "another one")
         }
+        18 => {
+            // To the last of the liked songs, and from there into the search.
+            click(242.0, 488.0)
+            r.due = ms + 700
+        }
+        19 => {
+            for _ in 0u64..12 { Hand.key("\u{F701}", 125, 0) }
+            r.due = ms + 700
+        }
+        20 => {
+            r.says("the arrows stop at the last song", !s.dj_rows().is_empty() && s.dj.row == .Some(s.dj_rows().len() - 1), "row ${s.dj.row ?? 999} of ${s.dj_rows().len()}")
+            Hand.key("l", 37, CMD)
+            r.due = ms + 700
+        }
+        21 => {
+            // Letters that are keys elsewhere.
+            Hand.key("d", 2, 0)
+            Hand.key("s", 1, 0)
+            r.due = ms + 900
+        }
+        22 => {
+            r.says("⌘L goes into the search, and letters stay there", s.dj.on && (s.dj.tab is .Mix) && s.dj.find == "ds" && s.dj.off == 0.0, "${s.dj.on} ${s.dj.find} ${s.dj.off}")
+            Hand.key("\u{1b}", 53, 0)
+            r.due = ms + 700
+        }
+        23 => {
+            r.says("Escape gives the list back, from its top", s.dj.on && s.dj.find.is_empty() && s.dj.off == 0.0 && !s.dj_rows().is_empty(), "${s.dj.on} ${s.dj.find} ${s.dj.off}")
+            Hand.key("d", 2, 0)
+            r.due = ms + 1500
+        }
+        24 => r.says("and the keys are keys again: D goes back", !s.dj.on, "${s.dj.on}")
         _ => return false
     }
     true

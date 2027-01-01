@@ -29,7 +29,11 @@ pub struct Meaning { pub status: u32, pub number: u32, pub control: Control, pub
 
 /// What a controller wants of the window.
 @derive(Copy, std.Eq, Show)
-pub enum Act { Load(Side), Browse(i64), Choose, Mix, MarkIn(Side), MarkOut(Side), EmptyPad(Side, u64), Learned }
+pub enum Act {
+    Load(Side), Browse(i64), Choose, Mix, MarkIn(Side), MarkOut(Side), EmptyPad(Side, u64), Learned
+    /// Pressed on a deck that has no sound yet.
+    Play(Side), Cue(Side)
+}
 
 /// All that can be learned, as the settings show it.
 pub const CONTROLS: [(str, Control); 37] = [
@@ -146,8 +150,8 @@ priv fn act(c: Control, s: Side, x: f64, down: bool, steps: f64, at_ns: u64, mut
     // The middle of a knob isn't always hit.
     let mid = if std.f64.abs(x - 0.5) < 0.008 { 0.5 } else { x }
     match c {
-        .Play => if down { s.does(.Toggle { on_beat: d.sync }) }
-        .Cue => s.does(if down { .CueDown } else { .CueUp })
+        .Play => if down { if d.loaded { s.does(.Toggle { on_beat: d.sync }) } else { out.push(.Play(s)) } }
+        .Cue => if down && !d.loaded { out.push(.Cue(s)) } else { s.does(if down { .CueDown } else { .CueUp }) }
         .Sync => if down { s.does(.SyncToggle) }
         .Loop => if down { s.does(if d.end > d.start { .LoopToggle } else { .LoopBeats(4.0) }) }
         .Half => if down { s.does(.LoopTimes(0.5)) }

@@ -56,7 +56,7 @@ its own files are only the places where they are tied in:
 | --- | --- |
 | `player.blood`, `solo.blood` | `Lend`: samples and notes go to the decks instead of the speaker |
 | `main.blood` | two threads, and `DjLine`'s calls once a round |
-| `state.blood`, `on.blood` | `Msg.Dj`, `State.dj`, and `dj_takes` before `happen` |
+| `state.blood`, `on.blood` | `Msg.Dj`, `State.dj`, `dj_takes` before `happen`, and `dj_stays` when the window changes its size |
 | `seam.blood` | `dj.json` |
 | `forget.blood` | the songs of the decks and cuts, and the open list, stay |
 | `draw/window.blood`, `draw/bar.blood`, `draw/home.blood`, `palette.blood`, `mac/bloodify.m`, `mac/mac.blood` | the screen, the button, the keys, the menu |

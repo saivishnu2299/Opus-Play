@@ -80,7 +80,7 @@ pub const OUTLINE: u64 = 400
 /// Whose the stream is.
 @derive(Copy) pub struct DjStream { pub side: dj.Side, ticket: u64, since: u64, state: dj.FeedState, on: bool }
 
-@derive(Copy) priv struct Mixing { to: dj.Side, since: u64, ready: u64, fading: bool, faded: u32 }
+@derive(Copy) struct Mixing { to: dj.Side, since: u64, ready: u64, fading: bool, faded: u32 }
 
 /// What the decks should do.
 pub enum DjDo {
@@ -173,7 +173,7 @@ pub struct Booth {
     pub seen: [f64; 2] = [0.0, 0.0]
     priv room: [u64; 2] = [0, 0]
     pub stream: Option<DjStream> = .None
-    priv mixing: Option<Mixing> = .None
+    mixing: Option<Mixing> = .None
     pub auto: bool = true
     pub beats_long: u64 = 16
     /// Another device took Spotify over: nothing is asked for until somebody presses something.
@@ -722,6 +722,8 @@ priv fn State.dj_tends(mut s: State, side: dj.Side, was: dj.Deck, t: u64, dt: f6
         if s.dj.at == side { s.dj.view = std.f64.max(d.pos - 2.0 * dj.RATE, 0.0) }
     }
     if d.playing { s.dj.load[i].play = false }
+    // Nothing more comes, so it doesn't go round for ever.
+    if s.dj.halted && d.playing && d.held { s.dj.do_(side, .Pause) }
     if s.dj.load[i].play && !d.playing && (d.whole || s.dj.lead(side) > (if s.solo.on { 1.2 } else { 0.4 })) {
         s.dj.load[i].play = false
         s.dj.do_(side, .Play { on_beat: false })
@@ -772,7 +774,7 @@ priv fn State.dj_outline(mut s: State, i: u64, side: dj.Side) needs { dj.Mac } {
 }
 
 /// Who is heard, and what comes after.
-priv fn State.dj_goes(mut s: State, was: Vec<dj.Deck>, t: u64, mut cmds: ui.Cmds<Msg>) {
+fn State.dj_goes(mut s: State, was: Vec<dj.Deck>, t: u64, mut cmds: ui.Cmds<Msg>) {
     let f = s.dj.front
     let (d, o) = (s.dj.deck(f), s.dj.deck(f.other()))
     if s.dj.mixing is .None {
@@ -780,7 +782,8 @@ priv fn State.dj_goes(mut s: State, was: Vec<dj.Deck>, t: u64, mut cmds: ui.Cmds
         // The crossfader tells it too.
         else if d.playing && o.playing && (if f is .A { s.dj.mix.cross > 0.95 } else { s.dj.mix.cross < 0.05 }) { s.dj_heard(f.other()) }
     }
-    if s.dj.tab is .Sample { return }
+    // While another device has Spotify nothing new begins by itself: it would take it back.
+    if s.dj.tab is .Sample || s.dj.halted { return }
     let f = s.dj.front
     let d = s.dj.deck(f)
     let next = f.other()
@@ -920,6 +923,8 @@ priv fn State.dj_act(mut s: State, a: dj.Act, t: u64, mut cmds: ui.Cmds<Msg>) {
         .Browse(by) => s.dj_move(by)
         .Choose => s.dj_on_(.Choose, t, mut cmds)
         .Mix => s.dj_mix(t, mut cmds)
+        .Play(side) => s.dj_play(side)
+        .Cue(side) => s.dj_on_(.Do(side, .CueDown), t, mut cmds)
         .MarkIn(side) => s.dj_on_(.MarkIn(side), t, mut cmds)
         .MarkOut(side) => s.dj_on_(.MarkOut(side), t, mut cmds)
         .EmptyPad(side, i) => s.dj_set_pad(side, i)
@@ -963,7 +968,7 @@ fn State.dj_on_(mut s: State, m: DjMsg, t: u64, mut cmds: ui.Cmds<Msg>) {
                 s.dj.at = s.dj.front
                 let d = s.dj.deck(s.dj.at)
                 if d.end > d.start { s.dj_show(d.start, d.end) } else { s.dj.view = std.f64.max(d.pos - s.dj.span * 0.1 * dj.RATE, 0.0) }
-            } else if s.dj.shelf is .Cuts { s.dj.shelf = .Queue }
+            }
         }
         .At(side) => {
             s.dj.at = side
@@ -1122,6 +1127,7 @@ fn State.dj_on_(mut s: State, m: DjMsg, t: u64, mut cmds: ui.Cmds<Msg>) {
         .CutGone(i) => if i < s.dj.cuts.len() {
             let _ = s.dj.cuts.remove(i) ?? return
             s.dj.rev += 1
+            s.dj_stays()
         }
         .BeatTimes(x) => {
             let d = s.dj.deck(s.dj.at)
@@ -1138,7 +1144,10 @@ fn State.dj_on_(mut s: State, m: DjMsg, t: u64, mut cmds: ui.Cmds<Msg>) {
             s.query = text.clone()
             s.find()
         }
-        .Scroll(by) => s.dj.off = std.f32.clamp(s.dj.off + by, 0.0, s.dj_most())
+        .Scroll(by) => {
+            s.dj.off += by
+            s.dj_stays()
+        }
         .Phones { uid, first } => {
             s.dj.phones = (uid.clone(), first)
             s.dj.desk.push(.Phones { uid: uid.clone(), first })
@@ -1181,7 +1190,7 @@ fn State.dj_on_(mut s: State, m: DjMsg, t: u64, mut cmds: ui.Cmds<Msg>) {
             if s.dj_shows_cards() {
                 let cards = s.dj_cards()
                 if i < cards.len() { s.dj_on_(.Open(cards[i].uri.clone()), t, mut cmds) }
-            } else if s.dj_chosen() is .Some(n) { s.dj_on_(.Next(n), t, mut cmds) }
+            } else if s.dj_shows_cuts() { s.dj_on_(.CutPlay(i), t, mut cmds) } else if s.dj_chosen() is .Some(n) { s.dj_on_(if s.dj.tab is .Sample { .Sample(n) } else { .Next(n) }, t, mut cmds) }
         }
     }
 }
@@ -1286,7 +1295,10 @@ priv fn State.dj_keep_cut(mut s: State, mut cmds: ui.Cmds<Msg>) {
     let song = s.lib.songs.get(s.dj.of(side).song)
     let (a, b) = (d.start.to_u64(), d.end.to_u64())
     let cut = Cut { uri: song.uri.clone(), name: song.name.clone(), from: a, to: b, key: d.key, tempo: d.wish }
-    if s.dj.cuts.any({ c => c.uri == cut.uri && c.from == a && c.to == b }) { return }
+    if s.dj.cuts.any({ c => c.uri == cut.uri && c.from == a && c.to == b }) {
+        s.say("This piece is kept already", .Plain, mut cmds)
+        return
+    }
     s.dj.cuts.insert(0, cut) ?? {}
     s.dj.rev += 1
     s.dj.shelf = .Cuts
@@ -1300,7 +1312,6 @@ priv fn State.dj_cut_here(mut s: State, side: dj.Side, n: u32, c: Cut) -> bool {
     if !s.dj.has(side) || s.dj.of(side).song != n || c.from.to_f64() < d.lo || c.to.to_f64() > d.hi { return false }
     s.dj.load[side.index()].cut = .Some(c.clone())
     s.dj.at = side
-    s.dj.tab = .Sample
     true
 }
 
@@ -1310,7 +1321,10 @@ priv fn State.dj_cut(mut s: State, c: Cut, mut cmds: ui.Cmds<Msg>) {
         return
     }
     // The deck that has the song already, if its piece is in memory.
-    for side in [dj.Side.A, dj.Side.B] { if s.dj_cut_here(side, n, c) { return } }
+    for side in [dj.Side.A, dj.Side.B] { if s.dj_cut_here(side, n, c) {
+        s.dj.tab = .Sample
+        return
+    } }
     let .Some(side) = s.dj_free() else {
         s.say("Both decks are playing. Pause the one that should make room.", .Plain, mut cmds)
         return
@@ -1456,6 +1470,10 @@ priv fn State.dj_let_go(mut s: State, x: f32, y: f32, t: u64, mut cmds: ui.Cmds<
 // The songs below
 
 fn State.dj_leave_find(mut s: State) {
+    if !s.dj.find.is_empty() {
+        s.dj.off = 0.0
+        s.dj.row = .None
+    }
     s.dj.find = ""
     s.query = ""
     s.found = Found {}
@@ -1530,6 +1548,8 @@ priv fn State.dj_most(s: State) -> f32 {
     } else if s.dj_shows_cuts() { s.dj.cuts.len().to_f32() * DJ_ROW } else { s.dj_rows().len().to_f32() * DJ_ROW }
     std.f32.max(all + 20.0 - (s.dj_low() - DJ_TABS), 0.0)
 }
+/// The list doesn't roll beyond its ends, also when it or the window has changed.
+fn State.dj_stays(mut s: State) { s.dj.off = std.f32.clamp(s.dj.off, 0.0, s.dj_most()) }
 pub fn State.dj_shows_cuts(s: State) -> bool { s.dj.shelf is .Cuts && s.dj.list.is_empty() && s.dj.find.trim().is_empty() }
 
 priv fn State.dj_chosen(s: State) -> Option<u32> {
@@ -1564,17 +1584,21 @@ fn State.dj_takes(mut s: State, m: Msg, t: u64, mut cmds: ui.Cmds<Msg>) -> bool 
         .Next => s.dj_mix(t, mut cmds)
         .Previous => s.dj_reach(s.dj.front, 0.0)
         .Seek(x) => s.dj_reach(s.dj.front, x.to_f64() * s.dj.of(s.dj.front).total.to_f64())
-        .SeekBy(sec) => s.dj_reach(s.dj.front, s.dj.deck(s.dj.front).pos + sec.to_f64() * dj.RATE)
+        .SeekBy(sec) => {
+            let side = if s.dj.tab is .Sample { s.dj.at } else { s.dj.front }
+            s.dj_reach(side, s.dj.deck(side).pos + sec.to_f64() * dj.RATE)
+        }
         .PlaySong(n) => s.dj_on_(.Now(n), t, mut cmds)
         .Go(p) => match p {
-            .Search => cmds.focus(ui.key("window").child("dj").child("low").child("tabs").child("find").child("field").child("q"))
+            .Search => cmds.focus(ui.key("window").child("dj").child("low").child("tabs").child("find").child("field").child("f"))
             .List(u) => s.dj_on_(if u == LIKED { .Shelf(.Liked) } else { .Open(u.clone()) }, t, mut cmds)
             .Home => s.dj_on_(.Shelf(.Discover), t, mut cmds)
             _ => return false
         }
         .SearchFor(x) => s.dj_on_(.Find(x.clone()), t, mut cmds)
         .Show(.Queue) => s.dj_on_(.Shelf(.Queue), t, mut cmds)
-        .Show(_) | .Stage(_) | .WatchVideo(_) | .Mini | .LargeVideo | .PlayList { .. } | .Line(_) | .Equalizer | .WordsAt(_) => {}
+        .Back => if !s.dj.find.is_empty() || !s.dj.list.is_empty() { return s.dj_takes(.Close, t, mut cmds) }
+        .Ahead | .Show(_) | .Stage(_) | .WatchVideo(_) | .Mini | .LargeVideo | .PlayList { .. } | .Line(_) | .Equalizer | .WordsAt(_) => {}
         .Close => {
             if s.menu is .Some(_) || s.palette is .Some(_) || s.dialog is .Some(_) || s.adder is .Some(_) || s.solo.open || s.halt is .Some(_) { return false }
             if s.drag is .Some(_) { s.drag = .None } else if s.dj.setup { s.dj_on_(.Setup, t, mut cmds) } else if !s.dj.find.is_empty() { s.dj_leave_find() } else if !s.dj.list.is_empty() {
