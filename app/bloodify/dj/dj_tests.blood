@@ -257,3 +257,63 @@ test "the list below stays within its ends, and Return does what its view is for
     s.dj_on_(.Choose, 1, mut c)
     assert s.dj.of(s.dj.at).song == 4 && (s.dj.tab is .Sample)
 }
+
+/// Deck A plays from Soloist, `ahead` seconds before it runs out, and the next song is asked for. What is told to the decks
+/// when that one has `has` seconds.
+priv fn comes_in(ahead: f64, has: f64, whole: bool, late: bool, period: f64) -> State {
+    let s = at_decks()
+    let c = ui.Cmds.new<Msg>()
+    s.solo.on = true
+    s.dj_on_(.Load(.A, 1), 1, mut c)
+    s.dj_flow(1)
+    s.dj_on_(.Load(.B, 2), 1, mut c)
+    let total = s.dj.of(.A).total.to_f64()
+    let hi = if whole { total } else { 2_000_000.0 }
+    s.dj.look[0] = dj.Deck { song: s.dj.of(.A).ticket, playing: true, loaded: true, pos: hi - ahead * dj.RATE, hi, whole, period: 22_050.0 }
+    s.dj_mix(1, late, mut c)
+    s.dj_has_enough(.A)
+    s.dj_flow(9_000_000_000)
+    s.dj.look[1] = dj.Deck { song: s.dj.of(.B).ticket, loaded: true, hi: has * dj.RATE, period }
+    s.dj.does = []
+    s.dj_mixes(10_000_000_000)
+    s
+}
+priv fn fade_of(s: State) -> f64 {
+    for x in s.dj.does { if x is .FadeIn { to, frames, .. } && (to is .B) { return frames / dj.RATE } }
+    0.0
+}
+
+test "from Soloist the next song comes in at once, and for as long as the last one still sounds" {
+    // Whether its beat is known or not.
+    for period in [0.0f64, 22_050.0] {
+        let s = comes_in(2.0, 0.6, false, false, period)
+        assert s.dj.stream is .Some(x) && (x.side is .B)
+        let long = fade_of(s)
+        assert long > 1.9 && long < 2.0
+    }
+    assert fade_of(comes_in(2.0, 0.3, false, false, 0.0)) == 0.0
+    // With more in hand it is as long as it was set, sixteen beats.
+    assert fade_of(comes_in(12.0, 0.6, false, false, 22_050.0)) == 8.0
+    // And at the end of a song not before that comes.
+    assert fade_of(comes_in(12.0, 3.0, true, true, 22_050.0)) == 0.0
+    let long = fade_of(comes_in(3.0, 2.0, true, true, 22_050.0))
+    assert long > 2.9 && long < 3.0
+}
+
+test "a deck whose stream has gone is told so, and one that is paused before its end stays so" {
+    let s = comes_in(12.0, 3.0, true, true, 22_050.0)
+    assert s.dj.is_mixing()
+    s.dj.look[0] = dj.Deck { playing: false, ..s.dj.look[0] }
+    s.dj_mixes(11_000_000_000)
+    assert !s.dj.is_mixing() && fade_of(s) == 0.0
+}
+
+test "the line of the player's song isn't laid over the decks" {
+    let s = pretend_state()
+    s.play.on = true
+    s.play.loading = false
+    s.w = 1280.0
+    assert s.line_of_mac(false, false) != 0
+    s.dj.on = true
+    assert s.line_of_mac(false, false) == 0
+}

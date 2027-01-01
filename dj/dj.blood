@@ -140,10 +140,8 @@ pub struct Deck {
     pub loaded: bool = false
     pub playing: bool = false
     pub looping: bool = false
-    /// It ran out of sound and goes round in the last beats until more comes.
-    pub held: bool = false
     pub touched: bool = false
-    /// The same without anything to go round in: it waits.
+    /// It ran out of sound, and waits until there is more.
     pub thirsty: bool = false
     pub ended: bool = false
     /// It waits for the other one's beat.
@@ -205,8 +203,8 @@ pub enum Do {
     Touch(bool)
     Sync(bool)
     SyncToggle
-    /// So many beats it goes round in when it runs out of sound; 0 for silence.
-    Hold(f64)
+    /// Its stream has gone elsewhere: it fades away with the last of its sound.
+    Ends(bool)
     Nudge(f64)
 }
 
@@ -239,7 +237,7 @@ pub fn Side.does(s: Side, d: Do) needs { Mac } {
         .Touch(on) => (13, if on { 1.0 } else { 0.0 }, 0.0)
         .Sync(on) => (14, if on { 1.0 } else { 0.0 }, 0.0)
         .SyncToggle => (14, -1.0, 0.0)
-        .Hold(n) => (15, n, 0.0)
+        .Ends(on) => (15, if on { 1.0 } else { 0.0 }, 0.0)
         .Nudge(x) => (16, x, 0.0)
     }
     Mac.does(no(s), op, a, b)
@@ -263,7 +261,7 @@ pub fn Side.look(s: Side) -> Deck needs { Mac } {
     Deck {
         pos: r.pos, lo: r.lo, hi: r.hi, start: r.start, end: r.end, cue: r.cue, tempo: r.tempo, wish: r.wish.to_f64(), key: r.key.to_f64(), period: r.period, anchor: r.anchor,
         volume: r.volume, trim: r.trim, low: r.low, mid: r.mid, high: r.high, filter: r.filter, level: r.level, song: r.song, pad: if r.pad >= 0 { .Some(r.pad.to_u64()) } else { .None }, jumps: r.jumps,
-        loaded: r.has(1), playing: r.has(2), looping: r.has(4), held: r.has(8), touched: r.has(16), thirsty: r.has(32), ended: r.has(64), armed: r.has(128), sync: r.has(256), keeps_key: r.has(512), phones: r.has(1024), whole: r.has(2048), slip: r.has(4096),
+        loaded: r.has(1), playing: r.has(2), looping: r.has(4), touched: r.has(16), thirsty: r.has(32), ended: r.has(64), armed: r.has(128), sync: r.has(256), keeps_key: r.has(512), phones: r.has(1024), whole: r.has(2048), slip: r.has(4096),
     }
 }
 

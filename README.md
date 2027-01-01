@@ -20,7 +20,7 @@ Opus Play is a fork of [Bloodify](https://github.com/awesamarth/bloodify) by Awe
 
 ![Mix](docs/dj-mix.jpg)
 
-**Drag a song onto deck A or B.** A is the left half of the window and B the right one, in Mix and in Sample. It works from your liked songs, a playlist, the queue, the search and your cuts; of a whole album or playlist the first song goes on the deck and the others follow. On a deck that plays, the new song takes over as soon as it is here, without a silence. Held over *Mix* or *Sample* that one opens; let go on the line of tabs, the song joins the queue. *Esc* takes it back.
+**Drag a song onto deck A or B.** A is the left half of the window and B the right one, in Mix and in Sample. It works from your liked songs, a playlist, the queue, the search and your cuts; of a whole album or playlist the first song goes on the deck and the others follow. On a deck that plays, the new song takes over as soon as it is here. Held over *Mix* or *Sample* that one opens; let go on the line of tabs, the song joins the queue. *Esc* takes it back.
 
 ![Drag](docs/dj-drag.jpg)
 
@@ -30,7 +30,7 @@ Opus Play is a fork of [Bloodify](https://github.com/awesamarth/bloodify) by Awe
 - **MIDI controllers** work when they are plugged in. Pioneer DJ's small ones (DDJ-200, 400, FLX4) are known; every other one learns: press a name, move the part that should do it.
 - The next song can be heard first in headphones: on a second output, or on one ear.
 
-What the decks play is kept in memory only, about a minute and a half of each song, and is gone when you leave. Spotify sends one song at a time, and Soloist no faster than it plays: a song that you put on the other deck gets its sound when you mix it in, some ten seconds before it is heard, and only what was heard or lies ahead by then can be looped at once. When a deck runs out of sound it goes round in its last beats until there is more. Songs from your Mac are there as a whole.
+What the decks play is kept in memory only, about a minute and a half of each song, and is gone when you leave. Spotify sends one song at a time, and Soloist no faster than it plays: a song that you put on the other deck gets its sound when you mix it in, and begins about a second later. The two go over into each other for as long as the last one still has sound in hand: a moment soon after it began, a few seconds later on, as a deck quietly gets ahead by turning a hundredth slower. What is set as the length of a mix is the most it takes. Nothing goes round unless you loop it. Songs from your Mac are there as a whole, and mix at full length.
 
 ![Sample](docs/dj-sample.jpg)
 

@@ -130,20 +130,66 @@ static void scratched(void) {
     dj_do(0, DJ_TOUCH, 1, 0); run(R); dj_do(0, DJ_TOUCH, 0, 0); run(200); SURE(fabs(look(0).pos - from - R - 200) < 200);
 }
 
-static void runs_dry(void) {
-    fresh(); clicks(120, 60 * R); lay(0, 10 * R, false); dj_grid(0, R / 2, 0); dj_do(0, DJ_HOLD, 4, 0);
-    dj_do(0, DJ_PLAY, 1, 0); run(20 * R);
+// A stream that comes no faster than it is played, in uneven pieces.
+static uint32_t streamed(uint32_t hi, uint32_t frames) {
+    static uint32_t k;
+    uint64_t jumps = look(0).jumps;
+    double was = look(0).pos;
+    for (uint32_t done = 0; done < frames;) {
+        uint32_t n = 882 + (k++ * 131 % 1765); // 20 to 60 ms
+        put(0, hi, hi + n); hi += n;
+        run(n); done += n;
+        struct dj_deck_state s = look(0);
+        SURE(!(s.flags & (DJ_THIRSTY | DJ_LOOP))); SURE(s.jumps == jumps); SURE(s.pos > was); was = s.pos;
+        SURE(loud(0, n, 0) > 0.3 && loud(0, n, 0) < 0.4);
+    }
+    return hi;
+}
+
+static void as_it_comes(void) {
+    fresh(); sine(300, 0.5, 80 * R); lay(0, R / 5, false); dj_do(0, DJ_PLAY, 1, 0); put(0, R / 5, R / 5 + 4000); run(2000);
+    // A fifth of a second ahead, as when the decks open: it never stops, never goes back, and gets further ahead.
+    uint32_t hi = streamed(R / 5 + 4000, 40 * R);
     struct dj_deck_state s = look(0);
-    SURE(s.flags & DJ_HELD); SURE(fabs(s.out - s.in - 2 * R) < 1); SURE(s.pos < 10 * R);
-    // The beat never stops: a click every half second, 40 of them.
-    int n = 0; uint32_t last = 0; for (uint32_t i = 100; i < 20 * R; i++) if (fabsf(out[2 * i]) > 0.3f && i - last > 5000) { if (n) SURE(abs((int)(i - last) - R / 2) < 40); last = i; n++; }
-    SURE(n >= 39);
-    put(0, 10 * R, 30 * R); run(5 * R); SURE(!(look(0).flags & DJ_HELD)); SURE(look(0).pos > 10 * R);
-    for (uint32_t i = 0; i < 5 * R; i++) if (fabsf(out[2 * i]) > 0.3f && i > 6000) { SURE(1); break; }
-    // Without a loop to go round in it waits in silence, and goes on.
-    dj_do(0, DJ_HOLD, 0, 0); run(20 * R); SURE(look(0).flags & DJ_THIRSTY); SURE(loud(19 * R, 20000, 0) == 0);
-    put(0, 30 * R, 40 * R); run(R); SURE(look(0).pos > 30 * R);
-    dj_whole(0, 1); run(12 * R); SURE(look(0).flags & DJ_ENDED);
+    SURE(s.hi - s.pos > 0.5 * R && s.hi - s.pos < 0.75 * R); SURE(s.tempo == 1); SURE(!g.deck[0].now.stretch);
+    // Set faster than its stream it takes what is there, and then goes as fast as it can.
+    dj_set(0, DJ_TEMPO, 1.1); hi = streamed(hi, 20 * R);
+    SURE(look(0).tempo < 1.06); SURE(look(0).hi - look(0).pos > 0.25 * R);
+    dj_set(0, DJ_TEMPO, 1);
+    // The stream goes to the other deck: the last of it fades, without a click, and then it is still.
+    hi = streamed(hi, 10 * R); put(0, hi, hi + R); dj_do(0, DJ_ENDS, 1, 0);
+    double left = look(0).hi - look(0).pos; SURE(left > R);
+    run((uint32_t)left + R);
+    SURE(loud(100, (uint32_t)(left - 0.9 * R), 0) > 0.34);
+    SURE(loud((uint32_t)(left - 0.4 * R), 2000, 0) < 0.3 && loud((uint32_t)(left - 0.4 * R), 2000, 0) > 0.05);
+    SURE(loud((uint32_t)(left - 0.06 * R), 1000, 0) < 0.02); SURE(loud((uint32_t)left + 300, R / 2, 0) == 0);
+    SURE(step_most(0, (uint32_t)left + R) < 0.5 * 2 * M_PI * 300 / R * 1.1);
+    SURE(look(0).flags & DJ_THIRSTY && look(0).flags & DJ_PLAYING);
+    // With next to nothing in hand it is as smooth.
+    dj_do(0, DJ_ENDS, 0, 0); put(0, hi + R, hi + R + R / 2); run(R / 4); dj_do(0, DJ_ENDS, 1, 0); run(R / 2);
+    SURE(loud(0, 1000, 0) > 0.3); SURE(loud(R / 4 + 300, 5000, 0) == 0); SURE(step_most(0, R / 2) < 0.5 * 2 * M_PI * 300 / R * 1.1); hi += R / 2;
+    // Its stream is back: on from there.
+    dj_do(0, DJ_ENDS, 0, 0); put(0, hi + R, hi + 3 * R); run(R); SURE(loud(R / 2, R / 4, 0) > 0.33 && look(0).pos > hi + R);
+}
+
+static void runs_dry(void) {
+    fresh(); clicks(120, 60 * R); lay(0, 10 * R, false); dj_grid(0, R / 2, 0);
+    dj_do(0, DJ_PLAY, 1, 0); run(20 * R);
+    // It waits in silence, where it is, and goes on.
+    struct dj_deck_state s = look(0);
+    SURE(s.flags & DJ_THIRSTY); SURE(!(s.flags & DJ_LOOP)); SURE(s.pos <= 10 * R && s.pos > 9.9 * R); SURE(loud(19 * R, 20000, 0) == 0);
+    put(0, 10 * R, 10 * R + 2000); run(R); SURE(look(0).flags & DJ_THIRSTY); // not for a crumb
+    put(0, 10 * R + 2000, 40 * R); run(R); SURE(look(0).pos > 10.9 * R);
+    dj_whole(0, 1); run(30 * R); SURE(look(0).flags & DJ_ENDED);
+}
+
+// Between the frames the highs are as loud as on them.
+static void clear(void) {
+    fresh(); dj_set(0, DJ_KEEP_KEY, 0); sine(14000, 0.5, 12 * R); lay(0, 12 * R, true); dj_do(0, DJ_PLAY, 1, 0);
+    dj_set(0, DJ_TEMPO, 0.99); run(8 * R);
+    SURE(fabs(loud(R, 6 * R, 0) / (0.5 / sqrt(2)) - 1) < 0.01);
+    double low = 1, high = 0; for (uint32_t i = R; i < 7 * R; i += 60) { double x = loud(i, 60, 0); low = fmin(low, x); high = fmax(high, x); }
+    SURE(high / low < 1.1);
 }
 
 static void together(void) {
@@ -223,7 +269,7 @@ static void phones(void) {
 
 int main(void) {
     dj_open();
-    plain(); loops_and_pads(); stretched(); scratched(); runs_dry(); together(); tones(); too_loud(); phones(); all_at_once();
+    plain(); loops_and_pads(); stretched(); scratched(); as_it_comes(); runs_dry(); clear(); together(); tones(); too_loud(); phones(); all_at_once();
     dj_close(); free(song);
     puts("dj: all is well");
 }

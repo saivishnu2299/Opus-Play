@@ -35,7 +35,11 @@ provide { sound.Mac, dj.Mac } {
 - Every break (a jump, a loop's end, another song) is a crossfade of a few milliseconds, so nothing clicks.
 - Tempo without pitch and pitch without tempo are stretched by the deck itself. While a hand is on the record it sounds as
   a record does: slower is lower.
-- A deck that has no more sound goes round in its last beats (`held`) until more comes.
+- Nothing is repeated to fill a gap. A deck whose stream has gone to the other one (`Ends`) fades with the last of its sound;
+  one that has run dry waits (`thirsty`) until there is a third of a second again.
+- Soloist sends a song no faster than it is played, so a deck would never get ahead of it. Alone, it turns 1 % slower until it
+  has six seconds in hand, by resampling and not by stretching; what it has gained is the time for the next mix. Set faster
+  than its song, it goes only as fast as its stream once that is used up.
 - With Soloist the place of a song is known to about a tenth of a second. The beat is found in the sound itself, so loops
   and mixes are exact all the same; a cut that is called back can begin that much off.
 
@@ -60,7 +64,7 @@ its own files are only the places where they are tied in:
 | `seam.blood` | `dj.json` |
 | `forget.blood` | the songs of the decks and cuts, and the open list, stay |
 | `draw/window.blood`, `draw/bar.blood`, `draw/home.blood`, `palette.blood`, `mac/bloodify.m`, `mac/mac.blood` | the screen, the button, the keys, the menu |
-| `sound/mac/speaker.c` | a guest in the callback, and the lent samples |
+| `sound/mac/speaker.c`, `sound/tap/tap.blood` | a guest in the callback, and the lent samples; the sound that asks macOS for its permission is never lent |
 
 To take in what is new there:
 

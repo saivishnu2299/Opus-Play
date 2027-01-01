@@ -501,6 +501,18 @@ void brt_red(void) { [[g_w standardWindowButton:NSWindowCloseButton] performClic
 // A click on the Dock icon, as macOS tells the program of it.
 void brt_dock(void) { [(id<NSApplicationDelegate>)NSApp.delegate applicationShouldHandleReopen:NSApp hasVisibleWindows:g_w.isVisible]; }
 int32_t brt_shown(void) { return g_w.isVisible; }
+// Whether the song's line lies over the window just now.
+static CALayer *named(CALayer *l, NSString *name) {
+    if ([l.name isEqual:name]) return l;
+    for (CALayer *x in l.sublayers) { CALayer *y = named(x, name); if (y) return y; }
+    return nil;
+}
+int32_t brt_line(void) {
+    CALayer *l = named(g_w.contentView.layer, @"line");
+    if (!l) return 0;
+    for (CALayer *x = l; x; x = x.superlayer) if (x.hidden || x.opacity == 0) return 0;
+    return 1;
+}
 // What macOS draws above the window's picture, as a picture.
 void brt_layers(const uint8_t *path, uint64_t n) {
     @autoreleasepool {

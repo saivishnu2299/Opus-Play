@@ -52,7 +52,7 @@ pub fn pretend_dj(mut s: State, name: str) {
             s.dj.look[1].sync = true
             s.dj.mix.cross = 0.46
             s.dj.mix.fading = true
-            s.dj.mixing = .Some(Mixing { to: .B, since: 0, ready: 0, fading: true, faded: 0 })
+            s.dj.mixing = .Some(Mixing { to: .B, since: 0, ready: 0, fading: true, faded: 0, late: false })
             s.dj.front = .B
             s.dj.look[0].low = 0.22
             s.dj.shelf = .Queue

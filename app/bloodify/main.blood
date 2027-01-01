@@ -535,8 +535,8 @@ priv fn Lines.tell_line(mut l: Lines, s: State, d: Dirs, what: i32, anew: bool, 
 }
 
 /// What of the song's place the layers show. Not under anything that lies over the bar, and not where the pointer is.
-priv fn State.line_of_mac(s: State, bare: bool, near: bool) -> i32 {
-    if bare || s.for_video() || s.theatre() || !s.play.on || s.play.loading || s.stage || s.total() == 0 || (s.who is .Out | .Waiting) { return 0 }
+fn State.line_of_mac(s: State, bare: bool, near: bool) -> i32 {
+    if bare || s.dj.on || s.for_video() || s.theatre() || !s.play.on || s.play.loading || s.stage || s.total() == 0 || (s.who is .Out | .Waiting) { return 0 }
     if s.menu is .Some(_) || s.side_menu || s.adder is .Some(_) || s.palette is .Some(_) || s.dialog is .Some(_) || s.tip.shown || s.drag is .Some(d) && d.live { return 0 }
     (if s.play.held is .Some(_) || near { 0 } else { 1 }) + (if s.w >= 1200.0 { 2 } else { 0 })
 }

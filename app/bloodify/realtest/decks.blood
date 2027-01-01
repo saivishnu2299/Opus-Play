@@ -25,6 +25,7 @@ fn Run.decks(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand, std.s
         }
         3 => {
             r.says("a song plays", s.play.on && s.play.at_ms > 1000, "${s.play.on} ${s.play.at_ms} ${s.play.trouble}")
+            r.says("its line runs along the window", Hand.line() == 1, "no line")
             r.goal = s.play.at_ms
             r.at = ms
             Hand.key("d", 2, 0)
@@ -36,7 +37,8 @@ fn Run.decks(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand, std.s
             r.due = ms + 9000
         }
         5 => {
-            r.says("without a gap", a.playing && close_to(at(a).to_f64(), (r.goal + ms - r.at).to_f64(), 450.0) && !a.held && !a.thirsty, "${a.playing} at ${at(a)}, not ${r.goal + ms - r.at}")
+            r.says("without a gap", a.playing && close_to(at(a).to_f64(), (r.goal + ms - r.at).to_f64(), 450.0) && !a.thirsty, "${a.playing} at ${at(a)}, not ${r.goal + ms - r.at}")
+            r.says("the player's line doesn't lie over the decks", Hand.line() == 0, "it shows")
             r.says("the beat is found", close_to(a.period, BEAT, BEAT * 0.004), "${a.period}, not $BEAT")
             r.says("the queue's next song lies on the other deck", s.dj.has(.B) && !b.playing && s.dj.lead(.B) > 5.0, "${s.dj.has(.B)} ${b.playing} ${s.dj.lead(.B)} ${s.dj.of(.B).trouble}")
             Hand.key("l", 37, 0)
@@ -153,6 +155,7 @@ fn Run.decks(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand, std.s
         }
         25 => {
             r.says("and is heard", close_to((s.play.at_ms - r.at).to_f64(), 2000.0, 400.0), "${s.play.at_ms - r.at}")
+            r.says("with its line again", Hand.line() == 1, "no line")
             // And once more, paused.
             Hand.key(" ", 49, 0)
         }
@@ -388,7 +391,7 @@ fn Run.drags(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand, std.s
         }
         7 => {
             r.says("let go, it is on deck B", s.dj_song(.B) is .Some(x) && x.uri == r.note && s.dj.has(.B) && !b.playing && s.dj.lead(.B) > 2.0, "${s.dj.has(.B)} ${b.playing} ${s.dj.lead(.B)} ${s.dj.of(.B).trouble}")
-            r.says("and deck A plays on", a.playing && at(a) > 12_000 && !a.held, "${a.playing} ${at(a)}")
+            r.says("and deck A plays on", a.playing && at(a) > 12_000 && !a.thirsty, "${a.playing} ${at(a)}")
             let rows = s.dj_rows()
             r.note = if rows.len() > 1 { s.lib.songs.get(rows[1]).uri.clone() } else { "" }
             r.from = a.pos

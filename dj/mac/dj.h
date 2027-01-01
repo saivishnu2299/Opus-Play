@@ -15,7 +15,7 @@
 #define DJ_PADS 8
 
 enum dj_flag {
-    DJ_LOADED = 1, DJ_PLAYING = 2, DJ_LOOP = 4, DJ_HELD = 8, DJ_TOUCHED = 16, DJ_THIRSTY = 32, DJ_ENDED = 64, DJ_ARMED = 128,
+    DJ_LOADED = 1, DJ_PLAYING = 2, DJ_LOOP = 4, DJ_TOUCHED = 16, DJ_THIRSTY = 32, DJ_ENDED = 64, DJ_ARMED = 128,
     DJ_SYNC = 256, DJ_KEYLOCK = 512, DJ_PHONES = 1024, DJ_WHOLE = 2048, DJ_SLIP = 4096, DJ_CUEING = 8192,
 };
 
@@ -62,7 +62,7 @@ enum dj_op {
     DJ_PAD_MODE,   // a: 0 jumps there and plays on, 1 plays its piece once, 2 again and again
     DJ_TOUCH,      // a: 1 a hand lies on the record, 0 not
     DJ_SYNC_ON,    // a: 1 or 0, -1 the other
-    DJ_HOLD,       // a: beats to go round in when the sound runs out, 0 for silence
+    DJ_ENDS,       // a: 1 nothing more comes for now: it fades away with the last of its sound; 0 its stream is there
     DJ_NUDGE,      // a: frames, once
 };
 

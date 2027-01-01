@@ -171,7 +171,7 @@ fn draw_wave(mut v: ui.View<Msg>, s: State, side: dj.Side, w: f32, h: f32, stron
             v.decorative()
             v.rect("l", ui.Box { w: px(2.0), h: .Fill, style: v.style(ui.Style { bg: .Some(ink(0xffffff)) }) })
         } }
-        let says = if !s.dj.of(side).trouble.is_empty() { s.dj.of(side).trouble.clone() } else if s.dj.is_coming(side) { if d.playing { "On its way. Until then the last song goes on" } else { "On its way from Spotify…" } } else if s.dj.waits(side) { if s.solo.on { "Ready. Its sound comes when you mix it in" } else { "Ready" } } else if d.held || d.thirsty { "Goes round until more of the song is here" } else { "" }
+        let says = if !s.dj.of(side).trouble.is_empty() { s.dj.of(side).trouble.clone() } else if s.dj.is_coming(side) { if d.playing { "On its way. Until then the last song goes on" } else { "On its way from Spotify…" } } else if s.dj.waits(side) { if s.solo.on { "Ready. Its sound comes when you mix it in" } else { "Ready" } } else if d.thirsty { "Waits for more of the song" } else { "" }
         // In the middle, until there is a wave.
         if !says.is_empty() { v.col("says", ui.Box { h: .Fill, align: if has { .Start } else { .Center }, justify: if has { .End } else { .Center }, pad: ui.Insets.xy(12.0, 6.0) }) { v =>
             v.decorative()

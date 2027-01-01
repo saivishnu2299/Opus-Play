@@ -31,6 +31,7 @@
 #define LATE 10000000ull     // the hand is followed so much later, so that all of its steps are here: 10 ms
 #define WISHES 1024
 #define STEPS 4096
+#define TAIL 0.8             // seconds in which a deck fades whose stream has gone
 #define LOOK 96              // frames the limiter sees ahead
 
 #define ANY memory_order_relaxed
@@ -72,7 +73,7 @@ struct deck {
     struct voice now, ghost;
     uint32_t ghost_left;
     float gate;
-    bool playing, touched, thirsty, ended, held, cueing, keylock, sync, slip, looped;
+    bool playing, touched, thirsty, ended, ends, cueing, keylock, sync, slip, looped;
     double rest; bool resting;
     double shadow;
     double wait; bool armed;
@@ -80,7 +81,8 @@ struct deck {
     double pad_from[DJ_PADS], pad_to[DJ_PADS];
     int pad, pad_mode;
     double period, anchor;
-    double hold;
+    double lean;             // a little slower, to get ahead of its stream
+    double tail, tail_all;   // how loud its last moments are, and how many seconds they have
     uint64_t song, jumps;
     double speed;            // the hand's, smoothed
     double hand; bool hand_on; uint64_t hand_at; double hand_seen;
@@ -222,19 +224,33 @@ static struct span span_of(const struct tape *t) REALTIME {
     return s;
 }
 
-// Hermite's curve through four frames. On a frame it is that frame.
+// Between two frames: sixteen of them, weighed by a sinc under Kaiser's window, so that the highs stay as they are. On a
+// frame it is that frame.
+#define TAPS 16
+#define PHASES 512
+static float sinc[PHASES + 1][TAPS];
+static void sinc_make(void) {
+    for (int p = 0; p <= PHASES; p++) for (int k = 0; k < TAPS; k++) {
+        double x = k - (TAPS / 2 - 1) - (double)p / PHASES, u = x / (TAPS / 2), i0 = 1, i1 = 1, t = 1, v = 1, beta = 7;
+        double b = beta * sqrt(fmax(0, 1 - u * u));
+        for (int j = 1; j < 30; j++) { t *= b * b / (4.0 * j * j); i0 += t; v *= beta * beta / (4.0 * j * j); i1 += v; }
+        sinc[p][k] = (float)((fabs(x) < 1e-9 ? 1 : sin(M_PI * x) / (M_PI * x)) * i0 / i1);
+    }
+}
 static inline void read_at(const struct tape *t, struct span s, double q, float *o) REALTIME {
     int64_t i = (int64_t)floor(q);
     float f = (float)(q - (double)i);
     if (f == 0) { tap_at(t, i, s.lo, s.hi, o); return; }
-    float a[2], b[2], c[2], d[2];
-    tap_at(t, i - 1, s.lo, s.hi, a); tap_at(t, i, s.lo, s.hi, b); tap_at(t, i + 1, s.lo, s.hi, c); tap_at(t, i + 2, s.lo, s.hi, d);
-    for (int k = 0; k < 2; k++) {
-        float m = 0.5f * (c[k] - a[k]);
-        float u = a[k] - 2.5f * b[k] + 2 * c[k] - 0.5f * d[k];
-        float w = 0.5f * (d[k] - a[k]) + 1.5f * (b[k] - c[k]);
-        o[k] = ((w * f + u) * f + m) * f + b[k];
+    float at = f * PHASES, l = 0, r = 0;
+    int p = (int)at;
+    if (p >= PHASES) p = PHASES - 1;
+    at -= (float)p;
+    for (int k = 0; k < TAPS; k++) {
+        float x[2], w = sinc[p][k] + (sinc[p + 1][k] - sinc[p][k]) * at;
+        tap_at(t, i - (TAPS / 2 - 1) + k, s.lo, s.hi, x);
+        l += x[0] * w; r += x[1] * w;
     }
+    o[0] = l; o[1] = r;
 }
 
 // The same going round in the voice's loop: the last 3 ms before its end melt into those before its start.
@@ -410,12 +426,12 @@ static void jump(struct deck *d, double to) REALTIME {
     d->jumps++;
 }
 
-static void loop_off(struct deck *d) REALTIME { if (d->looped || d->held) { ghost(d); d->looped = d->held = false; loop_as_told(d); } }
+static void loop_off(struct deck *d) REALTIME { if (d->looped) { ghost(d); d->looped = false; loop_as_told(d); } }
 
 static void loop_to(struct deck *d, double in, double out) REALTIME {
     if (out - in < 64) out = in + 64;
     ghost(d);
-    d->loop_in = in; d->loop_out = out; d->looped = true; d->held = false;
+    d->loop_in = in; d->loop_out = out; d->looped = true;
     loop_as_told(d);
     // Past its end already: round once.
     if (d->now.at >= out) d->now.at = in + fmod(d->now.at - in, out - in);
@@ -451,12 +467,13 @@ static void do_wish(struct wish *w) REALTIME {
         put_aside(d->now.tape);
         d->now.tape = w->tape;
         if (other_song) {
-            d->looped = d->held = false; d->loop_in = d->loop_out = 0;
+            d->looped = d->ends = false; d->loop_in = d->loop_out = 0;
             d->cue = a; d->stop_at = 0; d->pad = -1;
             d->song = w->song; d->bass = 1; d->period = 0; d->owed = 0;
             for (int i = 0; i < DJ_PADS; i++) d->pad_from[i] = -1;
             loop_as_told(d);
-        } else if (d->held) { d->held = d->looped = false; loop_as_told(d); }
+        }
+        d->lean = d->tail = 1;
         d->now.at = a; d->now.begun = false;
         d->thirsty = d->ended = d->resting = false;
         d->shadow = a;
@@ -467,7 +484,7 @@ static void do_wish(struct wish *w) REALTIME {
         ghost(d);
         put_aside(d->now.tape);
         d->now.tape = NULL;
-        d->playing = d->looped = d->held = d->armed = d->ended = d->resting = false;
+        d->playing = d->looped = d->ends = d->armed = d->ended = d->resting = false;
         loop_as_told(d);
         d->song = 0; d->period = 0; d->pad = -1; d->stop_at = 0; d->owed = 0;
         d->now.at = d->cue = d->loop_in = d->loop_out = 0;
@@ -483,10 +500,10 @@ static void do_wish(struct wish *w) REALTIME {
         break;
     case W_CROSS: if (g.fade_left > 0) { g.fade_left = 0; g.deck[0].bass = g.deck[1].bass = 1; } break;
     case DJ_PLAY: play(d, other, a < 0 ? !d->playing : a > 0, b != 0); if (d->playing) d->stop_at = 0, d->pad = -1; break;
-    case DJ_JUMP: if (d->held) { d->held = d->looped = false; loop_as_told(d); } jump(d, a); d->stop_at = 0; d->pad = -1; break;
+    case DJ_JUMP: jump(d, a); d->stop_at = 0; d->pad = -1; break;
     case DJ_SET_LOOP: loop_to(d, a, b); break;
     case DJ_LOOP_ON: {
-        bool on = a < 0 ? !d->looped || d->held : a > 0;
+        bool on = a < 0 ? !d->looped : a > 0;
         if (!on) { if (d->slip) { double to = d->shadow; loop_off(d); jump(d, to); } else loop_off(d); }
         else if (d->loop_out > d->loop_in) { double at = d->now.at; loop_to(d, d->loop_in, d->loop_out); if (at < d->loop_in - DJ_RATE || at > d->loop_out) jump(d, d->loop_in); }
         break;
@@ -518,7 +535,7 @@ static void do_wish(struct wish *w) REALTIME {
         double from = d->pad_from[i], to = d->pad_to[i];
         bool piece = d->pad_mode && to > from + 64;
         double slipped = d->shadow;
-        if (d->held || (piece && d->looped)) { d->held = d->looped = false; }
+        if (piece) d->looped = false;
         jump(d, from);
         loop_as_told(d);
         d->now.loop = d->now.loop && !piece;
@@ -534,7 +551,6 @@ static void do_wish(struct wish *w) REALTIME {
     case DJ_TOUCH:
         if (a > 0 && !d->touched) {
             if (d->resting) { d->now.at = d->rest; d->resting = false; }
-            if (d->held) d->held = d->looped = false;
             ghost(d);
             if (!d->playing) d->shadow = d->now.at;
             d->now.loop = false; d->now.stretch = false;
@@ -561,7 +577,7 @@ static void do_wish(struct wish *w) REALTIME {
             }
         }
         break;
-    case DJ_HOLD: d->hold = a; break;
+    case DJ_ENDS: d->ends = a > 0; d->tail_all = 0; break;
     case DJ_NUDGE: if (!d->touched) { if (d->resting) d->rest += a; else if (d->playing) d->owed += a; else { d->now.at = fmax(0, d->now.at + a); d->now.begun = false; } } break;
     }
 }
@@ -579,6 +595,23 @@ static double follow(struct deck *d, struct deck *other, double wish) REALTIME {
         t *= 1 + (by > 0.012 ? 0.012 : by < -0.012 ? -0.012 : by);
     }
     return t;
+}
+
+// A stream may come no faster than it is played. Faster than that a deck turns only as long as it has something ahead.
+static double within(double tempo, double ahead) REALTIME {
+    if (tempo <= 1 || ahead >= 1.3) return tempo;
+    return 1 + (tempo - 1) * (ahead > 0.3 ? ahead - 0.3 : 0);
+}
+
+// And by itself it would never get ahead. So it turns a hundredth slower until it is six seconds ahead, which nobody hears:
+// what it gains is there when the next song needs the stream. Almost dry, it slows down more rather than break off.
+static double lean(struct deck *d, const struct deck *other, double ahead, uint32_t n) REALTIME {
+    double to = 1;
+    if (ahead < 6 && !other->playing) to -= 0.01 * (ahead > 5 ? 6 - ahead : 1);
+    if (ahead < 0.12) to -= 0.05 * (ahead > 0.06 ? (0.12 - ahead) / 0.06 : 1);
+    double most = (to < 0.985 ? 0.5 : 0.02) * n / DJ_RATE; // so gently that it doesn't show
+    d->lean += to - d->lean > most ? most : to - d->lean < -most ? -most : to - d->lean;
+    return d->lean;
 }
 
 // Follows the hand: where the record should be at the end of this piece.
@@ -605,10 +638,15 @@ static void deck_run(struct deck *d, struct deck *other, float *out, uint32_t n,
     memset(out, 0, n * 8);
     double wish = atomic_load_explicit(&d->w_tempo, ANY), key = atomic_load_explicit(&d->w_key, ANY);
     d->keylock = atomic_load_explicit(&d->w_keylock, ANY); d->slip = atomic_load_explicit(&d->w_slip, ANY);
-    double tempo = follow(d, other, wish);
-    d->tempo_now = tempo;
     struct span s = span_of(d->now.tape);
     bool whole = d->now.tape && atomic_load_explicit(&d->now.tape->whole, memory_order_acquire);
+    // What is still ahead of it in memory, in seconds; where nothing can run out, a long time.
+    bool runs = d->now.tape && d->playing && !d->touched && !whole && !(d->now.loop && d->now.out <= (double)s.hi);
+    double ahead = runs ? fmax((double)s.hi - d->now.at, 0) / DJ_RATE : 1e9;
+    double tempo = within(follow(d, other, wish), d->ends ? 1e9 : ahead);
+    d->tempo_now = tempo;
+    double leaned = lean(d, other, d->ends ? 1e9 : ahead, n);
+    tempo *= leaned;
     uint32_t skip = 0;
     if (d->armed) {
         if (d->wait >= n) { d->wait -= n; goto silence; }
@@ -616,7 +654,7 @@ static void deck_run(struct deck *d, struct deck *other, float *out, uint32_t n,
         d->gate = 0;
     }
     if (d->now.tape) {
-        double rate = tempo, step = d->keylock ? 1 : tempo;
+        double rate = tempo, step = d->keylock ? leaned : tempo; // that hundredth is the record's own, not stretched
         float loud = 1;
         if (key != 0) step *= exp2(key / 12);
         bool stretch = !d->touched && fabs(step - rate) > 1e-6;
@@ -638,27 +676,15 @@ static void deck_run(struct deck *d, struct deck *other, float *out, uint32_t n,
         }
         if (stretch != d->now.stretch) { ghost(d); d->now.stretch = stretch; d->now.begun = false; }
         bool wants = d->touched || d->playing;
-        // The sound ends here: at the song's end it is over; else it goes round until more comes.
+        // The sound ends here: at the song's end it is over; else it waits in silence until there is enough to go on.
         if (!d->touched && d->playing) {
             double need = stretch ? GRAIN * step * 2 + REACH + 2 * BLOCK : 4 * BLOCK;
             double left = (double)s.hi - d->now.at;
-            if (d->held && (whole || (double)s.hi - d->loop_out > need + DJ_RATE / 2.0)) { ghost(d); d->held = d->looped = false; loop_as_told(d); }
             if (whole) {
                 if (left <= 2 && !d->now.loop) { d->playing = false; d->ended = true; d->thirsty = false; d->rest = (double)s.hi; d->resting = false; wants = false; }
             } else if (d->thirsty) {
-                if (left > need + DJ_RATE / 8.0) d->thirsty = false;
-            } else if (!d->held && left < need && !(d->now.loop && d->now.out <= (double)s.hi)) {
-                double len = d->hold * (d->period > 0 ? d->period : DJ_RATE / 2);
-                while (len > 256 && s.hi - need - len < (double)s.lo + SEAM) len /= 2;
-                if (d->hold > 0 && len > 2048) {
-                    double end = (double)s.hi - need;
-                    if (end > d->now.at) end = d->now.at;
-                    ghost(d);
-                    d->loop_in = end - len; d->loop_out = end; d->looped = d->held = true; d->stop_at = 0;
-                    loop_as_told(d);
-                    if (d->now.at >= end) d->now.at -= len;
-                } else d->thirsty = true;
-            }
+                if (left > need + DJ_RATE * 0.3) d->thirsty = false;
+            } else if (left < need && !(d->now.loop && d->now.out <= (double)s.hi)) d->thirsty = true;
             if (d->thirsty) wants = false;
         } else if (!d->playing) d->thirsty = false;
         if (d->stop_at > 0 && d->playing && !d->touched && d->now.at + rate * n >= d->stop_at) {
@@ -666,6 +692,14 @@ static void deck_run(struct deck *d, struct deck *other, float *out, uint32_t n,
             d->rest = d->pad >= 0 ? d->pad_from[d->pad] : d->cue; d->resting = true;
             d->playing = false; d->stop_at = 0; d->pad = -1; wants = false;
         }
+        // The stream has gone to the other deck: the last of the sound fades, instead of breaking off.
+        if (d->playing && !d->touched) {
+            // From where it is now: with less than that in hand it goes down faster, but not at once.
+            if (d->ends && ahead < 1e8 && d->tail_all <= 0) d->tail_all = fmin(TAIL, fmax(ahead, 0.02));
+            double tail = d->ends && ahead < 1e8 ? fmin(1, ahead / d->tail_all) : 1, most = (double)n / (0.05 * DJ_RATE);
+            d->tail = tail < d->tail ? tail : fmin(tail, d->tail + most);
+            loud *= (float)(d->tail * d->tail * (3 - 2 * d->tail));
+        } else d->tail = 1;
         float to = wants ? fminf(1, d->gate + OPEN_STEP * (float)(n - skip)) : fmaxf(0, d->gate - SHUT_STEP * (float)n);
         if ((d->gate > 0 || to > 0) && !(d->thirsty && d->gate <= 0)) {
             float *o = out + 2 * skip; uint32_t m = n - skip;
@@ -699,13 +733,13 @@ static void show(struct deck *d) REALTIME {
     for (int i = 0; i < DJ_PADS; i++) if (d->pad_from[i] >= 0) pads |= (uint8_t)(1 << i);
     atomic_store_explicit(&d->s_pads, pads, ANY);
     bool whole = d->now.tape && atomic_load_explicit(&d->now.tape->whole, ANY);
-    uint32_t f = (d->now.tape ? DJ_LOADED : 0) | (d->playing ? DJ_PLAYING : 0) | (d->looped && !d->held ? DJ_LOOP : 0) | (d->held ? DJ_HELD : 0) |
+    uint32_t f = (d->now.tape ? DJ_LOADED : 0) | (d->playing ? DJ_PLAYING : 0) | (d->looped ? DJ_LOOP : 0) |
         (d->touched ? DJ_TOUCHED : 0) | (d->thirsty ? DJ_THIRSTY : 0) | (d->ended ? DJ_ENDED : 0) | (d->armed ? DJ_ARMED : 0) |
         (d->sync ? DJ_SYNC : 0) | (whole ? DJ_WHOLE : 0) | (d->cueing ? DJ_CUEING : 0);
     atomic_store_explicit(&d->s_flags, f, memory_order_release);
 }
 
-static bool breaks(int op) REALTIME { return op != W_PAD && op != W_GRID && op != W_CROSS && op != DJ_HOLD && op != DJ_SET_CUE && op != DJ_PAD_MODE; }
+static bool breaks(int op) REALTIME { return op != W_PAD && op != W_GRID && op != W_CROSS && op != DJ_ENDS && op != DJ_SET_CUE && op != DJ_PAD_MODE; }
 
 void dj_render(void *none, float *out, uint32_t frames, uint64_t at, float volume) REALTIME {
     (void)none;
@@ -982,7 +1016,7 @@ static uint64_t room(int deck, const struct tape *t) {
     struct deck *d = &g.deck[deck];
     if (g.taken[deck] && atomic_load_explicit(&d->s_flags, memory_order_acquire) & DJ_LOADED) {
         keep = (int64_t)atomic_load_explicit(&d->s_pos, ANY) - 20 * DJ_RATE;
-        if (atomic_load(&d->s_flags) & (DJ_LOOP | DJ_HELD)) { int64_t in = (int64_t)atomic_load_explicit(&d->s_in, ANY) - DJ_RATE; if (in < keep) keep = in; }
+        if (atomic_load(&d->s_flags) & DJ_LOOP) { int64_t in = (int64_t)atomic_load_explicit(&d->s_in, ANY) - DJ_RATE; if (in < keep) keep = in; }
     }
     if (keep < lo) keep = lo;
     if (keep > hi) keep = hi;
@@ -1063,11 +1097,12 @@ bool dj_is_open(void) { return atomic_load(&g.open); }
 void dj_open(void) {
     if (atomic_load(&g.open)) return;
     mach_timebase_info(&base);
+    sinc_make();
     for (int i = 0; i < GRAIN; i++) hann[i] = 0.5f - 0.5f * cosf((float)M_PI * (float)i / GRAIN);
     for (int i = 0; i < 2; i++) {
         struct deck *d = &g.deck[i];
         memset(d, 0, sizeof *d);
-        d->pad = -1; d->hold = 4; d->loud = d->bass = d->volume = d->trim = d->eq[0] = d->eq[1] = d->eq[2] = 1; d->tempo_now = 1;
+        d->pad = -1; d->lean = d->tail = 1; d->loud = d->bass = d->volume = d->trim = d->eq[0] = d->eq[1] = d->eq[2] = 1; d->tempo_now = 1;
         for (int k = 0; k < DJ_PADS; k++) d->pad_from[k] = -1;
         atomic_store(&d->w_tempo, 1); atomic_store(&d->w_volume, 1); atomic_store(&d->w_keylock, true);
         atomic_store(&d->w_trim, 0.5f); atomic_store(&d->w_low, 0.5f); atomic_store(&d->w_mid, 0.5f); atomic_store(&d->w_high, 0.5f); atomic_store(&d->w_filter, 0.5f);
