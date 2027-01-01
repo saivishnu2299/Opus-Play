@@ -10,7 +10,7 @@ Then open `out/Opus Play.app`. **V** turns the window into the visualizer and ba
 
 ## How it is put together
 
-Five kinds of threads, which talk through channels only:
+Six kinds of threads, which talk through channels only:
 
 - the window: `state.blood` is everything it shows, `on.blood` is what happens, `draw/` draws it. It waits for nobody.
 - the player (`player.blood`): a song's bytes through the decoder and the equalizer to the speaker, the next song right behind the last frame.
@@ -44,7 +44,7 @@ It starts the real app in a window nobody sees, with real clicks and keys, again
 than the limits in `realtest/real.blood` (`Run.limits`), when memory or the search's answer do, when a page looks
 different, or when the connection doesn't survive drops, refusals and lost answers.
 
-`blood test` has few small tests, about forty in the whole project, and is to stay like that. A new one is for what
+`blood test` has few small tests, under eighty in the whole project, and is to stay like that. A new one is for what
 people would lose something by, or what can't be seen from outside, and best takes another one's place.
 
 By hand:

@@ -1,6 +1,6 @@
 # Opus Play
 
-A Spotify player for the Mac. It plays your Spotify library and the songs on your Mac, and turns into a full-window visualizer.
+A Spotify player for the Mac. It plays your Spotify library and the songs on your Mac, and turns into a full-window visualizer, or into two DJ decks.
 
 It is written in [Blood](https://blood-lang.org), including the Spotify connection and the Ogg Vorbis decoder. The parts only macOS offers (sound output, Keychain, media keys) are C and Objective-C.
 
@@ -16,23 +16,36 @@ Opus Play is a fork of [Bloodify](https://github.com/awesamarth/bloodify) by Awe
 
 ## DJ mode
 
-**D** turns the whole window into two decks, and back. What plays goes over to them without a gap, and goes on in the player when you leave.
+Press **D**, or the record in the bar at the bottom, and the whole window turns into two decks. What plays goes over to them without a gap, and goes on in the player when you leave. It is all inside Opus Play: no other DJ software is needed.
 
-![Mix](docs/dj-mix.jpg)
+![DJ mode: two decks, the mixer, and your library below](docs/dj-mix.jpg)
 
-**Drag a song onto deck A or B.** A is the left half of the window and B the right one, in Mix and in Sample. It works from your liked songs, a playlist, the queue, the search and your cuts; of a whole album or playlist the first song goes on the deck and the others follow. On a deck that plays, the new song takes over as soon as it is here. Held over *Mix* or *Sample* that one opens; let go on the line of tabs, the song joins the queue. *Esc* takes it back.
+**Drag a song onto deck A or B**, from your playlists, liked songs, the queue, the search or your cuts. A is the left half of the window, B the right one. On a deck that plays, the new song takes over as soon as it is here. Of an album or playlist the first song goes on the deck and, in Mix, the others follow.
 
-![Drag](docs/dj-drag.jpg)
+- **Mix**, for a party. The next song of the queue lies ready on the other deck, unless you put one there. **N** mixes it in on the beat, with the bass swapped halfway, and at the same tempo if the two are close enough. With *Auto mix* that happens by itself near the end of each song.
+- **Sample**, for listening closely. Pull over the wave to mark a piece, loop it, or chop it onto eight pads. Play it higher or lower without changing its speed, or faster and slower without changing its pitch. *Keep cut* remembers the song and the place, not the sound.
+- **Scratch.** The record can be held, turned and scratched, with the mouse or a controller.
+- **MIDI controllers** work when they are plugged in. The layout of Pioneer DJ's small ones (DDJ-200, 400, FLX4) is built in. Any other one learns: press a name, then move the part that should do it. So far this has been tried with a pretended controller only, not with a real one.
+- **Headphones.** Hear the next song first, on a second output or on one ear.
 
-- **Mix**, for a party. The next song of the queue lies ready on the other deck, unless you put one there. **N** mixes it in on the beat, at the same tempo, bass swapped halfway; with *Auto mix* that happens by itself near the end of each song. Below are your playlists, liked songs, queue and the search, each song also with *Deck A*, *Deck B*, *Set next* and *Play now*; two clicks play it.
-- **Sample**, for listening closely. Pull over the wave to mark a piece, loop it, chop it onto eight pads (keys 1 to 8), play it higher or lower without making it faster, or faster without making it higher. *Keep cut* remembers the song and the place, not the sound.
-- The record can be held, turned and scratched, with the mouse or a controller.
-- **MIDI controllers** work when they are plugged in. Pioneer DJ's small ones (DDJ-200, 400, FLX4) are known; every other one learns: press a name, move the part that should do it.
-- The next song can be heard first in headphones: on a second output, or on one ear.
+| In DJ mode | |
+| --- | --- |
+| S | Mix, or Sample |
+| N | mix the next song in |
+| L | loop four beats, or the marked piece |
+| [ ] | the loop half as long, twice as long |
+| I O | the piece begins here, ends here |
+| C | chop it onto the pads |
+| 1 to 8 | the pads |
+| K | keep the piece as a cut |
+| ↑ ↓ Return | choose a song below, and set it next or sample it |
+| D | leave |
 
-What the decks play is kept in memory only, about a minute and a half of each song, and is gone when you leave. Spotify sends one song at a time, and Soloist no faster than it plays: a song that you put on the other deck gets its sound when you mix it in, and begins about a second later. The two go over into each other for as long as the last one still has sound in hand: a moment soon after it began, a few seconds later on, as a deck quietly gets ahead by turning a hundredth slower. What is set as the length of a mix is the most it takes. Nothing goes round unless you loop it. Songs from your Mac are there as a whole, and mix at full length.
+### Good to know
 
-![Sample](docs/dj-sample.jpg)
+- **With Soloist**, DJ mode needs System Audio Recording, because the decks play what Opus Play hears of it. It asks the first time.
+- **Mixes of Spotify's songs can be short.** Spotify sends one song at a time, and Soloist no faster than it plays. So the next song begins about a second after you ask for it, and the two overlap only as long as the old one still has sound in hand: a moment early in a song, a few seconds later on. 8, 16 or 32 beats is the most a mix takes. Songs from your Mac are there as a whole, and mix at full length.
+- **Nothing is recorded.** The decks keep about a minute and a half of each of Spotify's songs in memory, never on the disk, and it is gone when you leave.
 
 ## What you need
 
@@ -49,7 +62,7 @@ Opus Play finds out as you sign in, says so, and offers another way: **Settings 
 1. Make a free key on [Spotify's page](https://developer.spotify.com/dashboard/soloist) and copy it. Opus Play takes it from the clipboard as you come back, or you paste it. It stays in your Keychain.
 2. Opus Play downloads Soloist from Spotify.
 3. Choose "Opus Play on …", with the name of your Mac, once among the devices in Spotify, in the app or the web player.
-4. Allow System Audio Recording, if you want the visualizers and the equalizer. Only Soloist is heard, and nothing is recorded.
+4. Allow System Audio Recording, if you want the visualizers, the equalizer and the [DJ mode](#dj-mode). Only Soloist is heard, and nothing is recorded.
 
 It needs Premium, takes some more memory, and Spotify may refuse single accounts there too.
 
@@ -100,7 +113,7 @@ The library in these pictures is made up.
 | ⌘ L or / | search |
 | ⌘ F | find in this list |
 | V | the visualizer, and back |
-| D | the DJ mode, and back; **?** there shows its own keys |
+| D | the DJ mode, and back; it has [keys of its own](#dj-mode) |
 | L Q E P | lyrics, queue, equalizer, now playing |
 | S R M | shuffle, repeat, mute |
 | ⇧ ⌘ M | the mini player, and back |
@@ -118,7 +131,7 @@ The library in these pictures is made up.
 Inside, some things keep the old name, Bloodify, so that an older sign-in and settings are found again.
 
 - The sign-in is in your Keychain, as "Bloodify". Your password never reaches the app.
-- Settings and your library's last state: `~/Library/Application Support/Bloodify`
+- Settings, your library's last state, and the DJ mode's cuts and what a controller learned: `~/Library/Application Support/Bloodify`
 - Covers and heard songs: `~/Library/Caches/Bloodify`
 
 Video mode, once you turn it on, asks YouTube, SponsorBlock and at times Wikidata, and keeps the matches in `videos.json` beside the settings. [What it tells them](app/bloodify/video/README.md#what-leaves-the-mac).
@@ -137,7 +150,7 @@ Measured on a MacBook Air with an M4 and macOS 27, in a real window that lay hid
 | Sorting 10,000 songs | under 5 ms |
 | Memory, window of 1662 × 961 on a screen with one pixel to a point | 50 to 60 MB |
 | Memory on a Retina screen, window of 1430 × 860 | about 75 MB |
-| Size of the app | 7 MB |
+| Size of the app | 8 MB |
 
 The visualizer needs more of everything; how much depends on the visual and the size of the window.
 
