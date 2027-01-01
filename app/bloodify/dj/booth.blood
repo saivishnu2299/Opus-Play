@@ -257,6 +257,8 @@ pub fn Booth.waits(b: Booth, side: dj.Side) -> bool {
 }
 /// The deck that Mix brings in.
 pub fn Booth.next(b: Booth) -> dj.Side { if !b.deck(b.front).playing && b.load[b.front.index()].ticket == 0 { b.front } else { b.front.other() } }
+/// The crossfader is all the way at the other deck, so this one isn't heard.
+pub fn Booth.hides(b: Booth, side: dj.Side) -> bool { if side is .A { b.mix.cross > 0.95 } else { b.mix.cross < 0.05 } }
 /// The deck that is faded out right now.
 pub fn Booth.goes_out(b: Booth, side: dj.Side) -> bool { b.mixing is .Some(m) && m.fading && m.to != side && b.look[side.index()].playing }
 priv fn frames(ms: u64) -> u64 { ms * 441 / 10 }
@@ -556,6 +558,20 @@ priv fn State.dj_mix(mut s: State, t: u64, mut cmds: ui.Cmds<Msg>) {
     s.dj.mixing = .Some(Mixing { to, since: t, ready: 0, fading: false, faded: s.dj.mix.faded })
 }
 
+/// The queue has begun anew, with a list that was asked for before the decks were there: its first song that can be played.
+pub fn State.dj_starts(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    while s.queue.now is .Some(e) && !s.lib.songs.get(e.song).blocked.is_empty() { if s.queue.next(true) is .None { return } }
+    let .Some(e) = s.queue.now else { return }
+    let n = e.song
+    if s.dj.mixing is .Some(_) || s.dj.deck(.A).playing && s.dj.deck(.B).playing {
+        // The decks have their hands full: after this.
+        s.queue.play_next([n])
+        return
+    }
+    s.play = Play { song: .Some(n), on: true }
+    s.dj_on_(.Now(n), s.dj.now, mut cmds)
+}
+
 /// Puts the queue's next song on a deck.
 priv fn State.dj_stage(mut s: State, side: dj.Side) -> bool {
     while s.queue.peek(true) is .Some(e) {
@@ -778,9 +794,13 @@ fn State.dj_goes(mut s: State, was: Vec<dj.Deck>, t: u64, mut cmds: ui.Cmds<Msg>
     let f = s.dj.front
     let (d, o) = (s.dj.deck(f), s.dj.deck(f.other()))
     if s.dj.mixing is .None {
-        if o.playing && !d.playing { s.dj_heard(f.other()) } else if d.playing && !was[f.index()].playing { s.dj_heard(f) }
+        if o.playing && !d.playing {
+            s.dj_heard(f.other())
+            // It was under the crossfader's other end while the first one played. Now it is the only one: it is heard.
+            if s.dj.hides(f.other()) { s.dj.does.push(.FadeIn { to: f.other(), frames: 0.1 * dj.RATE, bass: false, stop: false }) }
+        } else if d.playing && !was[f.index()].playing { s.dj_heard(f) }
         // The crossfader tells it too.
-        else if d.playing && o.playing && (if f is .A { s.dj.mix.cross > 0.95 } else { s.dj.mix.cross < 0.05 }) { s.dj_heard(f.other()) }
+        else if d.playing && o.playing && s.dj.hides(f) { s.dj_heard(f.other()) }
     }
     // While another device has Spotify nothing new begins by itself: it would take it back.
     if s.dj.tab is .Sample || s.dj.halted { return }
@@ -1229,8 +1249,7 @@ priv fn State.dj_opens(mut s: State, side: dj.Side) {
         if !s.dj.deck(side).playing { s.dj.does.push(.FadeIn { to: side, frames: 256.0, bass: false, stop: false }) }
         return
     }
-    let x = s.dj.mix.cross
-    if if side is .A { x > 0.95 } else { x < 0.05 } { s.dj.does.push(.Turn(side, .Cross, 0.5)) }
+    if s.dj.hides(side) { s.dj.does.push(.Turn(side, .Cross, 0.5)) }
 }
 
 /// Goes to a frame. Where nothing is in memory the stream goes there first, and the deck plays on until it is here.
@@ -1598,7 +1617,7 @@ fn State.dj_takes(mut s: State, m: Msg, t: u64, mut cmds: ui.Cmds<Msg>) -> bool 
         .SearchFor(x) => s.dj_on_(.Find(x.clone()), t, mut cmds)
         .Show(.Queue) => s.dj_on_(.Shelf(.Queue), t, mut cmds)
         .Back => if !s.dj.find.is_empty() || !s.dj.list.is_empty() { return s.dj_takes(.Close, t, mut cmds) }
-        .Ahead | .Show(_) | .Stage(_) | .WatchVideo(_) | .Mini | .LargeVideo | .PlayList { .. } | .Line(_) | .Equalizer | .WordsAt(_) => {}
+        .Ahead | .Show(_) | .Stage(_) | .WatchVideo(_) | .Mini | .LargeVideo | .Line(_) | .Equalizer | .WordsAt(_) => {}
         .Close => {
             if s.menu is .Some(_) || s.palette is .Some(_) || s.dialog is .Some(_) || s.adder is .Some(_) || s.solo.open || s.halt is .Some(_) { return false }
             if s.drag is .Some(_) { s.drag = .None } else if s.dj.setup { s.dj_on_(.Setup, t, mut cmds) } else if !s.dj.find.is_empty() { s.dj_leave_find() } else if !s.dj.list.is_empty() {

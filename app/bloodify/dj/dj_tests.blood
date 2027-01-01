@@ -161,6 +161,53 @@ test "a song that plays as fast as it comes gives the stream away when the next 
     assert s.dj.stream is .Some(x) && (x.side is .B)
 }
 
+/// A is paused under B: how often B is brought over, and whether it is the one that is on.
+priv fn a_stops(mut s: State) -> (u64, bool) {
+    let was = s.dj.look.clone()
+    s.dj.look[0] = dj.Deck { playing: false, ..s.dj.look[0] }
+    s.dj.does = []
+    let c = ui.Cmds.new<Msg>()
+    s.dj_goes(was, 2, mut c)
+    let n = 0u64
+    for x in s.dj.does { if x is .FadeIn { to, .. } && (to is .B) { n += 1 } }
+    s.dj.look[0] = dj.Deck { playing: true, ..s.dj.look[0] }
+    (n, s.dj.front is .B)
+}
+
+test "a deck that is left alone is heard, wherever the crossfader is" {
+    let s = at_decks()
+    let c = ui.Cmds.new<Msg>()
+    s.dj_on_(.Load(.A, 1), 1, mut c)
+    s.dj_on_(.Load(.B, 2), 1, mut c)
+    s.dj_flow(1)
+    for i in 0..2u64 { s.dj.look[i] = dj.Deck { song: 1, playing: true, loaded: true, pos: 441_000.0, hi: 1_000_000.0 } }
+    // All the way at A: it comes over.
+    s.dj.mix.cross = 0.0
+    assert a_stops(mut s) == (1, true)
+    // Where it is heard already it stays in the person's hands.
+    s.dj.front = .A
+    s.dj.mix.cross = 0.4
+    assert a_stops(mut s) == (0, true)
+}
+
+priv fn is_first(s: State, uri: str) -> bool { s.queue.now is .Some(e) && s.play.song == .Some(e.song) && s.queue.from == uri }
+
+test "a list that was asked for before the decks were there plays on them when it comes" {
+    let s = at_decks()
+    let c = ui.Cmds.new<Msg>()
+    let uri = "spotify:playlist:p1"
+    // Nothing plays: the deck that is on gets it.
+    s.dj_on_(.Load(.A, 1), 1, mut c)
+    on(mut s, .PlayList { uri: uri.clone(), mixed: false }, mut c)
+    assert is_first(s, uri) && (s.dj.front is .A) && s.play.song == .Some(s.dj.of(.A).song)
+    // One plays: it is mixed in from the other one.
+    s.dj_flow(1)
+    s.dj.look[0] = dj.Deck { song: s.dj.of(.A).ticket, playing: true, loaded: true, pos: 441_000.0, hi: 1_000_000.0 }
+    s.queue.start("", "", [5, 6], .None)
+    on(mut s, .PlayList { uri: uri.clone(), mixed: false }, mut c)
+    assert is_first(s, uri) && s.dj.is_mixing() && s.play.song == .Some(s.dj.of(.B).song)
+}
+
 test "while another device has Spotify the decks begin nothing by themselves" {
     let s = at_decks()
     let c = ui.Cmds.new<Msg>()

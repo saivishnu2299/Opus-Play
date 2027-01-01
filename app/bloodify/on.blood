@@ -922,7 +922,7 @@ priv fn State.play_list(mut s: State, uri: str, at: Option<u64>, mixed: bool, mu
     // Another song of what plays leaves it as it is; another list brings its own setting.
     if mixed { s.queue.shuffle = true } else if s.queue.from != uri { s.queue.shuffle = s.shuffled.contains(uri) }
     s.queue.start(uri, name, songs, from)
-    if s.queue.now is .Some(e) {
+    if s.dj.on && !s.dj.opening { s.dj_starts(mut cmds) } else if s.queue.now is .Some(e) {
         // From the start of a list the first song that can be played begins; a chosen one says why it can't.
         if at is .None && !s.lib.songs.get(e.song).blocked.is_empty() { s.skip(true, mut cmds) } else { s.start(e, mut cmds) }
     }
