@@ -894,6 +894,13 @@ priv fn Run.first(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand, 
             r.due = ms + 4000
         }
         4 => {
+            // Each batch is refused twice, which takes 1.2 s, and one for other lists may come before. At most 8 s.
+            if s.row(1) is .None && r.rounds < 8 {
+                r.rounds += 1
+                r.step = 3
+                r.due = ms + 500
+                return true
+            }
             r.says("the songs have their names, also from a busy Spotify", s.row(1) is .Some(x) && s.lib.songs.get(x.song).name.starts_with("Many"), if s.row(1) is .Some(x) { s.lib.songs.get(x.song).name.clone() } else { "no row" })
             click(600.0, row_y(s, 1))
             Hand.mouse(1, 600.0, row_y(s, 1), 2, 0)
