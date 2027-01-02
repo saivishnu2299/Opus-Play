@@ -1,5 +1,7 @@
 # Opus Play
 
+Opus Play is an open source project (MIT), built with Opus Labs' branding and brand sensibilities in mind. Keep to them in anything people see or read: the app's screens, its words, its icon and the docs.
+
 ## Upstream is required
 
 Opus Play is a fork of [Bloodify](https://github.com/awesamarth/bloodify). Every clone must keep it as the `upstream` remote. If `git remote -v` doesn't show it:
