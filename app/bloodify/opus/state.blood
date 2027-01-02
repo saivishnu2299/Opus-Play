@@ -13,7 +13,7 @@ pub enum Rise { Low, Join, Decks }
 
 /// The small menu that is open.
 @derive(Copy, Eq)
-pub enum Opened { None, Kinds, Sides, Order, Columns, Records, Curves }
+pub enum Opened { None, Kinds, Sides, Order, Columns, Records, Curves, Devices }
 
 /// How the library's page shows records.
 @derive(Copy, Eq)
@@ -27,6 +27,8 @@ pub const COLUMNS: [str; 6] = ["Line", "Album", "Added", "bpm", "Key", "Time"]
 pub enum OpMsg {
     /// 0 as the Mac, 1 always day, 2 always night
     Day(u64)
+    /// From light to dark, or back.
+    Light
     Open(Opened, f32, f32)
     Kind(Kind)
     By(RecordsBy)
@@ -41,14 +43,19 @@ pub enum OpMsg {
     Keep(u32)
     Pass(u32)
     PlayFresh(u32)
-    /// The bar: one step up, one step down, to one of them.
+    /// The decks: opened, and then larger or smaller; to one of their sizes; away.
     Up
-    Down
     To(Rise)
+    Exit
+    /// The person's devices, over the button at this place; one of them, "" for this Mac.
+    Devices(f32)
+    CastTo(str)
+    /// macOS is asked again whether Soloist may be heard.
+    LetHear
     /// The panel's word.
     Sound
-    /// The person's own curve again.
-    OwnCurve
+    /// The equalizer's curve and its profiles.
+    Tone(ToneDo)
     PlayNext(u32)
     /// To where a line of a song is sung.
     GoTo(u32, u64)
@@ -115,8 +122,15 @@ pub struct Opus {
     pub rise: Rise = .Low
     /// The equalizer stands in the panel.
     pub sound: bool = false
-    /// The curve that was made by hand, for when a ready one has taken its place.
-    pub own: Option<sound.Curve> = .None
+    pub tones: Tones = Tones {}
+    pub cast: Cast = Cast {}
+    /// The round's time.
+    pub t: u64 = 0
+    /// The decks were asked for and wait for macOS, since when.
+    pub dj_due: bool = false
+    priv ears_at: u64 = 0
+    /// When Soloist was last woken before anybody pressed Play; 0 when not since the app began.
+    priv woken_at: u64 = 0
     pub goes: bool = false
     priv goes_for: u64 = 0
     /// What the small player and the video were told: the colour, and how much of which line.
@@ -133,7 +147,7 @@ pub fn Opus.is_night(o: Opus) -> bool { o.day == 2 || o.day == 0 && o.dark }
 
 /// What is kept of it from one time to the next: how it stands, beside Bloodify's own.
 @derive(std.Json)
-pub struct OpSaved { pub day: u64 = 0, pub kind: u64 = 3, pub by: u64 = 0, pub size: f64 = 0.64, pub hidden: Vec<str> = [], pub sound: bool = false }
+pub struct OpSaved { pub day: u64 = 0, pub kind: u64 = 3, pub by: u64 = 0, pub size: f64 = 0.64, pub hidden: Vec<str> = [], pub sound: bool = false, pub tones: Vec<EqTone> = [], pub tone: u64 = 0, pub fine: bool = false }
 
 /// `opus.json`: what was learned.
 @derive(std.Json)
@@ -144,7 +158,7 @@ pub struct ColourKept { pub u: str, pub c: Vec<u32> }
 pub struct OpKept { pub lines: Vec<LineKept> = [], pub colours: Vec<ColourKept> = [], pub songs: Vec<HeardSong> = [], pub days: Vec<HeardDay> = [], pub stops: Vec<Stop> = [], pub passed: Vec<str> = [] }
 
 pub fn Opus.saved(o: Opus) -> OpSaved {
-    OpSaved { day: o.day, kind: KINDS.find_index({ k => k == o.kind }) ?? 3, by: RECORDS.find_index({ k => k == o.by }) ?? 0, size: o.size.to_f64(), hidden: [x.clone() for x in o.hidden.items_view()], sound: o.sound }
+    OpSaved { day: o.day, kind: KINDS.find_index({ k => k == o.kind }) ?? 3, by: RECORDS.find_index({ k => k == o.by }) ?? 0, size: o.size.to_f64(), hidden: [x.clone() for x in o.hidden.items_view()], sound: o.sound, tones: [x.clone() for x in o.tones.all], tone: o.tones.base, fine: o.tones.fine }
 }
 pub fn Opus.restore(mut o: Opus, x: OpSaved) {
     o.day = std.num.min(x.day, 2)
@@ -154,6 +168,9 @@ pub fn Opus.restore(mut o: Opus, x: OpSaved) {
     o.size = std.f32.clamp(x.size.to_f32(), 0.0, 1.0)
     for h in x.hidden { o.hidden.insert(h.clone()) }
     o.sound = x.sound
+    o.tones.all = [t.clone() for t in x.tones]
+    o.tones.base = if x.tone < 12 || x.tones.any({ t => t.id == x.tone }) { x.tone } else { 0 }
+    o.tones.fine = x.fine
 }
 
 /// So much is kept at most: a line is as long as a line of text.
@@ -174,6 +191,9 @@ pub fn Opus.recall(mut o: Opus, k: OpKept) {
     o.heard.days = k.days.clone()
     o.heard.stops = k.stops.clone()
 }
+
+/// Whether the song was left where nothing of it is to come.
+pub fn State.op_over(s: State) -> bool { s.op.on && !s.play.on && !s.play.loading && !s.dj.on && !s.for_video() && s.total() > 10_000 && s.play.at_ms + 1500 > s.total() }
 
 /// A line that was worked out.
 fn State.lined(mut s: State, uri: str, line: Vec<u8>) {
@@ -196,8 +216,7 @@ priv fn State.lines_wanted(s: State) -> Vec<str> {
     let out: Vec<str> = []
     let all: Vec<u32> = []
     if s.play.song is .Some(n) { all.push(n) }
-    for e in s.queue.mine { if all.len() < 4 { all.push(e.song) } }
-    for e in s.queue.rest { if all.len() < 4 { all.push(e.song) } }
+    for part in [s.queue.mine.view_of(), s.queue.rest.view_of()] { for k in 0..std.num.min(part.len(), 4) { if all.len() < 4 { all.push(part[k].song) } } }
     if s.place is .List(u) && u == LOCAL {
         let first = (s.off() / ROW).to_u64()
         for i in first..first + 24 { if s.row(i) is .Some(r) { all.push(r.song) } }
@@ -209,9 +228,12 @@ priv fn State.lines_wanted(s: State) -> Vec<str> {
     out
 }
 
+/// Whether the line of what plays is still being worked out.
+pub fn State.op_lines_due(s: State) -> bool { s.op.on && s.song_now() is .Some(x) && !s.op.lines.contains(x.uri) }
+
 /// Asks Spotify for the tempo and the key of the songs the page shows, as the decks do.
 priv fn State.wants_tempos(mut s: State) {
-    if s.rolling || !(s.place is .List(_)) || s.row_count() == 0 || !s.columns(s.main_w()).bpm { return }
+    if !s.dj.on || s.rolling || !(s.place is .List(_)) || s.row_count() == 0 || !s.columns(s.main_w()).bpm { return }
     let first = s.page().row_under(s.off() + OP_TOP + OP_HEAD) ?? 0
     let out: Vec<str> = []
     for i in first..std.num.min(first + 60, s.row_count()) { if s.row(i) is .Some(r) {
@@ -233,6 +255,11 @@ priv fn State.wants_next_tempos(mut s: State) {
 
 /// Keeps the page's order to what is heard, and plays a piece that waited for the decks.
 priv fn State.goes_on_with(mut s: State) {
+    if !s.dj.on && s.op.cut_due is .None {
+        // What only the decks have goes with them.
+        if s.op.goes { s.op.goes = false }
+        if s.place is .Ours(.Cuts) { s.go(.Ours(.Library)) }
+    }
     if s.op.cut_due is .Some(i) && s.dj.on && !s.dj.opening {
         s.op.cut_due = .None
         s.dj_on_(.CutPlay(i), s.dj.now, mut ui.Cmds.new<Msg>())
@@ -277,6 +304,7 @@ fn State.compact(s: State) -> bool { (s.risen() is .Decks) && (s.place is .List(
 /// Once a round of the window's loop.
 pub fn State.op_turn(mut s: State, n: Now, ring: std.sync.Mutex<Ring>, deck: std.sync.Channel<ToPlayer>, chores: std.sync.Channel<Chore>, dir: str, dark: bool, t: u64) needs { std.sys.Clock } {
     if !s.op.on { return }
+    s.cast_turn(t)
     if dark != s.op.dark {
         s.op.dark = dark
         s.op.rev += 1
@@ -291,6 +319,8 @@ pub fn State.op_turn(mut s: State, n: Now, ring: std.sync.Mutex<Ring>, deck: std
     s.shelve()
     s.goes_on_with()
     s.keep_ears(t)
+    s.op_listens(t)
+    if s.op.woken_at == 0 { s.op_wakes() }
     s.hear_line(n, ring)
     s.wants_tempos()
     s.wants_next_tempos()

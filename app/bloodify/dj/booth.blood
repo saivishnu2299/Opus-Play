@@ -351,6 +351,7 @@ priv fn State.dj_enter(mut s: State, mut cmds: ui.Cmds<Msg>) {
         return
     }
     s.dj.wanted = false
+    if s.op_deaf(mut cmds) { return }
     if s.solo.on && s.solo.settled != .Yes {
         // The decks play what we hear of Soloist.
         s.solo.settled = .Unknown
@@ -580,6 +581,11 @@ fn State.dj_flow(mut s: State, t: u64) {
     let need = [s.dj_needs(.A), s.dj_needs(.B)]
     if s.dj.stream is .Some(x) {
         let (mine, its) = (need[x.side.index()], need[x.side.other().index()])
+        // As long as macOS asks the person nothing can come.
+        if s.op_ears_due() && (x.state is .Waiting) {
+            s.dj.stream = .Some(DjStream { since: t, ..x })
+            return
+        }
         // What was asked for and never came.
         if x.state is .Waiting && t - x.since > (if s.dj.deck(x.side.other()).thirsty { 6_000_000_000 } else if s.solo.now { 12_000_000_000 } else { 9_000_000_000 }) {
             s.dj_failed(x.side, "Spotify doesn't send this song", t)

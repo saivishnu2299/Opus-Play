@@ -19,7 +19,7 @@ fn op_right(mut v: ui.View<Msg>, look: Look, s: State) {
 }
 
 /// The upper row of the panel: its words at the left, what else there is at the right.
-priv fn panel_head(mut v: ui.View<Msg>, w: f32, left: (mut ui.View<Msg>) -> (), right: (mut ui.View<Msg>) -> ()) {
+fn panel_head(mut v: ui.View<Msg>, w: f32, left: (mut ui.View<Msg>) -> (), right: (mut ui.View<Msg>) -> ()) {
     v.stack("head", ui.Box { h: px(OP_ART) }) { v =>
         v.row("l", ui.Box { h: .Fill, gap: 18.0, align: .Center, pad: ui.Insets { left: 24.0, top: 2.0, right: 0.0, bottom: 2.0 } }) { v => left(mut v) }
         v.row("r", ui.Box { h: .Fill, gap: 2.0, align: .Center, justify: .End, pad: ui.Insets { left: w * 0.4, top: 2.0, right: 12.0, bottom: 2.0 } }) { v => right(mut v) }
@@ -104,7 +104,6 @@ priv fn op_glimpse(mut v: ui.View<Msg>, p: Pal, s: State, w: f32) {
         .Timed(vs) => {
             let at = verse_at(vs, s.play.at_ms)
             v.stack("three", ui.Box { h: px(99.0), style: v.style(ui.Style { clip_children: true }) }) { v =>
-                unseen(mut v, "b", "Words", ui.Style { bg: .Some(ui.Color.clear()) }, .Show(.Lyrics))
                 v.col("in", ui.Box { h: .Fill }) { v =>
                     v.decorative()
                     for k in 0u64..3 {
@@ -118,6 +117,7 @@ priv fn op_glimpse(mut v: ui.View<Msg>, p: Pal, s: State, w: f32) {
                         }
                     }
                 }
+                unseen(mut v, "b", "Words", ui.Style { bg: .Some(ui.Color.clear()) }, .Show(.Lyrics))
             }
             return
         }
@@ -185,7 +185,7 @@ fn op_words(mut v: ui.View<Msg>, p: Pal, s: State, w: f32, h: f32, size: f32) {
             }
         }
         .Plain(ls) => v.scroll("plain", ui.Box { h: px(h), gap: size * 0.3, pad: ui.Insets { left: 24.0, top: 20.0, right: 24.0, bottom: 60.0 } }) { v => for i in 0..ls.len() { v.item_styled(i, ls[i], v.style(set_in(size * 0.7, REGULAR, p.ink))) } }
-        .Loading => v.col("wait", ui.Box { h: px(h), align: .Center, justify: .Center }) { v => spinner(mut v, "s", 36.0, ink(p.dim)) }
+        .Loading | .None if s.play.song is .Some(_) => v.col("wait", ui.Box { h: px(h), align: .Center, justify: .Center }) { v => spinner(mut v, "s", 36.0, ink(p.dim)) }
         _ => placed(mut v, "quiet", 24.0, 20.0, w - 48.0, 30.0) { v => say(mut v, "t", if s.play.song is .None { "Play a song to see its words" } else { "No words for this one." }, .Fill, 16.0, REGULAR, p.dim) }
     }
 }
@@ -311,85 +311,4 @@ priv fn op_entry(mut v: ui.View<Msg>, p: Pal, look: Look, s: State, e: Entry, w:
         }
     }
     let _ = w
-}
-
-// The way of the sound
-
-priv fn op_sound(mut v: ui.View<Msg>, p: Pal, s: State, w: f32, h: f32) {
-    panel_head(mut v, w, { v => tab(mut v, p, "t", "Sound", 16.0, 44.0, true, .Nothing) }, { v => mark(mut v, p, s.way(), "x", "xmark", "Close", 38.0, 13.0, true, .Op(.Sound)) })
-    let moved: u64 = 0
-    for b in s.eq.bands { if b != 0.0 { moved += 1 } }
-    let curved = s.eq_on && (moved > 0 || s.eq.preamp != 0.0)
-    let quiet = s.muted || s.volume < 0.995
-    let places = (if curved { 1u64 } else { 0 }) + (if s.even { 1 } else { 0 }) + (if quiet { 1 } else { 0 })
-    let inner = w - 48.0
-    placed(mut v, "below", 0.0, OP_ART, w, h - OP_ART) { v => v.scroll("all", ui.Box { h: .Fill, pad: ui.Insets { left: 24.0, top: 0.0, right: 24.0, bottom: 20.0 } }) { v =>
-        v.text_box("says", match places { 0 => "Untouched, all the way to the speaker", 1 => "Changed in one place on its way", 2 => "Changed in two places on its way", _ => "Changed in three places on its way" }, .Fill, px(64.0), v.style(ui.Style { color: .Some(ink(p.ink)), font: ui.Font { line_height: 30.0, ..font_of(24.0, MEDIUM) } }))
-        op_curve(mut v, p, s, inner)
-        v.row("ready", ui.Box { h: px(48.0), gap: 14.0, align: .Center }) { v =>
-            tab(mut v, p, "own", "Yours", 14.0, 36.0, s.preset >= 12, .Op(.OwnCurve))
-            for (i, name) in [(0u64, "Flat"), (1, "Bass"), (3, "Voice"), (11, "Night")] { tab(mut v, p, name, name, 14.0, 36.0, s.preset == i, .EqPreset(i)) }
-            let other = s.preset < 12 && !(s.preset == 0 || s.preset == 1 || s.preset == 3 || s.preset == 11)
-            if other { tab(mut v, p, "other", preset_name(s.preset), 14.0, 36.0, true, .Nothing) }
-            mark(mut v, p, s.way(), "more", "ellipsis", "More curves", 30.0, 14.0, true, .Op(.Open(.Curves, s.w - w + 96.0, 430.0)))
-        }
-        gap(mut v, "g", 14.0)
-        let song = s.song_now()
-        let (from, kind): (str, str) = if s.solo.now { ("Soloist's sound", "From Spotify's own player") } else if song is .Some(x) && x.is_local() { ("File on this Mac", std.text.upper(x.uri[(x.uri.rfind(".") ?? 0) + 1..x.uri.len()])) } else { ("Spotify's file", "Ogg Vorbis") }
-        path(mut v, p, "file", from, kind, "As it came", false, .Nothing)
-        path(mut v, p, "eq", "Equalizer", if !s.eq_on { "Off" } else if moved == 0 { "Flat" } else if s.preset < 12 { preset_name(s.preset) } else if moved == 1 { "One band moved" } else { "$moved bands moved" }, if curved { "Changed" } else { "Untouched" }, curved, .EqOn)
-        path(mut v, p, "even", "Even loudness", if s.even { "Every song about as loud as the others" } else { "Off" }, if s.even { "Changed" } else { "Untouched" }, s.even, .Even)
-        path(mut v, p, "loud", "Volume", if s.muted { "Muted" } else { "${std.f32.round(s.volume * 100.0).to_u64()} of 100" }, if quiet { "Changed" } else { "Untouched" }, quiet, .Nothing)
-        path(mut v, p, "speaker", "Speaker", "44.1 kHz, through macOS", "As it is", false, .Nothing)
-        gap(mut v, "g2", 18.0)
-        v.row("clean", ui.Box { h: px(44.0) }) { v => if curved || s.even { block(mut v, p, "b", "Hear it untouched", "", false, 40.0, .Op(.Untouched)) } }
-    } }
-}
-/// One place on the way; a press turns what stands there on or off.
-priv fn path(mut v: ui.View<Msg>, p: Pal, key: str, name: str, about: str, state: str, changed: bool, move msg: Msg) {
-    v.col(key, ui.Box { h: px(58.0) }) { v =>
-        rule(mut v, "l", p.rule)
-        let dead = msg is .Nothing
-        if !dead { v.on_click(msg) }
-        v.row("r", ui.Box { h: .Fill, align: .Center }) { v =>
-            v.col("w", ui.Box {}) { v =>
-                v.text_box("t", name, .Fill, px(20.0), v.style(set_in(15.0, MEDIUM, p.ink)))
-                v.text_box("b", about, .Fill, px(18.0), v.style(set_in(13.0, REGULAR, p.dim)))
-            }
-            v.col("s", ui.Box { w: px(90.0), h: px(38.0) }) { v => say_right(mut v, "t", state, 90.0, 14.0, if changed { MEDIUM } else { REGULAR }, if changed { p.ink } else { p.dim }) }
-        }
-    }
-}
-
-/// The equalizer's ten points, each pulled up or down.
-priv fn op_curve(mut v: ui.View<Msg>, p: Pal, s: State, w: f32) {
-    let h: f32 = 208.0
-    let each = w / 10.0
-    let ys: [f32; 10] = [0.0f32; 10]
-    for i in 0..10u64 { ys[i] = h * 0.5 - v.spring("y$i", s.eq.bands[i].to_f32(), ui.motion.REFLOW) * 8.0 }
-    v.stack("curve", ui.Box { h: px(h) }) { v =>
-        v.canvas_static("c", ui.Size { w, h }) { mut c =>
-            for y in [8.0f32, h * 0.5, h - 8.0] { c.line(ui.canvas.Pt.new(0.0, y), ui.canvas.Pt.new(w, y), ui.canvas.StrokeStyle { width: 1.0, ink: ink(p.line) }) }
-            let st = ui.canvas.StrokeStyle { width: 2.0, ink: ink(if s.eq_on { p.ink } else { p.line }), caps: ui.CAP_ROUND }
-            for i in 0..9u64 {
-                let (a, b) = (ui.canvas.Pt.new((i.to_f32() + 0.5) * each, ys[i]), ui.canvas.Pt.new((i.to_f32() + 1.5) * each, ys[i + 1]))
-                c.cubic_bezier(a, ui.canvas.Pt.new(a.x + each * 0.45, a.y), ui.canvas.Pt.new(b.x - each * 0.45, b.y), b, st)
-            }
-        }
-        v.row("knobs", ui.Box { h: .Fill }) { v => for i in 0..10u64 { v.stack_ix(i, ui.Box { w: px(each), h: .Fill }) { v =>
-            let hot = !s.rolling && v.hover_within(v.scope_id())
-            v.button_box("h", "${sound.BAND_NAMES[i]} hertz", .Fill, .Fill, v.style(ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero(), font: ui.Font.sized(0.0, 0) }), .EqBand { band: i, db: 0.0 })
-            v.describe(0, "${s.eq.bands[i]} decibels")
-            v.on_drag { e => if e.kind is .Cancel { .None } else { .Some(.EqBand { band: i, db: (0.5 - e.ratio_y()) * 26.0 }) } }
-            v.on_key(.Up, ui.Mods {}, .EqBand { band: i, db: (s.eq.bands[i] + 0.5).to_f32() })
-            v.on_key(.Down, ui.Mods {}, .EqBand { band: i, db: (s.eq.bands[i] - 0.5).to_f32() })
-            let r: f32 = if hot { 8.0 } else { 5.0 }
-            placed(mut v, "k", each * 0.5 - r, ys[i] - r, r * 2.0, r * 2.0) { v =>
-                v.decorative()
-                v.rect("k", ui.Box { h: .Fill, style: v.style(ui.Style { corners: .Circle, bg: .Some(ink(if hot { BLUE } else if s.eq_on { p.ink } else { p.line })), border_w: if hot { 2.0 } else { 0.0 }, border: .Some(ink(p.ink)) }) })
-            }
-            if hot { placed(mut v, "db", 0.0, if ys[i] > 40.0 { ys[i] - 34.0 } else { ys[i] + 14.0 }, each, 18.0) { v => v.text_box("t", "${if s.eq.bands[i] > 0.0 { "+" } else { "" }}${s.eq.bands[i].to_f32()}", .Fill, px(18.0), v.style(set_in(13.0, MEDIUM, p.ink, .Center))) } }
-        } } }
-    }
-    v.row("names", ui.Box { h: px(24.0), align: .End }) { v => for i in 0..10u64 { v.text_box("n$i", sound.BAND_NAMES[i], px(each), px(18.0), v.style(set_in(13.0, REGULAR, p.dim, .Center))) } }
 }

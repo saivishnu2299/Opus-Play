@@ -118,9 +118,13 @@ fn setting(mut v: ui.View<Msg>, key: str, title: str, about: str) {
 }
 
 fn draw_settings(mut v: ui.View<Msg>, look: Look, s: State) {
-    v.col("h", ui.Box { h: .Fill, max_w: 760.0, gap: 0.0, pad: ui.Insets { left: 32.0, top: PAGE_TOP, right: 32.0, bottom: 0.0 } }) { v =>
-        v.text_box("t", "Settings", .Fill, px(64.0), v.style(type_of(46.0 * look.title, TITLES, 0xffffff)))
-        gap(mut v, "g0", 24.0)
+    // Our window has its own head there (`opus/light.blood`).
+    let air: f32 = if s.op.on { OP_AIR } else { 32.0 }
+    v.col("h", ui.Box { h: .Fill, max_w: 696.0 + air * 2.0, gap: 0.0, pad: ui.Insets { left: air, top: if s.op.on { 0.0 } else { PAGE_TOP }, right: air, bottom: 0.0 } }) { v =>
+        if !s.op.on {
+            v.text_box("t", "Settings", .Fill, px(64.0), v.style(type_of(46.0 * look.title, TITLES, 0xffffff)))
+            gap(mut v, "g0", 24.0)
+        }
         v.row("who", ui.Box { h: px(68.0), align: .Center }) { v =>
             match s.who {
                 .In { name } => {
@@ -153,7 +157,7 @@ fn draw_settings(mut v: ui.View<Msg>, look: Look, s: State) {
         }
         v.rect("l4", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
         v.row("eq", ui.Box { h: px(68.0), align: .Center }) { v =>
-            setting(mut v, "s", "Equalizer", if !s.eq_on { "Off" } else if s.preset < 12 { preset_name(s.preset) } else { "Your own curve" })
+            setting(mut v, "s", "Equalizer", if s.op.on { s.tone_says() } else if !s.eq_on { "Off" } else if s.preset < 12 { preset_name(s.preset) } else { "Your own curve" })
             pill(mut v, "b", "Open", "", false, .Equalizer)
         }
         v.rect("l1", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })

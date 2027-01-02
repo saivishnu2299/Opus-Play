@@ -1,4 +1,4 @@
-/// While the bar is risen the side, the page and what comes next stay as they are: what is pressed, dragged and typed there
+/// In DJ mode the side, the page and what comes next stay as they are: what is pressed, dragged and typed there
 /// means what it always does, and only the bar belongs to the decks.
 namespace bloodify
 
@@ -24,7 +24,14 @@ fn State.op_lets(mut s: State, m: Msg, t: u64, mut cmds: ui.Cmds<Msg>) -> Option
         }
         .Close => {
             if s.menu is .Some(_) || s.palette is .Some(_) || s.dialog is .Some(_) || s.adder is .Some(_) || s.solo.open || (s.halt is .Some(_)) || s.side_menu || s.side_find || !(s.op.menu is .None) || s.asking || s.filtering || (s.place is .Search) { return .Some(false) }
-            if s.drag is .Some(_) { s.drag = .None } else if s.dj.setup { s.dj_on_(.Setup, t, mut cmds) } else if !s.sel.is_empty() { return .Some(false) } else { s.happen(.Op(.Down), mut cmds) }
+            if s.drag is .Some(_) { s.drag = .None } else if s.dj.setup { s.dj_on_(.Setup, t, mut cmds) } else if !s.sel.is_empty() { return .Some(false) } else { s.happen(.Op(.Exit), mut cmds) }
+            .Some(true)
+        }
+        // A deck whose song didn't come asks for it again.
+        .Dj(.Play(side)) if !s.dj.of(side).trouble.is_empty() => {
+            s.dj.load[side.index()].trouble = ""
+            s.dj.load[side.index()].tries = 0
+            s.dj.quiet_until = 0
             .Some(true)
         }
         _ => .None
@@ -55,6 +62,7 @@ fn op_dj_keys(mut v: ui.View<Msg>, s: State) {
     let cmd = ui.Mods { cmd: true }
     let f = if s.risen() is .Decks && (s.dj.tab is .Sample) { s.dj.at } else { s.dj.front }
     v.key(ch('d'), none, .Op(.Up))
+    v.key(ch('d'), cmd, .Op(.Exit))
     v.key(.Space, none, .Dj(.Play(f)))
     v.key(.Left, none, .SeekBy(-5))
     v.key(.Right, none, .SeekBy(5))
@@ -83,6 +91,7 @@ fn op_dj_keys(mut v: ui.View<Msg>, s: State) {
     v.key(ch('f'), cmd, .FilterOpen)
     v.key(ch('/'), none, .Go(.Search))
     v.key(ch('l'), cmd, .Go(.Search))
+    v.key(ch('l'), ui.Mods { cmd: true, shift: true }, .Op(.Light))
     v.key(ch(','), cmd, .Go(.Settings))
     v.key(ch('['), cmd, .Back)
     v.key(ch(']'), cmd, .Ahead)

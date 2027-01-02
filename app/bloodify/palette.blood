@@ -27,7 +27,7 @@ pub fn State.key_here(s: State, key: str) -> str {
 fn commands(s: State) -> Vec<Hit> {
     let all = [
         Hit { label: if s.play.on { "Pause" } else { "Play" }, symbol: if s.play.on { "pause.fill" } else { "play.fill" }, keys: "Space", msg: .Toggle },
-        Hit { label: if s.dj.on { "Leave DJ mode" } else { "DJ mode" }, symbol: "record.circle", keys: "D", msg: .Dj(.Toggle) },
+        Hit { label: if s.dj.on { "Leave DJ mode" } else { "DJ mode" }, symbol: "record.circle", keys: if s.op.on { "⌘D" } else { "D" }, msg: .Dj(.Toggle) },
         Hit { label: "Visualizer", symbol: "sparkles.tv", keys: "V", msg: .Stage(true) },
         Hit { label: "Next song", symbol: "forward.fill", keys: "⌘→", msg: .Next },
         Hit { label: "Previous song", symbol: "backward.fill", keys: "⌘←", msg: .Previous },

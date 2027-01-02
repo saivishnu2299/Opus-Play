@@ -194,8 +194,8 @@ fn top_of(shape: Vec<u8>) -> u8 {
 @derive(Copy)
 struct Stroke { amp: f32, step: f32, width: f32, done: u32, rest: u32, low: bool = false }
 
-/// So many strokes the toolkit takes in one picture.
-const STROKES: u64 = 240
+/// So many strokes stand in one picture. The toolkit takes more; but as the song goes on only the piece it is in is drawn anew.
+const STROKES: u64 = 48
 
 /// The line in a box `w` wide and `h` high, standing on its lower edge. `from` and `to` are the parts of the song it shows.
 fn draw_shape(mut v: ui.View<Msg>, key: str, shape: Option<view Vec<u8>>, done: f32, w: f32, h: f32, k: Stroke, from: f32 = 0.0, to: f32 = 1.0) {
@@ -204,22 +204,29 @@ fn draw_shape(mut v: ui.View<Msg>, key: str, shape: Option<view Vec<u8>>, done: 
     let pieces = (n + STROKES - 1) / STROKES
     let line: Vec<u8> = if shape is .Some(x) { x.to_owned() } else { [] }
     let top = top_of(line)
+    // So many strokes were heard. A piece of the line is drawn anew only when one of its own changes.
+    let heard = std.f32.clamp(std.f32.ceil((done - from) / std.f32.max(to - from, 0.0001) * n.to_f32() - 0.5), 0.0, n.to_f32()).to_u64()
+    let look: Vec<u64> = [bits(w), bits(h), bits(k.amp), bits(k.step), bits(k.width), k.done.to_u64(), k.rest.to_u64(), if k.low { 1 } else { 0 }, bits(from), bits(to)]
+    for b in line { look.push(b.to_u64()) }
+    let same = stamp(look)
     v.row(key, ui.Box { w: px(w), h: px(h) }) { v =>
         v.decorative()
         for p in 0..pieces {
             let a = p * STROKES
             let e = std.num.min(a + STROKES, n)
             let wide = if p + 1 == pieces { w - a.to_f32() * k.step } else { STROKES.to_f32() * k.step }
-            v.canvas_static(["a", "b", "c", "d", "e", "f", "g", "h"][std.num.min(p, 7)], ui.Size { w: wide, h }) { mut c =>
+            let .Some(group) = v.begin_memo_prefixed("piece", p, stamp([same, p, std.num.clamp(heard, a, e)])) else { continue }
+            v.canvas_static("p$p", ui.Size { w: wide, h }) { mut c =>
                 for i in a..e {
                     let part = from + (to - from) * (i.to_f32() + 0.5) / n.to_f32()
                     // Without a line there is a dot at each place, as low as silence.
                     let up = std.f32.max(high_at(line, top, part) * k.amp, std.f32.min(k.width, 1.5))
                     let x = (i - a).to_f32() * k.step + k.width * 0.5
                     let (y0, y1) = if k.low { (0.0f32, up) } else { (h, h - up) }
-                    c.line(ui.canvas.Pt.new(x, y0), ui.canvas.Pt.new(x, y1), ui.canvas.StrokeStyle { width: k.width, ink: ink(if part < done { k.done } else { k.rest }) })
+                    c.line(ui.canvas.Pt.new(x, y0), ui.canvas.Pt.new(x, y1), ui.canvas.StrokeStyle { width: k.width, ink: ink(if i < heard { k.done } else { k.rest }) })
                 }
             }
+            v.end_memo(move group)
         }
     }
 }

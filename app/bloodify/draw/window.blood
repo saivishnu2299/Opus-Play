@@ -45,9 +45,11 @@ pub fn draw(mut v: ui.View<Msg>, look: Look, s: State) {
             draw_edge(mut v, s, 1, s.side_w())
             if s.right_w() > 0.0 && !s.right_alone() { draw_edge(mut v, s, 2, s.w - s.right_w()) }
         }
+        let over = v.decl.style.len()
         draw_over(mut v, look, s)
         if s.drag is .Some(d) && d.live { draw_dragged(mut v, s, d) }
         draw_tip(mut v, s)
+        s.op_daylight(mut v, over)
         keys(mut v, s)
     }
 }
@@ -172,7 +174,7 @@ fn keys(mut v: ui.View<Msg>, s: State) {
         if s.ours() { op_dj_keys(mut v, s) } else { dj_keys(mut v, s) }
         return
     }
-    v.key(ch('d'), none, .Dj(.Toggle))
+    if s.op.on { v.key(ch('d'), cmd, .Op(.Up)) } else { v.key(ch('d'), none, .Dj(.Toggle)) }
     v.key(.Space, none, .Toggle)
     v.key(.Left, cmd, .Previous)
     v.key(.Right, cmd, .Next)

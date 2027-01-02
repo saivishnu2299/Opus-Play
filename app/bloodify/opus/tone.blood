@@ -1,0 +1,607 @@
+/// The equalizer in the Sound panel: a curve that is shaped with three handles or drawn over ten bands, and profiles of the
+/// person's own beside the ready ones. What is shaped is heard at once; nothing is lost that wasn't saved.
+namespace bloodify
+
+/// A profile of the person's own.
+@derive(std.Json)
+pub struct EqTone { pub id: u64 = 0, pub name: str = "", pub pre: f64 = 0.0, pub bands: Vec<f64> = [] }
+
+/// Own profiles are numbered from here; below are the ready ones.
+const OWN_FROM: u64 = 100
+/// The place of the curve that was shaped and not saved.
+const UNSAVED: u64 = 99
+const FLAT: sound.Curve = sound.Curve { preamp: 0.0, bands: [0.0; 10] }
+/// So many profiles at most, and so many letters in the name of one.
+priv const TONES_MOST: u64 = 60
+priv const TONE_NAME: u64 = 40
+
+pub enum ToneDo {
+    Pick(u64)
+    /// The hand on the field, in parts of it. 0 it comes, 1 it moves, 2 it goes.
+    Hold { x: f32, y: f32, step: u64 }
+    /// A handle by so many dB, and back to the middle.
+    By { part: u64, db: f64 }
+    Zero(u64)
+    Fine(bool)
+    Without(bool)
+    Save
+    SaveNew
+    Undo
+    /// The small menu of a profile, and what is in it.
+    Menu { id: u64, x: f32, y: f32 }
+    Rename(u64)
+    Name(str)
+    Named
+    Copy(u64)
+    Drop(u64)
+    Bring
+}
+
+/// What the hand has taken hold of: a handle or a band, how the curve was then, and how far beside the middle it was taken.
+pub struct Grip { pub part: u64, pub from: [f64; 10], pub lift: f64 = 0.0, pub drawing: bool = false, pub x: f32 = 0.0, pub y: f64 = 0.0 }
+
+pub struct Tones {
+    pub all: Vec<EqTone> = []
+    /// The one the curve began as.
+    pub base: u64 = 0
+    /// Shaped and not saved, for when another has taken its place.
+    pub kept: Option<(u64, sound.Curve)> = .None
+    /// Ten bands instead of three handles.
+    pub fine: bool = false
+    pub grip: Option<Grip> = .None
+    /// As long as it is held, the sound goes by the equalizer.
+    pub without: bool = false
+    /// The profile whose name is being written, and the one with the open menu.
+    pub naming: u64 = 0
+    pub at: u64 = 0
+    pub gone: Option<(u64, EqTone)> = .None
+}
+
+/// How far each handle takes the bands along. The handles stand at 62 hertz, 1 and 8 kilohertz.
+priv const PULLS: [[f64; 10]; 3] = [[1.0, 1.0, 0.8, 0.4, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.3, 0.7, 1.0, 0.8, 0.3, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.2, 0.7, 1.0, 1.0]]
+priv const ANCHOR: [u64; 3] = [1, 5, 8]
+priv const HANDLES: [str; 3] = ["Bass", "Mids", "Treble"]
+/// How high the field is, and how many dB it shows.
+priv const FIELD: f32 = 208.0
+priv const SHOWN: f32 = 26.0
+
+priv fn EqTone.curve(t: EqTone) -> sound.Curve {
+    let c = FLAT.clone()
+    c.preamp = t.pre
+    for i in 0..std.num.min(t.bands.len(), 10) { c.bands[i] = std.f64.clamp(t.bands[i], 0.0 - sound.MAX_DB, sound.MAX_DB) }
+    c
+}
+priv fn tone_from(id: u64, name: str, c: sound.Curve) -> EqTone { EqTone { id, name: name.clone(), pre: c.preamp, bands: [b for b in c.bands] } }
+
+/// The one that is heard, or that the heard one was made from.
+fn State.tone_base(s: State) -> u64 { if s.preset < 12 { s.preset } else { s.op.tones.base } }
+priv fn State.tone_curve(s: State, id: u64) -> sound.Curve {
+    if id < 12 { return sound.PRESETS[id].curve() }
+    if s.op.tones.all.find({ t => t.id == id }) is .Some(t) { t.curve() } else { FLAT.clone() }
+}
+fn State.tone_name(s: State, id: u64) -> str {
+    if id < 12 { return preset_name(id) }
+    if s.op.tones.all.find({ t => t.id == id }) is .Some(t) { t.name.clone() } else { "Flat" }
+}
+fn State.tone_edited(s: State) -> bool { s.eq != s.tone_curve(s.tone_base()) }
+/// What the sound is called everywhere else.
+fn State.tone_says(s: State) -> str { if !s.eq_on { "Off" } else if s.tone_edited() { "${s.tone_name(s.tone_base())}, changed" } else { s.tone_name(s.tone_base()) } }
+
+priv fn State.tone_put(mut s: State, c: sound.Curve) {
+    s.eq = c.clone()
+    s.eq_on = true
+    s.tell_eq()
+}
+priv fn State.tone_shape(mut s: State, bands: [f64; 10]) {
+    // Half of what the loudest band adds is taken off the whole, as the ready curves do.
+    let top: f64 = 0.0
+    for b in bands { top = std.f64.max(top, b) }
+    // What was made from a ready one is no longer that one.
+    s.op.tones.base = s.tone_base()
+    s.preset = UNSAVED
+    s.tone_put(sound.Curve { preamp: 0.0 - top * 0.5, bands })
+    s.op.tones.gone = .None
+}
+/// What isn't saved stays at hand before another takes its place.
+fn State.tone_keep(mut s: State) { if s.tone_edited() { s.op.tones.kept = .Some((s.tone_base(), s.eq.clone())) } }
+
+fn State.tone_do(mut s: State, x: ToneDo, mut cmds: ui.Cmds<Msg>) {
+    match x {
+        .Pick(id) => {
+            s.op.menu = .None
+            if id == UNSAVED {
+                let .Some((base, c)) = s.op.tones.kept.clone() else { return }
+                s.op.tones.kept = .None
+                s.op.tones.base = base
+                s.preset = UNSAVED
+                s.tone_put(c)
+                return
+            }
+            s.tone_keep()
+            s.op.tones.naming = 0
+            s.op.tones.base = id
+            s.preset = if id < 12 { id } else { UNSAVED }
+            let c = s.tone_curve(id)
+            s.tone_put(c)
+        }
+        .Hold { x, y, step } => s.tone_hold(x, y, step)
+        .By { part, db } => {
+            let bands = s.eq.bands
+            if s.op.tones.fine { bands[part] = half_db(bands[part] + db) } else { for i in 0..10u64 { bands[i] = half_db(bands[i] + db * PULLS[part][i]) } }
+            s.tone_shape(bands)
+        }
+        .Zero(part) => {
+            s.op.tones.grip = .None
+            let bands = s.eq.bands
+            if s.op.tones.fine { bands[part] = 0.0 } else {
+                let off = bands[ANCHOR[part]]
+                for i in 0..10u64 { bands[i] = half_db(bands[i] - off * PULLS[part][i]) }
+            }
+            s.tone_shape(bands)
+        }
+        .Fine(yes) => s.op.tones.fine = yes
+        .Without(yes) => {
+            if yes == s.op.tones.without { return }
+            s.op.tones.without = yes
+            if yes { s.orders.push(.Eq(FLAT.clone())) } else { s.tell_eq() }
+        }
+        .Save => {
+            let id = s.tone_base()
+            if id < OWN_FROM {
+                s.tone_do(.SaveNew, mut cmds)
+                return
+            }
+            for i in 0..s.op.tones.all.len() { if s.op.tones.all[i].id == id { s.op.tones.all[i] = tone_from(id, s.op.tones.all[i].name.clone(), s.eq) } }
+        }
+        .SaveNew => s.tone_new(s.eq.clone(), s.tone_fresh_name(), mut cmds)
+        .Undo => {
+            s.tone_keep()
+            let id = s.tone_base()
+            if id < 12 { s.preset = id }
+            let c = s.tone_curve(id)
+            s.tone_put(c)
+        }
+        .Menu { id, x, y } => {
+            s.op.tones.at = id
+            s.op.menu = .Curves
+            s.op.menu_x = x
+            s.op.menu_y = y
+            s.tip = Tip {}
+        }
+        .Rename(id) => {
+            if s.tone_base() != id || s.tone_edited() { s.tone_do(.Pick(id), mut cmds) }
+            s.op.menu = .None
+            s.op.tones.naming = id
+            cmds.focus(ui.key("window").child("all").child("up").child("right").child("sound").child("below").child("o").child("all").child("name").child("f"))
+        }
+        .Name(t) => for i in 0..s.op.tones.all.len() { if s.op.tones.all[i].id == s.op.tones.naming {
+            // Nobody has to name it: without a name it keeps the one it came with.
+            s.op.tones.all[i].name = ""
+            let n = short_name(t)
+            s.op.tones.all[i].name = if n.trim().is_empty() { s.tone_fresh_name() } else { n }
+        } }
+        .Named => {
+            for i in 0..s.op.tones.all.len() { if s.op.tones.all[i].id == s.op.tones.naming {
+                s.op.tones.all[i].name = s.op.tones.all[i].name.trim()
+            } }
+            s.op.tones.naming = 0
+            cmds.focus(ui.Id.none())
+        }
+        .Copy(id) => {
+            s.op.menu = .None
+            s.tone_keep()
+            s.tone_new(s.tone_curve(id), "${s.tone_name(id)} copy", mut cmds)
+        }
+        .Drop(id) => {
+            s.op.menu = .None
+            s.op.tones.naming = 0
+            let .Some(i) = s.op.tones.all.find_index({ t => t.id == id }) else { return }
+            let here = s.tone_base() == id
+            if (try s.op.tones.all.remove(i)).ok() is .Some(t) { s.op.tones.gone = .Some((i, t)) }
+            // What is heard goes on as it is; it only has no name any more.
+            if here {
+                s.op.tones.base = 0
+                let gone = s.op.tones.gone.clone()
+                s.tone_do(.Pick(0), mut cmds)
+                s.op.tones.gone = gone
+            }
+        }
+        .Bring => if s.op.tones.gone.clone() is .Some((i, t)) {
+            s.op.tones.gone = .None
+            let id = t.id
+            let _ = try s.op.tones.all.insert(std.num.min(i, s.op.tones.all.len()), t)
+            s.tone_do(.Pick(id), mut cmds)
+        }
+    }
+}
+
+priv fn State.tone_fresh_name(s: State) -> str {
+    let n: u64 = 1
+    loop {
+        let name = if n == 1 { "My sound" } else { "My sound $n" }
+        if !s.op.tones.all.any({ t => t.name == name }) { return name }
+        n += 1
+    }
+}
+priv fn State.tone_new(mut s: State, c: sound.Curve, name: str, mut cmds: ui.Cmds<Msg>) {
+    if s.op.tones.all.len() >= TONES_MOST {
+        s.say("$TONES_MOST profiles are the most. Delete one first.", .Grave, mut cmds)
+        return
+    }
+    let id = OWN_FROM
+    for t in s.op.tones.all { id = std.num.max(id, t.id + 1) }
+    s.op.tones.all.push(tone_from(id, name, c))
+    s.op.tones.base = id
+    s.op.tones.gone = .None
+    s.preset = UNSAVED
+    s.tone_put(c)
+    s.tone_do(.Rename(id), mut cmds)
+}
+
+priv fn short_name(t: str) -> str {
+    let out = ""
+    let n: u64 = 0
+    for c in t.chars() {
+        if n == TONE_NAME { break }
+        std.text.push_char(mut out, c)
+        n += 1
+    }
+    out
+}
+priv fn half_db(x: f64) -> f64 { std.f64.round(std.f64.clamp(x, 0.0 - sound.MAX_DB, sound.MAX_DB) * 2.0) / 2.0 }
+
+/// The hand takes a handle where it is, or brings it to where it points. Over the ten bands it draws as soon as it goes
+/// from one to the next.
+fn State.tone_hold(mut s: State, x: f32, y: f32, step: u64) {
+    let fine = s.op.tones.fine
+    let want = ((0.5 - y) * SHOWN).to_f64()
+    if step == 0 {
+        let part = if fine { (std.f32.clamp(x, 0.0, 0.999) * 10.0).to_u64() } else { (std.f32.clamp(x, 0.0, 0.999) * 3.0).to_u64() }
+        let was = s.eq.bands[if fine { part } else { ANCHOR[part] }]
+        let near = (was - want).abs() < 2.5
+        s.op.tones.grip = .Some(Grip { part, from: s.eq.bands, lift: if near { was - want } else { 0.0 }, x, y: want })
+        if near { return }
+    }
+    let .Some(g) = s.op.tones.grip.clone() else { return }
+    // The middle holds on a little.
+    let to = if (want + g.lift).abs() < 0.6 { 0.0 } else { want + g.lift }
+    let bands = s.eq.bands
+    if !fine {
+        let by = std.f64.clamp(to, 0.0 - sound.MAX_DB, sound.MAX_DB) - g.from[ANCHOR[g.part]]
+        for i in 0..10u64 { bands[i] = half_db(g.from[i] + by * PULLS[g.part][i]) }
+    } else {
+        if !g.drawing && (x * 10.0 - g.part.to_f32() - 0.5).abs() > 0.85 {
+            g.drawing = true
+            g.lift = 0.0
+            g.x = (g.part.to_f32() + 0.5) / 10.0
+            g.y = bands[g.part]
+        }
+        if g.drawing {
+            let (a, b) = (std.f32.clamp(std.f32.min(g.x, x), 0.0, 0.999), std.f32.clamp(std.f32.max(g.x, x), 0.0, 0.999))
+            for i in (a * 10.0).to_u64()..=(b * 10.0).to_u64() {
+                let mid = (i.to_f32() + 0.5) / 10.0
+                let part = if (x - g.x).abs() < 0.001 { 1.0f64 } else { std.f64.clamp(((mid - g.x) / (x - g.x)).to_f64(), 0.0, 1.0) }
+                bands[i] = half_db(g.y + (want - g.y) * part)
+            }
+            g.x = x
+            g.y = want
+        } else { bands[g.part] = half_db(to) }
+    }
+    if bands != s.eq.bands { s.tone_shape(bands) }
+    s.op.tones.grip = if step == 2 { .None } else { .Some(g) }
+}
+
+/// What its small menu has for a profile.
+fn State.tone_picks(s: State) -> Vec<Pick> {
+    let id = s.op.tones.at
+    if id < OWN_FROM { return [Pick { label: "Duplicate", on: false, msg: .Op(.Tone(.Copy(id))) }] }
+    [Pick { label: "Rename", on: false, msg: .Op(.Tone(.Rename(id))) }, Pick { label: "Duplicate", on: false, msg: .Op(.Tone(.Copy(id))) }, Pick { label: "Delete", on: false, msg: .Op(.Tone(.Drop(id))), line: true }]
+}
+
+// What is drawn
+
+priv fn tone_note(id: u64) -> str {
+    let says: [str; 12] = ["Nothing added, nothing taken away", "More weight below 250 hertz", "Lighter, for small rooms", "Voices forward, the rest a step back", "More air and detail on top", "Full even when it is quiet", "Kick and guitars in front", "Deep lows, bright highs", "Warm, with the strings close", "A little more hall around it", "Speech without the rumble", "Soft lows, for late hours"]
+    if id < 12 { says[id].clone() } else { "Yours" }
+}
+
+fn op_sound(mut v: ui.View<Msg>, p: Pal, s: State, w: f32, h: f32) {
+    panel_head(mut v, w, { v => tab(mut v, p, "t", "Sound", 16.0, 44.0, true, .Nothing) }, { v => mark(mut v, p, s.way(), "x", "xmark", "Close", 38.0, 13.0, true, .Op(.Sound)) })
+    let inner = w - 48.0
+    placed(mut v, "below", 0.0, OP_ART, w, h - OP_ART) { v => v.scroll("all", ui.Box { h: .Fill, pad: ui.Insets { left: 24.0, top: 2.0, right: 24.0, bottom: 20.0 } }) { v =>
+        tone_head(mut v, p, s, inner)
+        if s.op_past() { v.stack("past", ui.Box { h: px(104.0) }) { v => v.stack("in", ui.Box { h: px(92.0), style: v.style(ui.Style { bg: .Some(ink(p.soft)) }) }) { v =>
+            placed(mut v, "t", 14.0, 10.0, inner - 28.0, 42.0) { v => v.text_box("t", "This has no effect yet: macOS keeps Spotify's sound from Opus Play.", .Fill, px(42.0), v.style(set_in(14.0, REGULAR, p.ink))) }
+            placed(mut v, "b", 14.0, 60.0, inner - 28.0, 22.0) { v => deed(mut v, p, "b", "Allow it in System Settings", 14.0, true, .Op(.LetHear)) }
+        } } }
+        tone_field(mut v, p, s, inner)
+        v.row("how", ui.Box { h: px(56.0), gap: 18.0, align: .Center }) { v =>
+            tab(mut v, p, "simple", "Simple", 14.0, 36.0, !s.op.tones.fine, .Op(.Tone(.Fine(false))))
+            tab(mut v, p, "fine", "Ten bands", 14.0, 36.0, s.op.tones.fine, .Op(.Tone(.Fine(true))))
+            v.space()
+            tone_without(mut v, p, s)
+        }
+        tone_tiles(mut v, p, s, inner)
+        op_ways(mut v, p, s, inner)
+    } }
+}
+
+/// The name of what is heard, the switch, and what can be done with a curve that isn't saved.
+priv fn tone_head(mut v: ui.View<Msg>, p: Pal, s: State, w: f32) {
+    let id = s.tone_base()
+    let edited = s.tone_edited()
+    v.row("name", ui.Box { h: px(38.0), gap: 12.0, align: .Center }) { v =>
+        if s.op.tones.naming == id && id >= OWN_FROM {
+            v.field("f", "Headphones, kitchen…", if s.tone_name(id).starts_with("My sound") { "" } else { s.tone_name(id) }, ui.FieldSpec { h: px(38.0), style: v.style(ui.Style { bg: .Some(ink(p.soft)), border_w: 0.0, color: .Some(ink(p.ink)), caret_ink: .Some(ink(0xffffff)), pad: in_field(8.0, 38.0, 24.0), font: ui.Font.sized(22.0, MEDIUM) }) }) { move t => .Op(.Tone(.Name(t))) }
+            v.on_key(.Enter, ui.Mods {}, .Op(.Tone(.Named)))
+            v.on_key(.Escape, ui.Mods {}, .Op(.Tone(.Named)))
+            block(mut v, p, "ok", "Done", "", true, 34.0, .Op(.Tone(.Named)))
+        } else {
+            v.text_box("t ${s.tone_name(id)}", s.tone_name(id), .Fill, px(34.0), v.style(ui.Style { color: .Some(ink(if s.eq_on { p.ink } else { p.dim })), font: ui.Font.sized(24.0, MEDIUM), ..coming(TURN, 6.0) }))
+            op_switch(mut v, "on", "Equalizer", s.eq_on, .EqOn)
+        }
+    }
+    v.row("edits", ui.Box { h: px(36.0), gap: 18.0, pad: ui.Insets { left: 0.0, top: 2.0, right: 0.0, bottom: 0.0 } }) { v =>
+        if s.op.tones.gone is .Some((_, t)) {
+            say(mut v, "gone", "${t.name} is deleted", .Hug, 14.0, REGULAR, p.dim)
+            deed(mut v, p, "bring", "Undo", 14.0, true, .Op(.Tone(.Bring)))
+        } else if edited {
+            v.row("changed", ui.Box { w: .Hug, gap: 18.0, style: v.style(coming(TURN, 4.0)) }) { v =>
+                if id >= OWN_FROM { deed(mut v, p, "save", "Save", 14.0, true, .Op(.Tone(.Save))) }
+                deed(mut v, p, "new", if id >= OWN_FROM { "Save as new" } else { "Save as yours" }, 14.0, true, .Op(.Tone(.SaveNew)))
+                deed(mut v, p, "undo", "Back to ${if id < 12 { preset_name(id) } else { "saved" }}", 14.0, false, .Op(.Tone(.Undo)))
+            }
+        } else { say(mut v, "note", if s.casting() { "It rests while ${s.op.cast.name} plays" } else if !s.eq_on { "Off. The sound goes by it" } else { tone_note(id) }, px(w), 14.0, REGULAR, p.dim) }
+    }
+}
+
+/// Held, it lets the sound go by the equalizer: the quickest way to hear what a curve does.
+priv fn tone_without(mut v: ui.View<Msg>, p: Pal, s: State) {
+    let on = s.op.tones.without
+    let t = set_in(14.0, MEDIUM, if on { p.ground } else { p.ink })
+    let w = wide(mut v, "Hold to compare", t) + 24.0
+    let hot = v.hover_within(v.scope_id().child("without"))
+    v.stack("without", ui.Box { w: px(w), h: px(32.0), style: v.style(ui.Style { bg: .Some(if on { ink(p.ink) } else { ink(p.soft, if hot { 1.0 } else { 0.0 }) }), border_w: 1.0, border: .Some(ink(if on { p.ink } else { between(p.ground, p.ink, 0.4) })), scale: if on { 0.97 } else { 1.0 }, transition: .Curve(TOUCH) }) }) { v =>
+        v.row("c", ui.Box { h: .Fill, align: .Center, justify: .Center }) { v =>
+            v.decorative()
+            word(mut v, "t", "Hold to compare", t)
+        }
+        v.button_box("b", if on { "Hear it with the equalizer" } else { "Hear it without the equalizer" }, .Fill, .Fill, v.style(ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero(), font: ui.Font.sized(0.0, 0) }), .Op(.Tone(.Without(!on))))
+        v.on_drag { e => match e.kind { .Start => .Some(.Op(.Tone(.Without(true)))), .Move => .None, _ => .Some(.Op(.Tone(.Without(false)))) } }
+    }
+}
+
+/// The curve between its points, as a hand would draw it: the height at the part `t` of the way from `a` to `b`.
+priv fn between_points(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * (3.0 - 2.0 * t) * t * t }
+
+/// The curve itself: filled from the middle, with its handles on it.
+priv fn tone_field(mut v: ui.View<Msg>, p: Pal, s: State, w: f32) {
+    let h = FIELD
+    let each = w / 10.0
+    let fine = s.op.tones.fine
+    let held = s.op.tones.grip is .Some(_)
+    let live = s.eq_on && !s.op.tones.without
+    let ys: [f32; 10] = [0.0f32; 10]
+    // Under the hand it is where the hand is; from one profile to another it swings over.
+    let one = if held { ui.motion.Spring { duration: 0.05, bounce: 0.0 } } else { ui.motion.Spring { duration: 0.42, bounce: 0.22 } }
+    let how = ui.motion.Token { enter: one, exit: one }
+    for i in 0..10u64 { ys[i] = h * 0.5 - v.spring("y$i", if s.op.tones.without { 0.0 } else { s.eq.bands[i].to_f32() }, how) * h / SHOWN }
+    let lit = v.spring("lit", if live { 1.0 } else { 0.0 }, ui.motion.Token { enter: TURN, exit: TURN })
+    v.stack("curve", ui.Box { h: px(h) }) { v =>
+        v.canvas_static("c", ui.Size { w, h }) { mut c =>
+            for db in [-12.0f32, -6.0, 0.0, 6.0, 12.0] {
+                let y = h * (0.5 - db / SHOWN)
+                c.line(ui.canvas.Pt.new(0.0, y), ui.canvas.Pt.new(w, y), ui.canvas.StrokeStyle { width: 1.0, ink: ink(between(p.ground, p.ink, if db == 0.0 { 0.4 } else { 0.16 })) })
+            }
+            let mid = h * 0.5
+            let fill = ink(BLUE, 0.2 + 0.65 * lit)
+            let none = ink(BLUE, 0.1 * lit)
+            let was = ui.canvas.Pt.new(0.0, ys[0])
+            for k in 1u64..=37 {
+                // Nine pieces between the points in four steps each, and a flat end on either side.
+                let at = if k == 1 { ui.canvas.Pt.new(each * 0.5, ys[0]) } else {
+                    let i = (k - 2) / 4
+                    let t = ((k - 2) % 4 + 1).to_f32() / 4.0
+                    ui.canvas.Pt.new((i.to_f32() + 0.5 + t) * each, between_points(ys[i], ys[i + 1], t))
+                }
+                c.tri(was, at, ui.canvas.Pt.new(at.x, mid), fill, fill, none, 0)
+                c.tri(was, ui.canvas.Pt.new(at.x, mid), ui.canvas.Pt.new(was.x, mid), fill, none, none, 0)
+                was = at
+            }
+            let end = ui.canvas.Pt.new(w, ys[9])
+            c.tri(was, end, ui.canvas.Pt.new(w, mid), fill, fill, none, 0)
+            c.tri(was, ui.canvas.Pt.new(w, mid), ui.canvas.Pt.new(was.x, mid), fill, none, none, 0)
+            let st = ui.canvas.StrokeStyle { width: 2.5, ink: ink(between(p.line, p.ink, lit)), caps: ui.CAP_ROUND }
+            c.line(ui.canvas.Pt.new(0.0, ys[0]), ui.canvas.Pt.new(each * 0.5, ys[0]), st)
+            for i in 0..9u64 {
+                let (a, b) = (ui.canvas.Pt.new((i.to_f32() + 0.5) * each, ys[i]), ui.canvas.Pt.new((i.to_f32() + 1.5) * each, ys[i + 1]))
+                c.cubic_bezier(a, ui.canvas.Pt.new(a.x + each / 3.0, a.y), ui.canvas.Pt.new(b.x - each / 3.0, b.y), b, st)
+            }
+            c.line(ui.canvas.Pt.new(w - each * 0.5, ys[9]), end, st)
+        }
+        let n: u64 = if fine { 10 } else { 3 }
+        let part = w / n.to_f32()
+        v.row("knobs", ui.Box { h: .Fill }) { v => for i in 0..n { v.stack_at(if fine { "band" } else { "handle" }, i, ui.Box { w: px(part), h: .Fill }) { v =>
+            let band = if fine { i } else { ANCHOR[i] }
+            let mine = if s.op.tones.grip is .Some(g) { if g.drawing { false } else { g.part == i } } else { false }
+            let hot = !held && v.hover_within(v.scope_id()) || mine
+            let name: str = if fine { "${sound.BAND_NAMES[i]} hertz" } else { HANDLES[i].clone() }
+            let x = (band.to_f32() + 0.5) * each - i.to_f32() * part
+            v.button_box("h", name, .Fill, .Fill, v.style(ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero(), font: ui.Font.sized(0.0, 0) }), .Op(.Tone(.Zero(i))))
+            v.describe(0, "${s.eq.bands[band]} decibels")
+            v.on_drag { e => .Some(.Op(.Tone(.Hold { x: (i.to_f32() * part + e.x - e.rect.x) / w, y: (e.y - e.rect.y) / h, step: match e.kind { .Start => 0, .Move => 1, _ => 2 } }))) }
+            v.on_input { move e => if e.kind is .Down { button: .Left, clicks } && clicks >= 2 { .Send(.Op(.Tone(.Zero(i)))) } else { .Pass } }
+            v.on_key(.Up, ui.Mods {}, .Op(.Tone(.By { part: i, db: 0.5 })))
+            v.on_key(.Down, ui.Mods {}, .Op(.Tone(.By { part: i, db: -0.5 })))
+            let r: f32 = if fine { 6.0 } else { 10.0 }
+            if hot { placed(mut v, "post", x - 0.5, std.f32.min(ys[band], h * 0.5), 1.0, (ys[band] - h * 0.5).abs()) { v =>
+                v.decorative()
+                v.rect("l", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ink(p.ink, 0.6)) }) })
+            } }
+            placed(mut v, "k", x - r, std.f32.clamp(ys[band] - r, 0.0, h - r * 2.0), r * 2.0, r * 2.0) { v =>
+                v.decorative()
+                v.rect("k", ui.Box { h: .Fill, style: v.style(ui.Style { corners: .Circle, bg: .Some(ink(if hot { BLUE } else if live { p.ink } else { p.line })), border_w: if hot { 2.5 } else { 0.0 }, border: .Some(ink(p.ink)), scale: if mine { 1.3 } else if hot { 1.15 } else { 1.0 }, transition: .Curve(HOP) }) })
+            }
+            if hot { placed(mut v, "db", x - 30.0, if ys[band] > 44.0 { ys[band] - r - 27.0 } else { ys[band] + r + 7.0 }, 60.0, 20.0) { v =>
+                v.decorative()
+                v.text_box("t", decibels(s.eq.bands[band]), .Fill, px(20.0), v.style(set_in(14.0, MEDIUM, p.ink, .Center)))
+            } }
+        } } }
+    }
+    v.stack("names", ui.Box { h: px(26.0) }) { v =>
+        if fine { v.row("bands", ui.Box { h: .Fill, align: .End, style: v.style(coming(TURN)) }) { v => for i in 0..10u64 { v.text_box("n$i", sound.BAND_NAMES[i], px(each), px(18.0), v.style(set_in(13.0, REGULAR, p.dim, .Center))) } } } else {
+            for i in 0..3u64 { placed(mut v, HANDLES[i], (ANCHOR[i].to_f32() + 0.5) * each - 40.0, 6.0, 80.0, 20.0) { v => v.text_box("t", HANDLES[i], .Fill, px(20.0), v.style(set_in(14.0, MEDIUM, p.ink, .Center))) } }
+        }
+    }
+}
+fn decibels(x: f64) -> str {
+    let a = x.abs()
+    let whole = a.to_u64()
+    "${if x > 0.0 { "+" } else if x < 0.0 { "−" } else { "" }}$whole${if a - whole.to_f64() >= 0.5 { ".5" } else { "" }} dB"
+}
+
+/// Every profile with its curve: the person's own first.
+priv fn tone_tiles(mut v: ui.View<Msg>, p: Pal, s: State, w: f32) {
+    let heard = if s.tone_edited() { UNSAVED } else { s.tone_base() }
+    let own: Vec<u64> = []
+    if heard == UNSAVED || (s.op.tones.kept is .Some(_)) { own.push(UNSAVED) }
+    for t in s.op.tones.all { own.push(t.id) }
+    let across: u64 = if w >= 400.0 { 4 } else { 3 }
+    let gap_: f32 = 8.0
+    let one = (w - gap_ * (across - 1).to_f32()) / across.to_f32()
+    for (key, name, ids) in [("own", "Yours", own), ("ready", "Ready to use", [i for i in 0u64..12])] {
+        v.row(name, ui.Box { h: px(34.0), align: .Center }) { v => say(mut v, "t", name, .Fill, 14.0, REGULAR, p.dim) }
+        if ids.is_empty() {
+            v.text_box("none", "Shape the curve and save it, one for each pair of headphones or each room.", .Fill, px(46.0), v.style(set_in(14.0, REGULAR, p.ink)))
+            gap(mut v, "g none", 6.0)
+            continue
+        }
+        for r in 0..(ids.len() + across - 1) / across { v.row_at(key, r, ui.Box { h: px(76.0 + gap_), gap: gap_ }) { v =>
+            for k in r * across..std.num.min((r + 1) * across, ids.len()) { tone_tile(mut v, p, s, ids[k], ids[k] == heard, one) }
+        } }
+    }
+    gap(mut v, "g end", 14.0)
+}
+/// Its height in the small picture.
+priv fn small_db(x: f64) -> f32 { std.f32.clamp(x.to_f32() * 2.1, -17.0, 17.0) }
+priv fn tone_tile(mut v: ui.View<Msg>, p: Pal, s: State, id: u64, on: bool, w: f32) {
+    let c = if id == UNSAVED { if on { s.eq.clone() } else if s.op.tones.kept is .Some((_, x)) { x.clone() } else { FLAT.clone() } } else { s.tone_curve(id) }
+    let name: str = if id == UNSAVED { "Not saved" } else { s.tone_name(id) }
+    v.stack_ix(id, ui.Box { w: px(w), h: px(76.0) }) { v =>
+        let hot = !s.rolling && v.hover_within(v.scope_id())
+        v.rect("g", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ink(between(p.ground, p.ink, if on { 0.24 } else if hot { 0.16 } else { 0.08 }))), transition: .Curve(TOUCH) }) })
+        placed(mut v, "line", 10.0, 8.0, w - 20.0, 36.0) { v =>
+            v.decorative()
+            v.canvas_static("c", ui.Size { w: w - 20.0, h: 36.0 }) { mut g =>
+                let each = (w - 20.0) / 9.0
+                let st = ui.canvas.StrokeStyle { width: 2.0, ink: ink(if on || hot { p.ink } else { between(p.ground, p.ink, 0.62) }), caps: ui.CAP_ROUND }
+                for i in 0..9u64 {
+                    let (a, b) = (ui.canvas.Pt.new(i.to_f32() * each, 18.0 - small_db(c.bands[i])), ui.canvas.Pt.new((i.to_f32() + 1.0) * each, 18.0 - small_db(c.bands[i + 1])))
+                    g.cubic_bezier(a, ui.canvas.Pt.new(a.x + each / 3.0, a.y), ui.canvas.Pt.new(b.x - each / 3.0, b.y), b, st)
+                }
+            }
+        }
+        placed(mut v, "name", 10.0, 50.0, w - 16.0, 18.0) { v =>
+            v.decorative()
+            say(mut v, "t", name, .Fill, 13.0, MEDIUM, if on || hot { p.ink } else { between(p.ground, p.ink, 0.8) })
+        }
+        v.col("u", ui.Box { h: .Fill, justify: .End }) { v =>
+            v.decorative()
+            v.rect("l", ui.Box { h: px(2.0), style: v.style(ui.Style { bg: .Some(ink(p.ink)), opacity: if on { 1.0 } else { 0.0 }, transition: .Curve(TOUCH) }) })
+        }
+        unseen(mut v, "b", if on { "$name, chosen" } else { name }, ui.Style { bg: .Some(ui.Color.clear()), pressed_bg: .Some(ink(p.ink, 0.1)) }, if id == UNSAVED && on { .Nothing } else { .Op(.Tone(.Pick(id))) })
+        if id != UNSAVED {
+            v.on_input { move e => if e.kind is .Down { button: .Right, .. } { .Send(.Op(.Tone(.Menu { id, x: e.rect.x + e.x, y: e.rect.y + e.y }))) } else { .Pass } }
+            if hot && id >= OWN_FROM { v.row("more", ui.Box { h: px(26.0), justify: .End }) { v => v.stack("m", ui.Box { w: px(28.0), h: px(26.0) }) { v =>
+                symbol(mut v, s.way(), "i", "ellipsis", 28.0, 13.0, 2, ink(p.ink))
+                v.decorative()
+                unseen(mut v, "b", "More for $name", ui.Style { bg: .Some(ui.Color.clear()) }, .Nothing)
+                v.on_input { move e => if e.kind is .Down { button: .Left, .. } { .Send(.Op(.Tone(.Menu { id, x: e.rect.x - 180.0, y: e.rect.y + 26.0 }))) } else { .Pass } }
+            } } }
+        }
+    }
+}
+
+// The way of the sound
+
+priv fn op_ways(mut v: ui.View<Msg>, p: Pal, s: State, w: f32) {
+    let moved = s.eq.bands.any({ b => b != 0.0 }) || s.eq.preamp != 0.0
+    let curved = s.eq_on && moved
+    let loud = s.loud_there()
+    let quiet = loud < 0.995
+    let places = (if curved { 1u64 } else { 0 }) + (if s.even { 1 } else { 0 }) + (if quiet { 1 } else { 0 })
+    rule(mut v, "top", p.rule)
+    v.text_box("says", match places { 0 => "Untouched, all the way to the speaker", 1 => "Changed in one place on its way", 2 => "Changed in two places on its way", _ => "Changed in three places on its way" }, .Fill, px(50.0), v.style(ui.Style { pad: ui.Insets { left: 0.0, top: 14.0, right: 0.0, bottom: 0.0 }, ..set_in(17.0, MEDIUM, p.ink) }))
+    let song = s.song_now()
+    let (from, kind): (str, str) = if s.solo.now { ("Soloist's sound", "From Spotify's own player") } else if song is .Some(x) && x.is_local() { ("File on this Mac", std.text.upper(x.uri[(x.uri.rfind(".") ?? 0) + 1..x.uri.len()])) } else { ("Spotify's file", "Ogg Vorbis") }
+    path(mut v, p, "file", from, kind, "As it came", false, .Nothing)
+    path(mut v, p, "eq", "Equalizer", s.tone_says(), if curved { "Changed" } else { "Untouched" }, curved, .EqOn)
+    path(mut v, p, "even", "Even loudness", if s.even { "Every song about as loud as the others" } else { "Off" }, if s.even { "Changed" } else { "Untouched" }, s.even, .Even)
+    path(mut v, p, "loud", "Volume", if loud <= 0.0 { "Muted" } else { "${std.f32.round(loud * 100.0).to_u64()} of 100" }, if quiet { "Changed" } else { "Untouched" }, quiet, .Nothing)
+    path(mut v, p, "speaker", "Speaker", if s.casting() { s.op.cast.name } else { "44.1 kHz, through macOS" }, "As it is", false, .Nothing)
+    gap(mut v, "g2", 18.0)
+    v.row("clean", ui.Box { h: px(44.0) }) { v => if curved || s.even { block(mut v, p, "b", "Hear it untouched", "", false, 40.0, .Op(.Untouched)) } }
+}
+/// One place on the way; a press turns what stands there on or off.
+priv fn path(mut v: ui.View<Msg>, p: Pal, key: str, name: str, about: str, state: str, changed: bool, move msg: Msg) {
+    v.col(key, ui.Box { h: px(58.0) }) { v =>
+        rule(mut v, "l", p.rule)
+        let dead = msg is .Nothing
+        if !dead { v.on_click(msg) }
+        v.row("r", ui.Box { h: .Fill, align: .Center }) { v =>
+            v.col("w", ui.Box {}) { v =>
+                v.text_box("t", name, .Fill, px(20.0), v.style(set_in(15.0, MEDIUM, p.ink)))
+                v.text_box("b", about, .Fill, px(18.0), v.style(set_in(13.0, REGULAR, p.dim)))
+            }
+            v.col("s", ui.Box { w: px(90.0), h: px(38.0) }) { v => say_right(mut v, "t", state, 90.0, 14.0, if changed { MEDIUM } else { REGULAR }, if changed { p.ink } else { p.dim }) }
+        }
+    }
+}
+
+test "a curve is shaped, saved, named, left and found again" {
+    let c = ui.Cmds.new<Msg>()
+    let s = pretend_state()
+    s.op.on = true
+    s.tone_do(.Pick(1), mut c)
+    assert s.preset == 1 && !s.tone_edited() && s.eq.bands[0] == 5.0
+    // The bass is taken where it is and pulled down by 3 dB; the treble stays.
+    let y = (0.5 - 5.0 / SHOWN)
+    s.tone_hold(0.15, y, 0)
+    assert s.eq.bands[1] == 5.0
+    s.tone_hold(0.15, y + 3.0 / SHOWN, 1)
+    s.tone_hold(0.15, y + 3.0 / SHOWN, 2)
+    assert s.eq.bands[1] == 2.0 && s.eq.bands[9] == 0.0 && s.tone_edited() && s.tone_base() == 1
+    s.tone_do(.SaveNew, mut c)
+    s.tone_do(.Name("  Studio  "), mut c)
+    s.tone_do(.Named, mut c)
+    let id = s.tone_base()
+    assert id >= OWN_FROM && s.tone_name(id) == "Studio" && !s.tone_edited()
+    // Changed and left, it is still there; the saved one is as it was.
+    s.tone_do(.By { part: 2, db: 4.0 }, mut c)
+    assert s.tone_edited() && s.eq.bands[9] == 4.0
+    s.tone_do(.Pick(0), mut c)
+    assert s.eq == FLAT && (s.op.tones.kept is .Some(_))
+    s.tone_do(.Pick(UNSAVED), mut c)
+    assert s.eq.bands[9] == 4.0 && s.tone_base() == id
+    s.tone_do(.Undo, mut c)
+    assert s.eq.bands[9] == 0.0 && s.eq.bands[1] == 2.0
+    // Deleted, and brought back.
+    s.tone_do(.Drop(id), mut c)
+    assert s.op.tones.all.is_empty() && s.tone_base() == 0
+    s.tone_do(.Bring, mut c)
+    assert s.tone_base() == id && s.eq.bands[1] == 2.0
+}
+
+test "over ten bands the hand draws, and a slow hand moves one alone" {
+    let s = pretend_state()
+    s.op.on = true
+    s.op.tones.fine = true
+    s.eq = FLAT.clone()
+    s.preset = 0
+    s.tone_hold(0.05, 0.5, 0)
+    s.tone_hold(0.1, 0.5 - 6.0 / SHOWN, 1)
+    assert s.eq.bands[0] == 6.0 && s.eq.bands[1] == 0.0
+    s.tone_hold(0.45, 0.5 - 2.0 / SHOWN, 1)
+    s.tone_hold(0.45, 0.5 - 2.0 / SHOWN, 2)
+    assert s.eq.bands[4] == 2.0 && s.eq.bands[2] == 4.0 && s.eq.bands[5] == 0.0 && (s.op.tones.grip is .None)
+}

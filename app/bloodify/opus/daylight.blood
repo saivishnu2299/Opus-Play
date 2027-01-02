@@ -1,0 +1,98 @@
+/// By day Bloodify's own parts are light too: menus, questions, the palette, Settings. They are drawn as ever, in light ink on
+/// dark, and then every grey of them is turned round, so that none of them has to know.
+namespace bloodify
+
+/// Whether what Bloodify draws over the window, or as a page, is to be light. The room stays dark by day too.
+fn State.is_lit(s: State) -> bool { s.op.on && !s.op.is_night() && !s.stage }
+
+/// Turns round what was drawn since `first` (`v.decl.style.len()` before it).
+fn State.op_daylight(s: State, mut v: ui.View<Msg>, first: u64) {
+    if !s.is_lit() { return }
+    let n = v.decl.style.len()
+    // Whether what lies in, or later on, a part stands on a colour or a picture, where light ink stays light.
+    let on: Vec<bool> = [false for _ in first..n]
+    // What lies on a picture.
+    for x in v.decl.images { if x.node.to_u64() >= first {
+        let up = v.decl.parent[x.node].to_u64()
+        if up >= first && (v.decl.kind[up] is .Stack) { on[up - first] = true }
+    } }
+    let done: Map<u32, u32> = Map.new()
+    for i in first..n {
+        let up = v.decl.parent[i].to_u64()
+        let inside = up >= first && up < i
+        if inside && on[up - first] { on[i - first] = true }
+        let id = v.decl.style[i]
+        let st = v.decl.style_of(i)
+        let colour = st.gradient is .Some(_) || (if st.bg is .Some(c) { c.a > 0.5 && is_colour(c) } else { false })
+        if colour {
+            on[i - first] = true
+            if inside && (v.decl.kind[up] is .Stack) { on[up - first] = true }
+        }
+        if on[i - first] {
+            // A veil of colour that lets the dark through would let the light through as well.
+            if colour && st.bg is .Some(c) && c.a < 0.97 { v.decl.style[i] = v.decl.intern_style(i.to_u32(), ui.Style { bg: .Some(ui.Color.with_alpha(c, 1.0)), ..st }) }
+            continue
+        }
+        let to = done.get(id) ?? {
+            let x = v.decl.intern_style(i.to_u32(), by_day(st))
+            done.insert(id, x)
+            x
+        }
+        v.decl.style[i] = to
+    }
+    for x in mut v.decl.icons { if x.node.to_u64() >= first && !on[x.node.to_u64() - first] {
+        if x.spec.tint is .Color { color } { x.spec.tint = .Color { color: dark_ink(color) } }
+    } }
+}
+
+priv fn by_day(st: ui.Style) -> ui.Style {
+    let plain = !(st.bg is .Some(b) && is_colour(b) && b.a > 0.5)
+    // A row that turns blue under the pointer would take its words with it.
+    let over = if st.hover_bg is .Some(h) && plain && is_colour(h) { Option.Some(ink(0x1e2022, 0.12)) } else { turned(st.hover_bg, st.overlay) }
+    ui.Style {
+        bg: turned(st.bg, st.overlay), hover_bg: over, pressed_bg: turned(st.pressed_bg, st.overlay),
+        border: turned(st.border, false), hover_border: turned(st.hover_border, false), pressed_border: turned(st.pressed_border, false),
+        color: inked(st.color), hover_color: inked(st.hover_color), pressed_color: inked(st.pressed_color), caret_ink: inked(st.caret_ink),
+        shadow_alpha: st.shadow_alpha * 0.45, ..st
+    }
+}
+priv fn turned(c: Option<ui.Color>, veil: bool) -> Option<ui.Color> { if c is .Some(x) { .Some(if veil { ui.Color.scale_alpha(x, 0.45) } else { turn(x) }) } else { .None } }
+priv fn inked(c: Option<ui.Color>) -> Option<ui.Color> { if c is .Some(x) { .Some(dark_ink(x)) } else { .None } }
+
+/// As the eye counts it, 0 to 1. Colours are kept as light.
+priv fn seen(x: f32) -> f32 { if x <= 0.0031 { x * 12.92 } else { 1.055 * std.f32.pow(x, 1.0 / 2.4) - 0.055 } }
+priv fn is_colour(c: ui.Color) -> bool {
+    let (r, g, b) = (seen(c.r), seen(c.g), seen(c.b))
+    std.f32.max(r, std.f32.max(g, b)) - std.f32.min(r, std.f32.min(g, b)) > 0.12
+}
+/// The pale blue of words on dark is the full blue on light.
+priv fn dark_ink(c: ui.Color) -> ui.Color { if c.a > 0.5 && is_colour(c) && seen(c.b) > 0.95 { ui.Color.with_alpha(ink(BLUE), c.a) } else { turn(c) } }
+
+/// The grey that has the same part by day as this one has by night.
+fn turn(c: ui.Color) -> ui.Color {
+    if c.a <= 0.0 || is_colour(c) { return c }
+    let y = seen(0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b)
+    if c.a < 0.97 {
+        // White as thin as it looks (`white`) becomes ink as thin as it looks.
+        return if y > 0.6 { ink(0x14181b, std.f32.min(std.f32.sqrt(c.a) * 1.3, 0.92)) } else { ui.Color.scale_alpha(c, 0.45) }
+    }
+    for k in 1u64..STEPS.len() {
+        let (a, was) = STEPS[k - 1]
+        let (b, next) = STEPS[k]
+        if y <= b { return ink(between(was, next, std.f32.clamp((y - a) / (b - a), 0.0, 1.0))) }
+    }
+    ink(P_DAY.ink)
+}
+/// From the page by night over what stands out from it and the quiet words to the ink, and what each is by day.
+priv const STEPS: [(f32, u32); 7] = [(0.0f32, 0xe6e9e7u32), (0.095, 0xf3f4f2), (0.15, 0xfcfdfb), (0.2, 0xdee2e0), (0.58, 0x666c71), (0.71, 0x555b60), (0.94, 0x1e2022)]
+
+test "greys are turned round by day and colours stay" {
+    let page = turn(ink(BACK))
+    let words = turn(ink(TEXT))
+    assert(seen(page.r) > 0.93 && seen(words.r) < 0.16)
+    assert(turn(ink(BLOOD)) == ink(BLOOD))
+    assert(turn(ink(RAISED)).r > page.r)
+    let thin = turn(white(0.09))
+    assert(thin.r < 0.02 && thin.a > 0.08 && thin.a < 0.2)
+    assert(dark_ink(ink(BRIGHT)) == ink(BLUE))
+}

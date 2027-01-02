@@ -79,51 +79,54 @@ fn State.word_on(s: State, which: u64) -> bool {
     match s.right_shows() { .Now => if s.op.sound { which == 3 } else { which == 0 }, .Lyrics => which == 1, .Queue => which == 2, .None => false }
 }
 
-/// The time, the panel's words, how loud, and the way up to the decks.
+/// The time, the panel's four sides, where it plays and how loud, the other sizes of the player, and the decks.
 fn op_tools(mut v: ui.View<Msg>, p: Pal, s: State) {
-    v.row("tools", ui.Box { w: .Hug, h: px(46.0), gap: 18.0, align: .Center }) { v =>
+    v.row("tools", ui.Box { w: .Hug, h: px(46.0), gap: if s.w >= 1320.0 { 18.0 } else { 12.0 }, align: .Center }) { v =>
         let total = s.total()
+        let far = s.casting()
         if s.w >= 820.0 && total > 0 { v.row("time", ui.Box { w: .Hug, gap: 4.0 }) { v =>
             let at = if s.play.held is .Some(x) { (x.to_f64() * total.to_f64()).to_u64() } else { s.play.at_ms }
             word(mut v, "a", clock(at), ui.Style { color: .Some(ink(p.ink)), font: ui.Font.sized(15.0, DIGITS) })
-            if s.w >= 1320.0 || s.slim() { word(mut v, "b", "/ ${clock(total)}", ui.Style { color: .Some(ink(p.dim)), font: ui.Font.sized(15.0, DIGITS) }) }
+            if s.w >= 1400.0 && !far || s.slim() { word(mut v, "b", "/ ${clock(total)}", ui.Style { color: .Some(ink(p.dim)), font: ui.Font.sized(15.0, DIGITS) }) }
         } }
-        if s.w >= 1180.0 {
-            tab(mut v, p, "song", "Song", 15.0, 36.0, s.word_on(0), .Show(.Now))
-            tab(mut v, p, "words", "Words", 15.0, 36.0, s.word_on(1), .Show(.Lyrics))
-            tab(mut v, p, "next", "Next", 15.0, 36.0, s.word_on(2), .Show(.Queue))
-            tab(mut v, p, "sound", "Sound", 15.0, 36.0, s.word_on(3), .Op(.Sound))
-        } else if !s.slim() { v.row("signs", ui.Box { w: .Hug, gap: 2.0 }) { v =>
-            mark_on(mut v, p, s.way(), "song", "music.note", "Song", 34.0, 15.0, s.word_on(0), .Show(.Now))
-            mark_on(mut v, p, s.way(), "words", "quote.bubble", "Words", 34.0, 15.0, s.word_on(1), .Show(.Lyrics))
-            mark_on(mut v, p, s.way(), "next", "list.bullet", "What comes next", 34.0, 15.0, s.word_on(2), .Show(.Queue))
-            mark_on(mut v, p, s.way(), "sound", "slider.vertical.3", "Sound", 34.0, 15.0, s.word_on(3), .Op(.Sound))
+        if !s.slim() { v.row("signs", ui.Box { w: .Hug, gap: 2.0 }) { v =>
+            mark_on(mut v, p, s.way(), "song", "music.note", "Song", 34.0, 16.0, s.word_on(0), .Show(.Now))
+            mark_on(mut v, p, s.way(), "words", "quote.bubble", "Words", 34.0, 16.0, s.word_on(1), .Show(.Lyrics))
+            mark_on(mut v, p, s.way(), "next", "list.triangle", "What comes next", 34.0, 16.0, s.word_on(2), .Show(.Queue))
+            mark_on(mut v, p, s.way(), "sound", "slider.vertical.3", "Sound", 34.0, 16.0, s.word_on(3), .Op(.Sound))
         } }
-        op_loud(mut v, p, s, if s.w >= 1380.0 { 62.0 } else if s.w >= 1000.0 { 48.0 } else { 0.0 })
+        v.row("where", ui.Box { w: .Hug, gap: 4.0, align: .Center }) { v =>
+            if !s.in_panel && !s.slim() { op_device(mut v, p, s, s.w >= 1240.0) }
+            op_loud(mut v, p, s, s.loud_w())
+        }
+        if s.w >= 1320.0 && !s.in_panel && !far { v.row("sizes", ui.Box { w: .Hug, gap: 2.0 }) { v =>
+            mark(mut v, p, s.way(), "mini", "pip", "Mini player", 34.0, 15.0, false, .Mini)
+            mark(mut v, p, s.way(), "room", "arrow.up.left.and.arrow.down.right", "Visualizer", 34.0, 14.0, false, .Stage(true))
+        } }
         if !s.in_panel { op_rises(mut v, p, s) }
     }
 }
+fn State.loud_w(s: State) -> f32 { if s.w >= 1380.0 { 66.0 } else if s.w >= 1000.0 { 48.0 } else { 0.0 } }
 /// The speaker, and its line of `w`.
 fn op_loud(mut v: ui.View<Msg>, p: Pal, s: State, w: f32) {
-    v.row("loud", ui.Box { w: .Hug, gap: 0.0, align: .Center }) { v =>
-        mark(mut v, p, s.way(), "mute", if s.muted || s.volume <= 0.0 { "speaker.slash" } else if s.volume < 0.5 { "speaker.wave.1" } else { "speaker.wave.2" }, "Mute", 30.0, 14.0, false, .Mute)
-        if w > 0.0 { op_slider(mut v, p, s.way(), "v", "Volume", if s.muted { 0.0 } else { s.volume }, w) { x, _ => .Volume(x) } }
+    let at = s.loud_there()
+    v.row("loud", ui.Box { w: .Hug, gap: 2.0, align: .Center }) { v =>
+        mark(mut v, p, s.way(), "mute", if at <= 0.0 { "speaker.slash" } else if at < 0.5 { "speaker.wave.1" } else { "speaker.wave.2" }, "Mute", 32.0, 15.0, false, .Mute)
+        if w > 0.0 { op_slider(mut v, p, s.way(), "v", "Volume", at, w) { x, _ => .Volume(x) } }
     }
     v.on_input { move e => if e.kind is .Wheel { dy, .. } { .Send(.VolumeBy(dy * -0.002)) } else { .Pass } }
 }
-/// The button that raises the bar, and puts it down again.
+/// DJ mode begins here, and nowhere by itself. While macOS is asked whether it may, the button waits.
 fn op_rises(mut v: ui.View<Msg>, p: Pal, s: State) {
-    let up = !(s.risen() is .Decks)
     let hot = !s.rolling && v.hover_within(v.scope_id().child("dj"))
-    v.stack("dj", ui.Box { w: px(64.0), h: px(36.0), style: v.style(ui.Style { border_w: 1.0, border: .Some(ink(between(p.ground, p.ink, if hot { 0.8 } else { 0.4 }))), bg: .Some(ink(p.soft, if hot { 1.0 } else { 0.0 })), transition: .Curve(TOUCH) }) }) { v =>
-        unseen(mut v, "b", "DJ mode", ui.Style { bg: .Some(ui.Color.clear()) }, .Op(.Up))
-        v.row("r", ui.Box { h: .Fill, gap: 6.0, align: .Center, justify: .Center }) { v =>
+    v.stack("dj", ui.Box { w: px(46.0), h: px(30.0), style: v.style(ui.Style { border_w: 1.0, border: .Some(ink(between(p.ground, p.ink, if hot { 0.8 } else { 0.4 }))), bg: .Some(ink(p.soft, if hot { 1.0 } else { 0.0 })), transition: .Curve(TOUCH) }) }) { v =>
+        v.row("r", ui.Box { h: .Fill, align: .Center, justify: .Center }) { v =>
             v.decorative()
-            word(mut v, "t", "DJ", set_in(15.0, MEDIUM, p.ink))
-            symbol(mut v, s.way(), "i", if up { "chevron.up" } else { "chevron.down" }, 12.0, 9.0, 2, ink(p.ink))
+            if s.op.dj_due { spinner(mut v, "s", 20.0, ink(p.ink)) } else { word(mut v, "t", "DJ", set_in(14.0, MEDIUM, p.ink)) }
         }
+        unseen(mut v, "b", "Open DJ mode", ui.Style { bg: .Some(ui.Color.clear()) }, .Op(.Up))
     }
-    tip(mut v, s.way(), "DJ mode", hot)
+    tip(mut v, s.way(), "Open DJ mode", hot)
 }
 
 /// A line that is pulled. `send` also hears whether it is still held.
@@ -157,13 +160,21 @@ fn op_bar(mut v: ui.View<Msg>, look: Look, s: State) {
             op_decks(mut v, look, s, goal)
             return
         }
-        v.stack("parts", ui.Box { h: .Fill }) { v =>
+        // Beside the line only the time moves, once a second.
+        let at = if s.play.held is .Some(x) { bits(x) } else { s.play.at_ms / 1000 }
+        let parts: Option<ui.MemoGroup> = .None
+        let calm = s.replays() && !s.play.loading && !goal && !s.op.dj_due
+        if calm {
+            parts = v.begin_memo("bar parts", stamp([stamp(s.window_stamp(look)), 4, at, s.op.rev, g.to_u64(), bits(s.loud_there())]))
+        }
+        if !calm || parts is .Some(_) { v.stack("parts", ui.Box { h: .Fill }) { v =>
             // The song and the tools stand at the ends, and what plays in the middle of the window.
             let side = (s.w - (if s.slim() { 138.0 } else { 232.0 })) * 0.5 - 24.0
             placed(mut v, "left", 24.0, 43.0, side, 46.0) { v => op_song(mut v, p, look, s, side - 12.0) }
             if goal { placed(mut v, "says", s.w * 0.5 - 120.0, 54.0, 240.0, 24.0) { v => v.text_box("t", "Let go to play it after this", .Fill, px(22.0), v.style(set_in(15.0, MEDIUM, p.ink, .Center))) } } else { v.row("mid", ui.Box { h: px(89.0), align: .End, justify: .Center }) { v => op_transport(mut v, p, look, s) } }
             v.row("right", ui.Box { h: px(89.0), align: .End, justify: .End, pad: ui.Insets { left: s.w * 0.5, top: 0.0, right: 24.0, bottom: 0.0 } }) { v => op_tools(mut v, p, s) }
-        }
+        } }
+        if move parts is .Some(m) { v.end_memo(move m) }
         op_vein(mut v, p, s, s.w)
     }
 }

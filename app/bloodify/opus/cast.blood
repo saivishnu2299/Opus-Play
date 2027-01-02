@@ -1,0 +1,355 @@
+/// Spotify Connect from the bar: the person's other devices, and what plays on the one that was chosen. The queue stays here
+/// and every button means what it always does; only the orders go to the other device instead of to our own player.
+namespace bloodify
+
+@derive(bind.Pack)
+pub struct CastDevice { pub id: str, pub name: str, pub kind: str, pub active: bool, pub volume: u64 }
+/// What plays there: the song, and where it was at the moment `since_ms`.
+@derive(bind.Pack)
+pub struct CastNow { pub song: str, pub at_ms: u64, pub since_ms: i64, pub running: bool }
+
+@derive(bind.Pack)
+pub enum CastDo {
+    Look
+    Play { context: str, songs: Vec<str>, song: str, at_ms: u64 }
+    Pause
+    Resume
+    Seek(u64)
+    /// Percent.
+    Volume(u64)
+}
+
+pub struct Cast {
+    pub devices: Vec<CastDevice> = []
+    pub now: Option<CastNow> = .None
+    /// The device that is steered from here; "" while this Mac plays.
+    pub on: str = ""
+    pub name: str = ""
+    pub kind: str = ""
+    pub volume: f32 = 0.5
+    /// The place in the song at the moment `base_ns`.
+    priv base_ms: u64 = 0
+    priv base_ns: u64 = 0
+    /// When it was told something last: what it says of itself is older than that for a moment.
+    priv told_ns: u64 = 0
+    priv loud: Option<f32> = .None
+    priv loud_ns: u64 = 0
+}
+
+/// So many songs are sent ahead.
+priv const CAST_MOST: u64 = 300
+
+pub fn State.casting(s: State) -> bool { s.op.on && !s.op.cast.on.is_empty() }
+/// How loud it is where it plays.
+fn State.loud_there(s: State) -> f32 { if s.casting() { s.op.cast.volume } else if s.muted { 0.0 } else { s.volume } }
+
+priv fn State.cast_tell(mut s: State, move x: CastDo) {
+    if !(x is .Volume(_) | .Look) { s.op.cast.told_ns = s.op.t }
+    s.asks.push(.Cast { to: s.op.cast.on.clone(), x })
+}
+
+/// Another device is chosen, or "" for this Mac. What plays goes on there where it is.
+fn State.cast_to(mut s: State, id: str, mut cmds: ui.Cmds<Msg>) {
+    s.op.menu = .None
+    if id == s.op.cast.on { return }
+    if id.is_empty() {
+        s.cast_home(mut cmds)
+        return
+    }
+    let .Some(d) = s.op.cast.devices.find({ x => x.id == id }).clone() else { return }
+    if s.song_now() is .Some(x) && x.uri.starts_with("file:") && s.play.on {
+        s.say("${x.name} is a file on this Mac and plays only here", .Plain, mut cmds)
+        return
+    }
+    let (was, at) = (s.play.on, s.play.at_ms)
+    if s.casting() { s.cast_tell(.Pause) } else {
+        if s.video.step != .Off { s.ask_video(false, mut cmds) }
+        if s.playing != 0 { s.orders = [.Stop] }
+    }
+    s.ready = .None
+    s.op.cast.on = d.id.clone()
+    s.op.cast.name = d.name.clone()
+    s.op.cast.kind = d.kind.clone()
+    s.op.cast.volume = d.volume.to_f32() / 100.0
+    s.playing = 0
+    if was && s.queue.now is .Some(e) {
+        // What goes to our own player is told before the other one is steered.
+        let first = std.mem.replace(mut s.orders, [])
+        s.start_at(e, at, mut cmds)
+        s.op_casts()
+        for o in s.orders { first.push(o.clone()) }
+        s.orders = first
+    } else if s.op.cast.now is .Some(x) && d.active { s.cast_follow(x) }
+    s.say("Playing on ${d.name}", .Plain, mut cmds)
+}
+
+/// Back to this Mac, at the same place.
+fn State.cast_home(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    if !s.casting() { return }
+    s.cast_tell(.Pause)
+    s.op.cast.on = ""
+    s.op.rev += 1
+    s.playing = 0
+    if s.play.on && s.queue.now is .Some(e) { s.start_at(e, s.play.at_ms, mut cmds) }
+}
+
+/// The orders of a round that are for the other device are taken out; the rest is our own player's.
+fn State.op_casts(mut s: State) {
+    if !s.casting() || s.orders.is_empty() { return }
+    let keep: Vec<Order> = []
+    for o in std.mem.replace(mut s.orders, []) {
+        match o {
+            .Play { uri, from_ms, .. } => if uri.starts_with("file:") {
+                s.cast_tell(.Pause)
+                s.op.cast.on = ""
+                s.op.rev += 1
+                keep.push(o.clone())
+            } else if s.casting() { s.cast_play(uri, from_ms) } else { keep.push(o.clone()) }
+            .Ready { .. } | .NoNext => if !s.casting() { keep.push(o.clone()) }
+            .Pause | .Stop => {
+                s.cast_tell(.Pause)
+                s.op.cast.base_ms = s.play.at_ms
+            }
+            .Resume => {
+                s.cast_tell(.Resume)
+                s.op.cast.base_ms = s.play.at_ms
+                s.op.cast.base_ns = s.op.t
+            }
+            .Seek(ms) => {
+                s.cast_tell(.Seek(ms))
+                s.op.cast.base_ms = ms
+                s.op.cast.base_ns = s.op.t
+            }
+            _ => keep.push(o.clone())
+        }
+    }
+    s.orders = keep
+}
+
+/// The song, and behind it what comes next here. A list that plays as it stands goes there by its name.
+priv fn State.cast_play(mut s: State, uri: str, at: u64) {
+    let songs: Vec<str> = [uri.clone()]
+    for part in [s.queue.mine.view_of(), s.queue.rest.view_of()] { for e in part {
+        let u = s.lib.songs.get(e.song).uri
+        if songs.len() < CAST_MOST && !u.starts_with("file:") { songs.push(u.clone()) }
+    } }
+    let from = s.queue.from
+    let plain = !s.queue.shuffle && s.queue.mine.is_empty() && !s.sorts.contains(from) && (from.starts_with("spotify:playlist:") && !from.starts_with(MIX_LIST) || from.starts_with("spotify:album:"))
+    s.cast_tell(.Play { context: if plain { from.clone() } else { "" }, songs: if plain { [] } else { songs }, song: uri.clone(), at_ms: at })
+    s.op.cast.base_ms = at
+    s.op.cast.base_ns = s.op.t
+}
+/// Addresses of lists that only exist here.
+priv const MIX_LIST: str = "spotify:playlist:bloodify"
+
+/// What the devices tell of themselves.
+fn State.cast_news(mut s: State, all: Vec<CastDevice>, now: Option<CastNow>, mut cmds: ui.Cmds<Msg>) {
+    // Soloist is this Mac to the person.
+    s.op.cast.devices = [d.clone() for d in all if d.name != s.device]
+    s.op.cast.now = now.clone()
+    s.op.rev += 1
+    if !s.casting() { return }
+    let fresh = s.op.t - s.op.cast.told_ns
+    let here = all.find({ d => d.id == s.op.cast.on }).clone()
+    let gone = here is .None
+    let left = if here is .Some(d) { !d.active && fresh > 6_000_000_000 } else { true }
+    if left {
+        s.say(if gone { "${s.op.cast.name} is gone. Press play to go on here" } else { "It plays on another device now" }, .Plain, mut cmds)
+        s.op.cast.on = ""
+        s.playing = 0
+        s.play.on = false
+        s.play.loading = false
+        return
+    }
+    if here is .Some(d) { if s.op.t - s.op.cast.loud_ns > 2_500_000_000 { s.op.cast.volume = d.volume.to_f32() / 100.0 } }
+    if fresh < 1_200_000_000 { return }
+    if now is .Some(x) { s.cast_follow(x) }
+}
+
+/// What is shown here follows what plays there.
+priv fn State.cast_follow(mut s: State, x: CastNow) {
+    let same = if s.song_now() is .Some(y) { y.uri == x.song } else { false }
+    if !same {
+        let .Some(n) = s.lib.songs.find(x.song) else { return }
+        let hit: Option<u64> = .None
+        for part in [s.queue.mine.view_of(), s.queue.rest.view_of()] { for e in part { if hit.is_none() && e.song == n { hit = .Some(e.key) } } }
+        if hit is .Some(k) { let _ = s.queue.jump(k) } else { s.queue.start("song", "", [n], .Some(0)) }
+        s.play = Play { song: .Some(n) }
+        s.step = 1
+        s.ticket += 1
+        s.playing = s.ticket
+        s.want_words()
+    }
+    s.play.on = x.running
+    s.play.loading = false
+    s.play.trouble = ""
+    let on_ = if x.running { std.num.clamp(s.today_ms - x.since_ms, 0, 3_600_000).to_u64() } else { 0 }
+    s.op.cast.base_ms = std.num.min(x.at_ms + on_, s.total())
+    s.op.cast.base_ns = s.op.t
+    s.play.at_ms = s.op.cast.base_ms
+    if s.playing == 0 {
+        s.ticket += 1
+        s.playing = s.ticket
+    }
+}
+
+/// Once a round: the clock goes on here between two pieces of news.
+fn State.cast_turn(mut s: State, t: u64) {
+    s.op.t = t
+    if !s.casting() { return }
+    if s.op.cast.loud is .Some(x) && t - s.op.cast.loud_ns > 150_000_000 {
+        s.op.cast.loud = .None
+        s.op.cast.loud_ns = t
+        s.cast_tell(.Volume((x * 100.0 + 0.5).to_u64()))
+    }
+    // It doesn't say when it begins; by then it has.
+    if s.play.loading && t - s.op.cast.told_ns > 1_200_000_000 {
+        s.play.loading = false
+        s.op.cast.base_ns = t
+    }
+    if s.play.on && !s.play.loading && (s.play.held is .None) { s.play.at_ms = std.num.min(s.op.cast.base_ms + (t - s.op.cast.base_ns) / 1_000_000, s.total()) }
+}
+fn State.cast_loud(mut s: State, x: f32) {
+    s.op.cast.volume = std.f32.clamp(x, 0.0, 1.0)
+    s.op.cast.loud = .Some(s.op.cast.volume)
+}
+
+// On the library's thread
+
+fn Desk.cast(mut d: Desk, mut s: librespot.Session, to: str, x: CastDo, news: std.sync.Channel<News>) needs { librespot.World } {
+    try { match x {
+        .Look => {}
+        .Play { context, songs, song, at_ms } => s.tell_device(to, .Play { context: context.clone(), songs: songs.clone(), song: song.clone(), index: 0, at_ms })?
+        .Pause => s.tell_device(to, .Pause)?
+        .Resume => s.tell_device(to, .Resume)?
+        .Seek(ms) => s.tell_device(to, .Seek(ms))?
+        .Volume(n) => s.tell_device(to, .Volume(n.to_u32()))?
+    } } catch { e => {
+        passed_over(e)
+        let _ = news.try_send(.CastFailed(say_error(e)))
+    } }
+    if x is .Look { d.cast_tells(mut s, news) }
+}
+fn Desk.cast_tells(mut d: Desk, mut s: librespot.Session, news: std.sync.Channel<News>) needs { librespot.World } {
+    let now: Option<CastNow> = .None
+    if s.elsewhere() is .Some(p) && p.song.starts_with("spotify:") {
+        // Its song may be none that was ever seen here.
+        try { d.learn(mut s, [p.song.clone()])? } catch { e => passed_over(e) }
+        if d.songs.get(p.song) is .Some(x) { let _ = news.try_send(.Songs([x])) }
+        now = .Some(CastNow { song: p.song.clone(), at_ms: p.at_ms, since_ms: p.since_ms, running: p.running })
+    }
+    let _ = news.try_send(.Devices { all: [CastDevice { id: x.id.clone(), name: x.name.clone(), kind: x.kind.clone(), active: x.active, volume: x.volume.to_u64() } for x in s.devices() if !x.is_me], now })
+}
+
+// The list of devices
+
+fn kind_sign(kind: str) -> str {
+    match kind { "computer" => "laptopcomputer", "phone" => "iphone", "tablet" => "ipad", "speaker" | "receiver" => "hifispeaker", "tv" | "cast" | "dongle" => "tv", "car" => "car", "watch" => "applewatch", "console" => "gamecontroller", _ => "hifispeaker" }
+}
+priv fn kind_name(kind: str) -> str {
+    match kind { "computer" => "Computer", "phone" => "Phone", "tablet" => "Tablet", "speaker" => "Speaker", "receiver" => "Receiver", "tv" => "TV", "cast" | "dongle" => "Cast", "car" => "Car", "watch" => "Watch", "console" => "Console", _ => "Device" }
+}
+
+fn op_devices(mut v: ui.View<Msg>, s: State, open: f32) {
+    let all = s.op.cast.devices
+    let w: f32 = 316.0
+    let h: f32 = 60.0 + 56.0 * (all.len() + 1).to_f32() + (if all.is_empty() { 74.0 } else { 10.0 })
+    let x = std.f32.clamp(s.op.menu_x - w * 0.5, 8.0, std.f32.max(s.w - w - 8.0, 8.0))
+    let y = std.f32.max(s.h - s.bar_h() - h - 8.0, 8.0)
+    draw_behind(mut v, 0.0)
+    float(mut v, "devices", open, (std.f32.clamp((s.op.menu_x - x) / w, 0.0, 1.0), 1.0), x, y, w, h) { v => v.col("in", ui.Box { h: .Fill, pad: ui.Insets { left: 8.0, top: 16.0, right: 8.0, bottom: 8.0 } }) { v =>
+        v.row("head", ui.Box { h: px(36.0), pad: ui.Insets { left: 12.0, top: 0.0, right: 12.0, bottom: 10.0 } }) { v =>
+            line(mut v, "t", "Play on", .Fill, type_of(17.0, MEDIUM, TEXT))
+            v.describe_heading()
+        }
+        device_row(mut v, s, "here", "laptopcomputer", "This Mac", if s.casting() { "Opus Play" } else if s.play.on { "Playing here" } else { "Here" }, !s.casting(), .Op(.CastTo("")))
+        for d in all {
+            let on = s.op.cast.on == d.id
+            device_row(mut v, s, d.id, kind_sign(d.kind), if d.name.is_empty() { kind_name(d.kind) } else { d.name }, if on { "Playing there" } else if d.active { "${kind_name(d.kind)}, in use" } else { kind_name(d.kind) }, on, .Op(.CastTo(d.id.clone())))
+        }
+        if all.is_empty() {
+            gap(mut v, "g", 8.0)
+            v.row("none", ui.Box { h: px(54.0), pad: ui.Insets.xy(12.0, 0.0) }) { v => v.text_box("t", if s.offline { "Your other devices show up here once there is a connection to Spotify." } else { "Open Spotify on a phone, a speaker or another computer, and it shows up here." }, .Fill, px(44.0), v.style(type_of(14.0, REGULAR, DIM))) }
+        }
+    } }
+}
+priv fn device_row(mut v: ui.View<Msg>, s: State, key: str, sign_: str, name: str, note: str, on: bool, move msg: Msg) {
+    v.row(key, ui.Box { h: px(56.0), gap: 14.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { radius: 8.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(white(0.14)), pressed_bg: .Some(white(0.2)) }) }) { v =>
+        v.on_click(msg)
+        symbol(mut v, s.way(), "i", sign_, 24.0, 18.0, 1, ink(if on { BRIGHT } else { TEXT }))
+        v.col("w", ui.Box {}) { v =>
+            line(mut v, "n", name, .Fill, type_of(15.0, MEDIUM, if on { BRIGHT } else { TEXT }))
+            line(mut v, "t", note, .Fill, type_of(13.0, REGULAR, DIM))
+        }
+        if on { symbol(mut v, s.way(), "on", "checkmark", 18.0, 13.0, 2, ink(BRIGHT)) }
+    }
+}
+
+/// The bar's button for it: the sign of what plays, and beside it its name while that isn't this Mac.
+fn op_device(mut v: ui.View<Msg>, p: Pal, s: State, words: bool) {
+    let far = s.casting()
+    // What stands to the right of it in the bar.
+    let air: f32 = if s.w >= 1320.0 { 18.0 } else { 12.0 }
+    let at = s.w - 24.0 - 46.0 - air - (if s.w >= 1320.0 && !far { 70.0 + air } else { 0.0 }) - 36.0 - s.loud_w() - 20.0
+    if !far || !words {
+        mark_on(mut v, p, s.way(), "device", if far { kind_sign(s.op.cast.kind) } else { "laptopcomputer.and.iphone" }, if far { "Playing on ${s.op.cast.name}" } else { "Devices" }, 34.0, 16.0, far || s.op.menu is .Devices, .Op(.Devices(at)))
+        return
+    }
+    let t = set_in(14.0, MEDIUM, 0xffffff)
+    let w = std.f32.min(wide(mut v, s.op.cast.name, t), 120.0)
+    v.stack("device", ui.Box { w: px(w + 44.0), h: px(30.0), style: v.style(ui.Style { bg: .Some(ink(BLUE)) }) }) { v =>
+        v.row("c", ui.Box { h: .Fill, gap: 7.0, align: .Center, pad: ui.Insets { left: 9.0, top: 0.0, right: 10.0, bottom: 0.0 } }) { v =>
+            v.decorative()
+            symbol(mut v, s.way(), "i", kind_sign(s.op.cast.kind), 18.0, 14.0, 2, ink(0xffffff))
+            line(mut v, "t", s.op.cast.name, px(w), t)
+        }
+        unseen(mut v, "b", "Playing on ${s.op.cast.name}", ui.Style { bg: .Some(ui.Color.clear()), pressed_bg: .Some(ink(0x000000, 0.18)) }, .Op(.Devices(at)))
+    }
+}
+
+test "what is asked of the other device goes there, and our own player rests" {
+    let c = ui.Cmds.new<Msg>()
+    let s = pretend_state()
+    s.op.on = true
+    s.op.t = 10_000_000_000
+    let first = if s.song_now() is .Some(x) { x.uri.clone() } else { "" }
+    s.orders = []
+    s.playing = 7
+    s.cast_news([CastDevice { id: "p", name: "Phone", kind: "phone", active: false, volume: 40 }], .None, mut c)
+    s.cast_to("p", mut c)
+    assert s.casting() && s.op.cast.volume == 0.4 && s.asks.any({ a => a is .Cast { x: .Play { song, .. }, .. } && song == first })
+    assert s.orders.any({ o => o is .Stop }) && !s.orders.any({ o => o is .Play { .. } })
+    s.orders = []
+    s.asks = []
+    // The next song and a pause go there too.
+    on(mut s, .Next, mut c)
+    s.op_casts()
+    let second = if s.song_now() is .Some(x) { x.uri.clone() } else { "" }
+    assert second != first && s.asks.any({ a => a is .Cast { x: .Play { song, .. }, .. } && song == second }) && !s.orders.any({ o => o is .Play { .. } })
+    on(mut s, .Volume(0.9), mut c)
+    assert s.op.cast.volume == 0.9 && s.volume != 0.9
+    // Back here, it goes on where it was.
+    s.play.at_ms = 61_000
+    s.orders = []
+    s.cast_to("", mut c)
+    assert !s.casting() && s.orders.any({ o => o is .Play { uri, from_ms, .. } && uri == second && from_ms == 61_000 })
+}
+
+test "what plays there shows here, and a device that goes takes nothing with it" {
+    let c = ui.Cmds.new<Msg>()
+    let s = pretend_state()
+    s.op.on = true
+    s.op.t = 10_000_000_000
+    let all: Vec<CastDevice> = [CastDevice { id: "p", name: "Phone", kind: "phone", active: true, volume: 40 }]
+    s.cast_news(all, .None, mut c)
+    s.cast_to("p", mut c)
+    let next = s.lib.songs.get((s.queue.peek(true) ?? s.queue.rest[0]).song).uri.clone()
+    s.op.t = 20_000_000_000
+    s.today_ms = 5_000
+    s.cast_news(all, .Some(CastNow { song: next.clone(), at_ms: 2000, since_ms: 4_000, running: true }), mut c)
+    assert (if s.song_now() is .Some(x) { x.uri == next } else { false }) && s.play.at_ms == 3000 && s.play.on
+    s.cast_turn(21_000_000_000)
+    assert s.play.at_ms == 4000
+    s.cast_news([], .None, mut c)
+    assert !s.casting() && !s.play.on && s.toasts.len() == 1
+}

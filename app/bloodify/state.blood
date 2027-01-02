@@ -669,6 +669,8 @@ pub enum Ask {
     /// For the decks: how fast these songs go and in which key, and where each beat of one falls.
     Tempos(Vec<str>)
     Pulses(str)
+    /// For the person's other devices (`opus/cast.blood`).
+    Cast { to: str, x: CastDo }
 }
 
 /// What the library's thread answers.
@@ -702,6 +704,8 @@ pub enum News {
     /// Each song asked for, beats a minute, 0 when nobody knows, and its key.
     Tempos(Vec<(str, f64, str)>)
     Pulses { uri: str, beats: Vec<(f64, u32)> }
+    Devices { all: Vec<CastDevice>, now: Option<CastNow> }
+    CastFailed(str)
     Looks(Vec<LookInfo>)
     LookTrouble(str)
     KeysGiven(bool)

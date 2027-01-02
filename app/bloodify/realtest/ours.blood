@@ -73,11 +73,11 @@ fn Run.ours(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand, std.sy
             r.says("and Space plays on", s.play.on, "")
             r.goal = s.play.at_ms
             r.at = ms
-            Hand.key("d", 2, 0)
+            Hand.key("d", 2, CMD)
             r.due = ms + 2500
         }
         12 => {
-            r.says("D raises the bar", s.dj.on && !s.dj.opening && s.bar_h() == 232.0, "${s.dj.on} ${s.dj.opening} ${s.bar_h()}")
+            r.says("Command-D raises the bar", s.dj.on && !s.dj.opening && s.bar_h() == 276.0, "${s.dj.on} ${s.dj.opening} ${s.bar_h()}")
             r.says("the song goes on", s.dj.deck(.A).playing && close_to(at(s.dj.deck(.A)).to_f64(), (r.goal + ms - r.at).to_f64(), 500.0), "${s.dj.deck(.A).playing} at ${at(s.dj.deck(.A))}, not ${r.goal + ms - r.at}")
             r.says("and the page stays", s.place.key() == bloodify.LIKED, s.place.key())
             shot("join")
@@ -104,7 +104,7 @@ fn Run.ours(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand, std.sy
             r.due = ms + 1200
         }
         17 => {
-            r.says("D again raises the decks", s.dj.on && s.bar_h() == 476.0, "${s.bar_h()}")
+            r.says("D makes the decks larger", s.dj.on && s.bar_h() == 476.0, "${s.bar_h()}")
             r.says("with the list above them", s.place.key() == bloodify.LIKED, s.place.key())
             shot("decks")
             // A song is pulled onto the deck that is free.
@@ -151,15 +151,17 @@ fn Run.ours(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand, std.sy
         25 => {
             r.says("S goes back to the mix", s.dj.tab is .Mix, "")
             r.goal = at(s.dj.deck(f))
-            Hand.key("\u{1b}", 53, 0)
+            Hand.key("d", 2, 0)
         }
         26 => {
-            r.says("Escape lowers the decks", s.dj.on && s.bar_h() == 232.0, "${s.bar_h()}")
-            Hand.key("\u{1b}", 53, 0)
+            r.says("and smaller again", s.dj.on && s.bar_h() == 276.0, "${s.bar_h()}")
+            shot("before-exit")
+            // The button at the right of the strip over them.
+            click((s.w - 90.0).to_f64(), (s.h - 276.0 + 22.0).to_f64())
             r.due = ms + 2500
         }
         27 => {
-            r.says("and once more the bar", !s.dj.on && s.bar_h() == 96.0, "${s.dj.on} ${s.bar_h()}")
+            r.says("Exit DJ mode leaves only the bar", !s.dj.on && s.bar_h() == 96.0, "${s.dj.on} ${s.bar_h()}")
             r.says("the song plays on in the player", s.play.on && !s.play.loading && s.play.at_ms > r.goal, "${s.play.on} ${s.play.loading} ${s.play.at_ms} after ${r.goal} ${s.play.trouble}")
             click((s.side_w() + 250.0).to_f64(), 32.0)
         }
@@ -208,6 +210,155 @@ fn Run.ours(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand, std.sy
             r.says("the same keys close it", !s.mini, "")
             click((s.w - 64.0).to_f64(), 32.0)
         }
+        _ => return false
+    }
+    true
+}
+
+// What the person presses most: the arrows, light and dark, the equalizer, the devices.
+
+priv const PANEL: f64 = 920.0
+/// The top of what the Sound panel rolls.
+priv const SOUND_TOP: f64 = bloodify.OP_ART.to_f64() + 2.0
+
+priv fn pulled(x: f64, y: f64, to_x: f64, to_y: f64) needs { Hand } {
+    press(0, x, y, 0)
+    press(1, x, y, 0)
+    for i in 1u64..=6 { press(3, x + (to_x - x) * i.to_f64() / 6.0, y + (to_y - y) * i.to_f64() / 6.0, 0) }
+}
+
+fn Run.touch(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand, std.sys.Stdio } {
+    if Hand.ready() == 0 { return true }
+    Hand.keep_picture()
+    if ms < r.due { return true }
+    r.due = ms + 600
+    r.step += 1
+    let x = (s.side_w() + 180.0).to_f64()
+    let low = (s.h - 30.0).to_f64()
+    let mid = SOUND_TOP + 74.0 + 104.0
+    let (back, on_) = (s.side_w().to_f64() + 47.0, s.side_w().to_f64() + 89.0)
+    match r.step {
+        1 => {
+            r.note = s.place.key()
+            click(229.0, 32.0)
+        }
+        2 => {
+            r.says("the gear opens Settings", s.place is .Settings, s.place.key())
+            shot("settings")
+            click(back, 32.0)
+        }
+        3 => {
+            r.says("the left arrow goes back", s.place.key() == r.note, s.place.key())
+            click(on_, 32.0)
+        }
+        4 => {
+            r.says("and the right one forward", s.place is .Settings, s.place.key())
+            click(60.0, 118.0)
+        }
+        5 => click(back, 32.0)
+        6 => {
+            r.says("back from a page of ours too", s.place is .Settings, s.place.key())
+            r.there = s.op.is_night()
+            click(191.0, 32.0)
+        }
+        7 => {
+            r.says("the sun and the moon change the window", s.op.is_night() != r.there, "")
+            shot("turned")
+            click(191.0, 32.0)
+        }
+        8 => {
+            r.says("and back", s.op.is_night() == r.there, "")
+            Hand.key("l", 37, CMD | SHIFT)
+        }
+        9 => {
+            r.says("so do its keys", s.op.is_night() != r.there, "")
+            Hand.key("l", 37, CMD | SHIFT)
+            click(100.0, line_of(s, bloodify.LIKED))
+            r.due = ms + 1500
+        }
+        10 => {
+            twice(x, row_y(s, 1))
+            r.due = ms + 2500
+        }
+        11 => {
+            r.says("a song plays", s.play.on && s.play.at_ms > 500, "${s.play.at_ms} ${s.play.trouble}")
+            click(1049.0, low)
+        }
+        12 => {
+            r.says("its sign opens the sound", s.op.sound && (s.right is .Now), "")
+            // The bass is pulled up by 6 dB.
+            pulled(PANEL + 24.0 + 312.0 * 0.15, mid, PANEL + 24.0 + 312.0 * 0.15, mid - 48.0)
+        }
+        13 => {
+            r.says("a handle moves the curve", s.eq.bands[1] == 6.0 && s.eq.bands[9] == 0.0 && (s.op.tones.grip is .Some(_)), "${s.eq.bands[1]} ${s.eq.bands[9]}")
+            shot("pulled")
+            press(2, PANEL + 24.0 + 312.0 * 0.15, mid - 48.0, 0)
+        }
+        14 => {
+            r.says("and it stays where it was let go", s.eq.bands[1] == 6.0 && (s.op.tones.grip is .None) && s.tone_edited(), "${s.eq.bands[1]}")
+            click(PANEL + 50.0, SOUND_TOP + 50.0)
+        }
+        15 => {
+            r.says("a press saves it", s.op.tones.all.len() == 1 && s.op.tones.naming >= 100, "${s.op.tones.all.len()} ${s.op.tones.naming}")
+            for c in ["a", "b"] { Hand.key(c, 0, 0) }
+        }
+        16 => {
+            shot("naming")
+            Hand.key("\r", 36, 0)
+        }
+        17 => {
+            r.says("and its name is written at once", s.op.tones.all.len() == 1 && s.op.tones.all[0].name == "ab" && s.op.tones.naming == 0, "${if s.op.tones.all.is_empty() { "" } else { s.op.tones.all[0].name }} ${s.op.tones.naming}")
+            click(PANEL + 24.0 + 107.0 + 49.0, SOUND_TOP + 364.0 + 34.0 + 84.0 + 34.0 + 38.0)
+        }
+        18 => {
+            r.says("a press on another profile brings it", s.preset == 1 && s.eq.bands[0] == 5.0, "${s.preset}")
+            press(0, PANEL + 290.0, SOUND_TOP + 364.0 - 28.0, 0)
+            press(1, PANEL + 290.0, SOUND_TOP + 364.0 - 28.0, 0)
+        }
+        19 => {
+            r.says("held, it goes without", s.op.tones.without, "")
+            shot("without")
+            press(2, PANEL + 290.0, SOUND_TOP + 364.0 - 28.0, 0)
+        }
+        20 => {
+            r.says("and let go, with it again", !s.op.tones.without, "")
+            click(PANEL + 24.0 + 49.0, SOUND_TOP + 364.0 + 34.0 + 38.0)
+        }
+        21 => {
+            r.says("the own one is there as it was saved", s.eq.bands[1] == 6.0 && !s.tone_edited(), "${s.eq.bands[1]}")
+            shot("sound")
+            click(1095.0, low)
+        }
+        22 => {
+            r.says("the devices are listed", (s.op.menu is .Devices) && s.op.cast.devices.any({ d => d.name == "A Phone" }), "${s.op.cast.devices.len()}")
+            shot("devices")
+            click(s.op.menu_x.to_f64(), (s.h - s.bar_h() - 8.0 - 60.0 - 56.0 * (s.op.cast.devices.len() + 1).to_f32() - 10.0 + 52.0 + 84.0).to_f64())
+            r.due = ms + 2500
+        }
+        23 => {
+            r.says("a press moves the song there", s.casting() && s.play.on && !s.play.loading, "${s.op.cast.on} ${s.play.on} ${s.play.loading}")
+            r.at = s.play.at_ms
+            shot("cast")
+        }
+        24 => {
+            r.says("and its clock goes on here", s.play.at_ms > r.at + 300, "${r.at} ${s.play.at_ms}")
+            Hand.key(" ", 49, 0)
+        }
+        25 => {
+            r.says("Space stops it", s.casting() && !s.play.on, "")
+            Hand.key(" ", 49, 0)
+            click(1080.0, low)
+        }
+        26 => {
+            r.says("the list again", s.op.menu is .Devices, "")
+            click(s.op.menu_x.to_f64(), (s.h - s.bar_h() - 8.0 - 60.0 - 56.0 * (s.op.cast.devices.len() + 1).to_f32() - 10.0 + 52.0 + 28.0).to_f64())
+            r.due = ms + 2500
+        }
+        27 => {
+            r.says("and it comes back to this Mac", !s.casting() && s.play.on && !s.play.loading && s.play.at_ms > r.at, "${s.casting()} ${s.play.on} ${s.play.at_ms} ${s.play.trouble}")
+            click(back, 32.0)
+        }
+        28 => r.says("the left arrow still goes back", s.place is .Settings, s.place.key())
         _ => return false
     }
     true

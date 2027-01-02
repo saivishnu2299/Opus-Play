@@ -1,0 +1,114 @@
+/// Which picture is fetched next. Two threads fetch them, one each at a time, and a list that is rolled through asks for
+/// hundreds: what shows now goes before what has gone by, and before pictures that are only wanted for their colour.
+namespace bloodify
+
+struct Turn { turn: u64, serial: u64, want: Want }
+/// The pictures no thread has begun, each with its turn, the higher the sooner, and when it was asked for.
+struct Turns { waits: Vec<Turn> = [], n: u64 = 0, serial: u64 = 0, urgent: u64 = 0, tints: u64 = 0 }
+
+/// So many wait at most. One that is forgotten is asked for again when it shows.
+const WAIT_LINE: u64 = 400
+/// So many are handed out ahead, so that no thread stands still.
+const TURNS_AHEAD: u64 = 2
+
+/// A picture that is drawn and isn't here.
+fn Covers.want(c: Covers, key: Want) {
+    match c.asked.get_cloned(key) {
+        .None => c.wanted.with { mut w => if !w.contains(key) { w.push(key.clone()) } }
+        .Some(none) => if !none && !c.turns.waits.is_empty() { c.again.with { mut w => if !w.contains(key) { w.push(key.clone()) } } }
+    }
+}
+/// A picture of which only the colours are wanted: Spotify's smallest one will do, a tenth of the usual one.
+pub const TINT_ART: u32 = 40
+priv const TINY: str = "/ab67616d00004851"
+/// So many come before the window shows them: it isn't drawn anew for each.
+priv const TINTS: u64 = 24
+fn Covers.get_late(c: Covers, url: str) {
+    let key = Want { url: url.replace(USUAL, TINY), side: TINT_ART }
+    if !c.asked.contains(key) { c.late.with { mut w => if !w.contains(key) { w.push(key.clone()) } } }
+}
+/// Its colours are here; the picture isn't kept. Answers whether the window is to show them now.
+pub fn State.op_tinted(mut s: State, x: Pic, mut c: Covers) -> bool {
+    let rev = s.op.rev
+    s.coloured(x.want.url.replace(TINY, USUAL), x.tokens)
+    s.op.rev = rev
+    c.asked.insert(x.want.clone(), true)
+    c.turns.tints += 1
+    if c.turns.tints < TINTS && !c.turns.waits.is_empty() { return false }
+    c.turns.tints = 0
+    c.rev += 1
+    s.op.rev += 1
+    true
+}
+
+/// What the threads are to fetch now, while `queued` wait for them already. `page` is the open page's own picture.
+pub fn Covers.next_wanted(mut c: Covers, page: str, queued: u64) -> Vec<Want> {
+    // All was forgotten: what shows is asked for anew.
+    if c.asked.is_empty() {
+        c.turns.waits = []
+        c.turns.urgent = 0
+    }
+    let new = c.take_wanted()
+    let again = c.again.with { mut w => std.mem.replace(mut w, []) }
+    let late = c.late.with { mut w => std.mem.replace(mut w, []) }
+    c.turns.n += 1
+    let n = c.turns.n
+    for w in late { if !c.asked.contains(w) {
+        c.asked.insert(w.clone(), false)
+        c.turns.put(w, 0)
+    } }
+    // Our own signs are drawn at once: a button without one says nothing.
+    for w in new { c.turns.put(w, if w.url == page || w.url.starts_with("sign:") { NEXT_OF_ALL } else { n }) }
+    for w in again { if c.turns.waits.find_index({ x => x.want == w }) is .Some(i) && c.turns.waits[i].turn < n { c.turns.waits[i].turn = n } }
+    let out: Vec<Want> = []
+    while !c.turns.waits.is_empty() && (queued + out.len() < TURNS_AHEAD || c.turns.urgent > 0) {
+        let .Some(w) = c.turns.take(true) else { break }
+        out.push(w)
+    }
+    while c.turns.waits.len() > WAIT_LINE {
+        let .Some(w) = c.turns.take(false) else { break }
+        let _ = c.asked.remove(w)
+    }
+    out
+}
+priv const NEXT_OF_ALL: u64 = std.u64.MAX
+
+priv fn Turns.put(mut t: Turns, w: Want, turn: u64) {
+    t.serial += 1
+    t.waits.push(Turn { turn, serial: t.serial, want: w.clone() })
+    if turn == NEXT_OF_ALL { t.urgent += 1 }
+}
+/// The one whose turn is highest, of those the first; or the one that can wait longest.
+priv fn Turns.take(mut t: Turns, first: bool) -> Option<Want> {
+    let n = t.waits.len()
+    if n == 0 { return .None }
+    let at: u64 = 0
+    for i in 1..n {
+        let (x, y) = (t.waits[i].turn, t.waits[at].turn)
+        if (if first { x > y } else { x < y }) || x == y && t.waits[i].serial < t.waits[at].serial { at = i }
+    }
+    let last = t.waits[n - 1].clone()
+    let out = t.waits[at].clone()
+    t.waits[at] = last
+    t.waits.truncate(n - 1)
+    if out.turn == NEXT_OF_ALL { t.urgent -= 1 }
+    .Some(out.want)
+}
+
+priv fn fetched(xs: Vec<Want>) -> str { std.text.join([x.url.clone() for x in xs], " ") }
+
+test "what shows is fetched before what has gone by" {
+    let c = Covers.new()
+    for u in ["a", "b", "c", "d"] { let _ = c.get(u, false) }
+    c.get_late("z")
+    assert fetched(c.next_wanted("c", 0)) == "c a"
+    // Rolled on: these show now, and "d" still does.
+    for u in ["e", "f"] { let _ = c.get(u, false) }
+    let _ = c.get("d", false)
+    assert fetched(c.next_wanted("", 0)) == "d e"
+    assert c.next_wanted("", 2).is_empty()
+    assert fetched(c.next_wanted("", 0)) == "f b"
+    assert fetched(c.next_wanted("", 1)) == "z"
+    assert c.next_wanted("", 0).is_empty()
+    Covers.close(move c)
+}

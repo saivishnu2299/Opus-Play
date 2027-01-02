@@ -498,7 +498,7 @@ fn marks_of(rows: Vec<There>) -> Vec<str> {
 }
 
 /// Reads about the songs among `uris` that aren't known yet.
-priv fn Desk.learn(mut d: Desk, mut s: librespot.Session, uris: Vec<str>) needs { librespot.World } fails { librespot.Error } {
+fn Desk.learn(mut d: Desk, mut s: librespot.Session, uris: Vec<str>) needs { librespot.World } fails { librespot.Error } {
     let new: Vec<librespot.Uri> = []
     let texts: Vec<str> = []
     let have: Set<str> = Set.new()
@@ -648,6 +648,7 @@ priv fn Desk.answer(mut d: Desk, mut s: librespot.Session, a: Ask, news: std.syn
             let _ = news.try_send(.PageOf(if d.songs.get(uri) is .Some(x) { x.album_uri.clone() } else { "" }))
         }
         .TryKeys => d.trying = true
+        .Cast { to, x } => d.cast(mut s, to, x, news)
         .Where { ticket, songs } => d.where = .Some(Search { ticket, songs: songs.clone(), left: [p.uri.text() for p in d.own] })
         .SignIn | .SignOut | .Folders(_) | .Radio(_) => {}
     }
@@ -1114,7 +1115,8 @@ priv fn Desk.changed(mut d: Desk, mut s: librespot.Session, e: librespot.Event, 
         .Saved { uri, .. } => if uri.starts_with("spotify:track:") || uri.is_empty() {
             if !d.pending.any({ p => p is .Ask(.List(u)) && u == LIKED }) { d.pending.push(.Ask(.List(LIKED))) }
         } else { try { d.side(mut s, news)? } catch { x => passed_over(x) } }
-        .Devices | .Told(_) => {}
+        .Devices => d.cast_tells(mut s, news)
+        .Told(_) => {}
     }
 }
 

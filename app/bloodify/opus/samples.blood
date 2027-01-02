@@ -15,7 +15,7 @@ fn op_sample(mut v: ui.View<Msg>, look: Look, s: State, p: Pal) {
     } }
     // What there is less need for stands in the strip, where there is room.
     let roomy = s.w >= 1380.0
-    placed(mut v, "which", 190.0, 0.0, std.f32.max(s.w - 190.0 - 560.0, 200.0), STRIP) { v => v.row("r", ui.Box { h: .Fill, gap: 14.0, align: .Center, style: v.style(ui.Style { clip_children: true }) }) { v =>
+    placed(mut v, "which", 284.0, 0.0, std.f32.max(s.w - 284.0 - 440.0, 200.0), STRIP) { v => v.row("r", ui.Box { h: .Fill, gap: 14.0, align: .Center, style: v.style(ui.Style { clip_children: true }) }) { v =>
         word(mut v, "w", "Deck", set_in(15.0, REGULAR, p.dim))
         tab(mut v, p, "a", "A", 15.0, 32.0, side is .A, .Dj(.At(.A)))
         tab(mut v, p, "b", "B", 15.0, 32.0, side is .B, .Dj(.At(.B)))

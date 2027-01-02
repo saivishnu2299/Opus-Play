@@ -105,6 +105,7 @@ fn State.solo_news(mut s: State, state: SoloState, hears: Hears, account: str, m
     }
     if (state is .Ready) && (s.solo.settled is .Yes) && (hears is .Unknown) { s.solo_asks.push(.Listen) }
     if (state is .Ready) && s.solo.done && s.solo.open && !s.play.on && !s.play.trouble.is_empty() { s.solo_ready(mut cmds) }
+    s.op_ears(hears, mut cmds)
 }
 
 /// All is there: from now on it plays, and first the song that was wanted.
@@ -122,6 +123,7 @@ priv fn State.solo_ready(mut s: State, mut cmds: ui.Cmds<Msg>) {
 /// Of the orders those that are Soloist's: Spotify's songs while it is in use. Files of this Mac stay with the player here.
 pub fn State.for_solo(mut s: State, to_solo: std.sync.Channel<ToSolo>, mut nth: u64) {
     for o in move std.mem.replace(mut s.solo_asks, []) { let _ = to_solo.try_send(o) }
+    s.op_casts()
     if !s.solo.on && !s.solo.now { return }
     let mine: Vec<Order> = []
     let theirs: Vec<Order> = []

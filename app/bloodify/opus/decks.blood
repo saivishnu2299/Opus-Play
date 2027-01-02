@@ -3,6 +3,7 @@
 namespace bloodify
 
 /// From the bar's upper edge: the line with both songs, and the decks' parts.
+/// The strip over both sizes: that this is DJ mode, and the way out of it.
 const WAVE_JOIN: f32 = 112.0
 const WAVE_DECKS: f32 = 124.0
 const STRIP: f32 = 44.0
@@ -25,23 +26,23 @@ fn op_decks(mut v: ui.View<Msg>, look: Look, s: State, goal: bool) {
     let sample = decks && (s.dj.tab is .Sample)
     let h = s.bar_h()
     let half = s.w * 0.5
-    let top: f32 = if decks { STRIP } else { 0.0 }
+    let top: f32 = STRIP
     let tall: f32 = if decks { WAVE_DECKS } else { WAVE_JOIN }
     let front = if sample { if s.dj.at is .A { a } else { b } } else if s.dj.front is .A { a } else { b }
     v.stack("risen", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ink(front.ground)), transition: .Curve(SUNG.enter) }) }) { v =>
         if sample { op_sample(mut v, look, s, front) } else {
             v.col("grounds", ui.Box { h: .Fill }) { v =>
                 v.decorative()
-                v.rect("over", ui.Box { h: px(top + tall * 0.5), style: v.style(ui.Style { bg: .Some(ink(if decks { front.ground } else { a.ground })) }) })
+                v.rect("over", ui.Box { h: px(top + tall * 0.5), style: v.style(ui.Style { bg: .Some(ink(front.ground)) }) })
                 v.row("low", ui.Box { h: .Fill }) { v =>
                     v.rect("a", ui.Box { w: px(half), h: .Fill, style: v.style(ui.Style { bg: .Some(ink(a.ground)) }) })
                     v.rect("b", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ink(b.ground)) }) })
                 }
             }
             placed(mut v, "waves", 0.0, top, s.w, tall) { v => op_waves(mut v, s, a, b, s.w, tall) }
-            if decks { op_both(mut v, look, s, a, b) } else { op_join(mut v, look, s, a, b) }
+            if decks { op_both(mut v, look, s, a, b) } else { placed(mut v, "join", 0.0, STRIP, s.w, h - STRIP) { v => op_join(mut v, look, s, a, b) } }
         }
-        if decks { deck_strip(mut v, s, front) }
+        deck_strip(mut v, s, front, decks)
         if s.drag is .Some(d) && d.live { op_places(mut v, s, d, a, b, h) }
     }
     let _ = goal
@@ -153,7 +154,8 @@ fn op_waves(mut v: ui.View<Msg>, s: State, a: Pal, b: Pal, w: f32, h: f32) {
 fn State.deck_says(s: State, side: dj.Side) -> str {
     let (d, l) = (s.dj.deck(side), s.dj.of(side))
     if l.ticket == 0 { return if s.dj.opening { "" } else { "Drag a song here" } }
-    if !l.trouble.is_empty() { return l.trouble.clone() }
+    if !l.trouble.is_empty() { return "${l.trouble}. Press play to try again" }
+    if s.op_ears_due() && !l.file && !s.dj.has(side) { return "Waiting for macOS: allow Opus Play to hear Spotify" }
     if s.dj.is_coming(side) { return if d.playing { "On its way. Until then the last song goes on" } else { "On its way from Spotify…" } }
     if s.dj.waits(side) { return if s.solo.on { "Ready. Its sound comes when you mix it in" } else { "Ready" } }
     if d.thirsty { return "Waits for more of the song" }
@@ -173,12 +175,12 @@ fn State.mix_word(s: State) -> str {
 fn op_mix(mut v: ui.View<Msg>, s: State, w: f32) {
     let hot = v.hover_within(v.scope_id().child("mix"))
     v.stack("mix", ui.Box { w: px(w), h: px(54.0), style: v.style(ui.Style { bg: .Some(ink(if hot { 0xffffff } else { PAPER })), transition: .Curve(TOUCH) }) }) { v =>
-        unseen(mut v, "b", s.mix_word(), ui.Style { bg: .Some(ui.Color.clear()), pressed_bg: .Some(ink(0x000000, 0.12)) }, .Dj(.Mix))
         v.row("c", ui.Box { h: .Fill, align: .Center, pad: ui.Insets.xy(20.0, 0.0) }) { v =>
             v.decorative()
             say(mut v, "t", s.mix_word(), .Fill, if w < 340.0 { 17.0 } else { 20.0 }, MEDIUM, 0x1e2022)
             word(mut v, "k", "N", set_in(15.0, MEDIUM, 0x1e2022))
         }
+        unseen(mut v, "b", s.mix_word(), ui.Style { bg: .Some(ui.Color.clear()), pressed_bg: .Some(ink(0x000000, 0.12)) }, .Dj(.Mix))
     }
 }
 /// What happens if nobody does anything.
@@ -197,7 +199,7 @@ fn op_join(mut v: ui.View<Msg>, look: Look, s: State, a: Pal, b: Pal) {
     for side in [dj.Side.A, dj.Side.B] {
         let p = if side is .A { a } else { b }
         let right = side is .B
-        let edge: f32 = if right { 132.0 } else { 90.0 }
+        let edge: f32 = if right { 24.0 } else { 90.0 }
         let room = left - edge - 56.0 - 14.0 - 20.0
         let x = if right { s.w - edge - 56.0 } else { edge }
         if s.dj_song(side) is .Some(song) {
@@ -214,22 +216,6 @@ fn op_join(mut v: ui.View<Msg>, look: Look, s: State, a: Pal, b: Pal) {
     placed(mut v, "disc", 24.0, 142.0, 52.0, 52.0) { v => disc(mut v, look, "play", 52.0, on, s.dj.is_coming(f) && !s.dj.has(f), s.deck_part(f), if on { "Pause" } else { "Play" }, s.way(), .Dj(.Play(f))) }
     placed(mut v, "mix", left, 141.0, mid, 54.0) { v => op_mix(mut v, s, mid) }
     placed(mut v, "says", left, 199.0, mid, 20.0) { v => v.text_box("t", s.mix_says(true), .Fill, px(20.0), v.style(set_in(14.0, REGULAR, a.dim, .Center))) }
-    placed(mut v, "ways", s.w - 106.0, 138.0, 98.0, 60.0) { v => v.col("c", ui.Box {}) { v =>
-        way_word(mut v, s, b, "up", "DJ", "chevron.up", s.w >= DECKS_LEAST && s.h >= DECKS_TALL, .Op(.To(.Decks)))
-        way_word(mut v, s, b, "down", "Put down", "chevron.down", true, .Op(.Down))
-    } }
-}
-/// Up to the decks, and down again.
-fn way_word(mut v: ui.View<Msg>, s: State, p: Pal, key: str, label: str, sign_: str, may: bool, move msg: Msg) {
-    let hot = !s.rolling && v.hover_within(v.scope_id().child(key))
-    v.stack(key, ui.Box { w: px(98.0), h: px(32.0), style: v.style(ui.Style { opacity: if may { 1.0 } else { 0.45 } }) }) { v =>
-        unseen(mut v, "b", label, ui.Style { bg: .Some(ui.Color.clear()) }, msg)
-        v.row("c", ui.Box { h: .Fill, gap: 8.0, align: .Center }) { v =>
-            v.decorative()
-            word(mut v, "t", label, set_in(15.0, MEDIUM, if hot { 0xffffff } else { p.ink }))
-            symbol(mut v, s.way(), "i", sign_, 14.0, 9.0, 2, ink(p.ink))
-        }
-    }
 }
 /// "Doechii, 118 bpm, 8A"
 fn State.deck_facts(s: State, side: dj.Side, room: f32) -> str {
@@ -255,29 +241,43 @@ fn State.deck_part(s: State, side: dj.Side) -> f32 { let l = s.dj.of(side); if l
 
 // The two decks
 
-/// The names of both views, and what belongs to both decks.
-fn deck_strip(mut v: ui.View<Msg>, s: State, p: Pal) {
-    v.row("strip", ui.Box { h: px(STRIP), gap: 20.0, align: .Center, pad: ui.Insets { left: 24.0, top: 0.0, right: 16.0, bottom: 0.0 } }) { v =>
-        tab(mut v, p, "mix", "Mix", 16.0, STRIP, s.dj.tab is .Mix, .Dj(.Tab(.Mix)))
-        tab(mut v, p, "sample", "Sample", 16.0, STRIP, s.dj.tab is .Sample, .Dj(.Tab(.Sample)))
+/// Over the decks in both sizes: what this is, what belongs to both decks, and always at the same place the way out.
+fn deck_strip(mut v: ui.View<Msg>, s: State, p: Pal, decks: bool) {
+    v.row("strip", ui.Box { h: px(STRIP), gap: 18.0, align: .Center, pad: ui.Insets { left: 24.0, top: 0.0, right: 24.0, bottom: 0.0 } }) { v =>
+        v.row("is", ui.Box { w: .Hug, gap: 9.0, align: .Center }) { v =>
+            v.rect("dot", ui.Box { w: px(8.0), h: px(8.0), style: v.style(ui.Style { corners: .Circle, bg: .Some(ink(BLUE)), border_w: 1.0, border: .Some(ink(p.ink)) }) })
+            word(mut v, "t", "DJ mode", set_in(15.0, MEDIUM, p.ink))
+        }
+        if decks {
+            v.rect("l", ui.Box { w: px(1.0), h: px(18.0), style: v.style(ui.Style { bg: .Some(ink(p.line)) }) })
+            tab(mut v, p, "mix", "Mix", 15.0, STRIP, s.dj.tab is .Mix, .Dj(.Tab(.Mix)))
+            tab(mut v, p, "sample", "Sample", 15.0, STRIP, s.dj.tab is .Sample, .Dj(.Tab(.Sample)))
+        }
         v.space()
         op_loud(mut v, p, s, 62.0)
-        let plugged = !s.dj.controllers.is_empty()
-        sign_word(mut v, s, p, "phones", "headphones", "Headphones", !s.dj.phones.0.is_empty() || s.dj.split, .Dj(.Setup))
-        sign_word(mut v, s, p, "controller", "slider.horizontal.3", if plugged { s.dj.controllers[0].clone() } else { "Controller" }, plugged, .Dj(.Setup))
-        way_word(mut v, s, p, "down", "Put down", "chevron.down", true, .Op(.Down))
+        v.row("signs", ui.Box { w: .Hug, gap: 2.0 }) { v =>
+            let plugged = !s.dj.controllers.is_empty()
+            mark_on(mut v, p, s.way(), "phones", "headphones", "Headphones", 34.0, 15.0, !s.dj.phones.0.is_empty() || s.dj.split, .Dj(.Setup))
+            mark_on(mut v, p, s.way(), "controller", "dial.medium", if plugged { s.dj.controllers[0].clone() } else { "Controller" }, 34.0, 15.0, plugged, .Dj(.Setup))
+            if s.w >= DECKS_LEAST && s.h >= DECKS_TALL { mark(mut v, p, s.way(), "size", if decks { "rectangle.compress.vertical" } else { "rectangle.expand.vertical" }, if decks { "Smaller decks" } else { "Larger decks" }, 34.0, 15.0, false, .Op(.Up)) }
+        }
+        op_exit(mut v, s)
     }
 }
-fn sign_word(mut v: ui.View<Msg>, s: State, p: Pal, key: str, sign_: str, label: str, on: bool, move msg: Msg) {
-    let w = std.f32.ceil(v.measure_text(label, ui.Font.sized(15.0, REGULAR))) + 28.0
-    let hot = !s.rolling && v.hover_within(v.scope_id().child(key))
-    v.stack(key, ui.Box { w: px(w), h: px(32.0) }) { v =>
-        unseen(mut v, "b", label, ui.Style { bg: .Some(ui.Color.clear()) }, msg)
-        v.row("c", ui.Box { h: .Fill, gap: 8.0, align: .Center }) { v =>
+/// The way out of DJ mode: the one light thing in the strip, with the key that does the same.
+fn op_exit(mut v: ui.View<Msg>, s: State) {
+    let hot = !s.rolling && v.hover_within(v.scope_id().child("exit"))
+    let t = set_in(14.0, MEDIUM, 0x1e2022)
+    let k = set_in(12.0, MEDIUM, 0x5b6166)
+    let w = wide(mut v, "Exit DJ mode", t) + wide(mut v, "esc", k) + 62.0
+    v.stack("exit", ui.Box { w: px(w), h: px(30.0), style: v.style(ui.Style { bg: .Some(ink(if hot { 0xffffff } else { PAPER })), transition: .Curve(TOUCH) }) }) { v =>
+        v.row("c", ui.Box { h: .Fill, gap: 8.0, align: .Center, pad: ui.Insets { left: 10.0, top: 0.0, right: 12.0, bottom: 0.0 } }) { v =>
             v.decorative()
-            symbol(mut v, s.way(), "i", sign_, 18.0, 14.0, 2, ink(p.ink))
-            word(mut v, "t", label, set_in(15.0, if on { MEDIUM } else { REGULAR }, if on || hot { p.ink } else { between(p.ground, p.ink, 0.86) }))
+            symbol(mut v, s.way(), "i", "xmark", 16.0, 11.0, 2, ink(0x1e2022))
+            word(mut v, "t", "Exit DJ mode", t)
+            word(mut v, "k", "esc", k)
         }
+        unseen(mut v, "b", "Exit DJ mode", ui.Style { bg: .Some(ui.Color.clear()), pressed_bg: .Some(ink(0x000000, 0.14)) }, .Op(.Exit))
     }
 }
 
@@ -309,11 +309,11 @@ fn op_both(mut v: ui.View<Msg>, look: Look, s: State, a: Pal, b: Pal) {
 }
 priv fn side_word(mut v: ui.View<Msg>, p: Pal, key: str, label: str, on: bool, move msg: Msg) {
     v.stack(key, ui.Box { w: px(30.0), h: px(32.0) }) { v =>
-        unseen(mut v, "b", "Over to $label", ui.Style { bg: .Some(ui.Color.clear()) }, msg)
         v.col("c", ui.Box { h: .Fill, align: .Center, justify: .Center }) { v =>
             v.decorative()
             word(mut v, "t", label, set_in(17.0, MEDIUM, if on { p.ink } else { p.dim }))
         }
+        unseen(mut v, "b", "Over to $label", ui.Style { bg: .Some(ui.Color.clear()) }, msg)
     }
 }
 
@@ -322,12 +322,12 @@ fn box_word(mut v: ui.View<Msg>, s: State, p: Pal, key: str, label: str, on: boo
     let w = std.f32.ceil(v.measure_text(label, ui.Font.sized(14.0, REGULAR))) + 24.0
     let hot = !s.rolling && v.hover_within(v.scope_id().child(key))
     v.stack(key, ui.Box { w: px(w), h: px(32.0) }) { v =>
-        unseen(mut v, "b", if on { "$label, on" } else { "$label, off" }, ui.Style { bg: .Some(ui.Color.clear()) }, msg)
         v.row("c", ui.Box { h: .Fill, gap: 9.0, align: .Center }) { v =>
             v.decorative()
             v.rect("box", ui.Box { w: px(12.0), h: px(12.0), style: v.style(ui.Style { bg: .Some(ink(PAPER, if on { 1.0 } else { 0.0 })), border_w: 1.5, border: .Some(ink(if on || hot { p.ink } else { p.dim })), transition: .Curve(TOUCH) }) })
             word(mut v, "t", label, set_in(14.0, REGULAR, if on || hot { p.ink } else { p.dim }))
         }
+        unseen(mut v, "b", if on { "$label, on" } else { "$label, off" }, ui.Style { bg: .Some(ui.Color.clear()) }, msg)
     }
 }
 
@@ -562,7 +562,6 @@ fn op_bend(mut v: ui.View<Msg>, s: State, p: Pal, key: str, c_: dj.Curve, label:
     let on = s.dj.curve == c_
     let hot = v.hover_within(v.scope_id().child(key))
     v.stack(key, ui.Box { w: px(40.0), h: px(36.0) }) { v =>
-        unseen(mut v, "b", label, ui.Style { bg: .Some(ui.Color.clear()) }, .Dj(.Curve(c_)))
         v.canvas("c", ui.Size { w: 40.0, h: 36.0 }) { mut c, _ =>
             let st = ui.canvas.StrokeStyle { width: 1.6, ink: ink(if on || hot { p.ink } else { p.dim }) }
             let (a, b): (Vec<(f32, f32)>, Vec<(f32, f32)>) = match c_ {
@@ -574,6 +573,7 @@ fn op_bend(mut v: ui.View<Msg>, s: State, p: Pal, key: str, c_: dj.Curve, label:
             if on { c.line(pt(0.0, 35.0), pt(40.0, 35.0), ui.canvas.StrokeStyle { width: 2.0, ink: ink(p.ink) }) }
         }
         v.decorative()
+        unseen(mut v, "b", label, ui.Style { bg: .Some(ui.Color.clear()) }, .Dj(.Curve(c_)))
     }
     tip(mut v, s.way(), label, hot)
 }

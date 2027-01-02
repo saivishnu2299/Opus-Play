@@ -11,7 +11,7 @@ const OP_AIR: f32 = 40.0
 const OP_ART: f32 = 64.0
 /// The player alone, with two songs on one line, with the decks.
 const BAR_LOW: f32 = 96.0
-const BAR_JOIN: f32 = 232.0
+const BAR_JOIN: f32 = 276.0
 const BAR_DECKS: f32 = 476.0
 /// The decks need this much room from side to side.
 const DECKS_LEAST: f32 = 1100.0
@@ -26,7 +26,9 @@ pub fn State.bar_h(s: State) -> f32 {
 fn State.risen(s: State) -> Rise { if !s.dj.on { .Low } else if s.op.rise is .Decks && s.w >= DECKS_LEAST && s.h >= DECKS_TALL { .Decks } else { .Join } }
 
 fn State.op_side_w(s: State) -> f32 { if s.side_small || s.w < 1100.0 { SIDE_SMALL } else { s.side_wide } }
-fn State.op_side_top(s: State) -> f32 { if s.op_side_w() == SIDE_SMALL { 212.0 + (if s.dj.cuts.is_empty() { 0.0 } else { 48.0 }) } else { 248.0 + (if s.dj.cuts.is_empty() { 0.0 } else { 44.0 }) } }
+fn State.op_side_top(s: State) -> f32 { if s.op_side_w() == SIDE_SMALL { 212.0 + (if s.has_cuts() { 48.0 } else { 0.0 }) } else { 248.0 + (if s.has_cuts() { 44.0 } else { 0.0 }) } }
+/// The pieces that were kept belong to the decks, and show with them.
+fn State.has_cuts(s: State) -> bool { s.dj.on && !s.dj.cuts.is_empty() }
 fn State.op_right_w(s: State) -> f32 {
     if s.right is .None || (s.right is .Now) && s.play.song.is_none() && !s.op.sound { return 0.0 }
     let room = s.w - s.op_side_w() - PAGE_LEAST
@@ -87,7 +89,7 @@ fn State.bits_of(s: State) -> Vec<(Bit, f32)> {
         .Ours(.Fresh) => s.fresh_bits(mut out)
         .Ours(.Cuts) => {
             for i in 0..s.dj.cuts.len() { out.push((.Cut(i), 50.0)) }
-            if s.dj.cuts.is_empty() { out.push((.None("Raise the decks, mark a piece under Sample, and keep it: it stands here"), 120.0)) }
+            if s.dj.cuts.is_empty() { out.push((.None("Mark a piece of a song under Sample and keep it: it stands here"), 120.0)) }
         }
         .Search => {
             if s.find_only.is_empty() {
@@ -143,7 +145,7 @@ fn State.op_page(s: State) -> Page {
         }
         .Shelf { .. } => Page { hero: 176.0, shelves }
         .Equalizer => Page { hero: OP_TOP + 664.0 }
-        .Settings => Page { hero: OP_TOP + 1612.0 + s.folders.len().to_f32() * 40.0 + 96.0 }
+        .Settings => Page { hero: s.settings_head() + 1444.0 + 30.0 + s.folders.len().to_f32() * 40.0 + 96.0 }
         .List(u) => {
             let none = s.open_list().is_none()
             match sort_of(u) {

@@ -256,6 +256,8 @@ fn tip(mut v: ui.View<Msg>, way: Way, label: str, hot: bool) {
         let x = e.rect.x + e.x
         match e.kind {
             .Wheel { dy, .. } if x < way.page && e.rect.y + e.y < way.low => .Send(if x < way.side { .SideScroll(dy) } else { .Scroll(dy) })
+            // The press is the button's: what lies under it would move the window with it, and the button never hear of it.
+            .Down { button: .Left, .. } => .Take
             _ => tip_of(e, label, hot)
         }
     }
@@ -273,7 +275,7 @@ fn key_of(label: str) -> str {
     match label {
         "Play" | "Pause" => "Space", "Next" => "⌘→", "Previous" => "⌘←", "Shuffle" | "Shuffle is on" => "S", "Repeat" => "R", "Mute" => "M", "Add to playlist" => "A", "Lyrics" => "L", "Queue" => "Q", "Equalizer" => "E", "Now playing" => "P", "Mini player" => "⇧⌘M", "Song" => "P", "Words" => "L", "What comes next" => "Q", "Sound" => "E",
         "Visualizer" | "Back to the library" => "V", "DJ mode" | "Leave DJ mode" => "D", "Commands" => "⌘K", "New playlist" => "⌘N", "Find in this list" => "⌘F", "Back" => "⌘[", "Forward" => "⌘]", "Full screen" => "⌃⌘F", "Fill the window" => "F", "Sliders" => "O", "The next visual" => "N",
-        "Delete" => "⌫", "Settings" => "⌘,", _ => "",
+        "Delete" => "⌫", "Open DJ mode" => "⌘D", "Switch to dark" | "Switch to light" => "⇧⌘L", "Exit DJ mode" => "Esc", "Settings" => "⌘,", _ => "",
     }
 }
 

@@ -390,6 +390,10 @@ priv fn window_loop(
                         if l.mini && x.want.url == l.mini_cover { MacWindow.mini_art(x.pixels, x.side) }
                         continue
                     }
+                    if x.want.side == TINT_ART {
+                        changed = s.op_tinted(x, mut look.covers) || changed
+                        continue
+                    }
                     if x.want.big() && x.want.url == song_cover && !mode.quiet {
                         MacWindow.art(x.pixels, x.side)
                         l.shown = (0, true, 0)
@@ -422,8 +426,7 @@ priv fn window_loop(
         }
         // The page's own picture goes before the rest.
         let page = first_of(s.page_cover(look))
-        let wants = look.covers.take_wanted()
-        for its in [true, false] { for w in wants { if (w.url == page) == its { let _ = chores.try_send(.Paint(w.clone())) } } }
+        for w in look.covers.next_wanted(page, chores.len()) { let _ = chores.try_send(.Paint(w.clone())) }
 
         // What the state wants of the others
         if s.asks.any({ a => a is .Library }) { look.covers.forget_missing() }

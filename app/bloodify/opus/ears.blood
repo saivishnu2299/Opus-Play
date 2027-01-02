@@ -1,0 +1,128 @@
+/// What the decks, the equalizer and the visuals need of macOS: that Opus Play may hear Soloist. macOS asks anew for every new
+/// build of the app, so what was allowed once is not taken for granted here. Nothing opens that would stand there in silence.
+namespace bloodify
+
+/// So long a check may take before the person is told of it. Most of them are over sooner.
+priv const EARS_SOON: u64 = 900_000_000
+/// Where macOS keeps that answer.
+priv const EARS_PLACE: str = "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
+
+/// Asked before the decks open: whether they would have nothing to play. They open by themselves once macOS has said yes.
+fn State.op_deaf(mut s: State, mut cmds: ui.Cmds<Msg>) -> bool {
+    // The decks are on this Mac.
+    s.cast_home(mut cmds)
+    if !s.op.on || !s.solo.on || s.solo.settled != .Yes || s.solo.hears is .Yes | .Unknown { return false }
+    s.op.dj_due = true
+    s.op.ears_at = 0
+    s.op.rev += 1
+    // It was refused once, or never answered: asked again.
+    if s.solo.hears is .No {
+        s.solo_asks.push(.Listen)
+        s.op_asks_ears(mut cmds)
+    }
+    true
+}
+
+/// The card that says what macOS wants to know, and why.
+priv fn State.op_asks_ears(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    s.solo.settled = .Unknown
+    s.solo_on_(.SoloOpen, mut cmds)
+}
+
+/// Soloist has told something, and with it whether it can be heard.
+fn State.op_ears(mut s: State, hears: Hears, mut cmds: ui.Cmds<Msg>) {
+    if !s.op.on || !s.solo.on { return }
+    match hears {
+        .Yes => if s.op.dj_due {
+            s.op.dj_due = false
+            s.op.rev += 1
+            if !s.dj.on { s.happen(.Dj(.Toggle), mut cmds) }
+        }
+        .No => {
+            if s.dj.on {
+                // The song goes back to the player, which needs no ear.
+                s.happen(.Dj(.Toggle), mut cmds)
+                s.solo.settled = .No
+            } else if !s.op.dj_due { return }
+            s.op.dj_due = false
+            s.op.rev += 1
+            s.solo.open = false
+            s.say("DJ mode needs macOS to let Opus Play hear Spotify. The Sound panel has the switch for it.", .Grave, mut cmds)
+        }
+        _ => {}
+    }
+}
+/// Waits for macOS's answer where the decks were asked for, and says so when that takes long.
+fn State.op_listens(mut s: State, t: u64) {
+    if !s.op.dj_due || !(s.solo.hears is .Asking) || s.solo.open { return }
+    if s.op.ears_at == 0 { s.op.ears_at = t } else if t - s.op.ears_at > EARS_SOON { s.op_asks_ears(mut ui.Cmds.new<Msg>()) }
+}
+
+/// Has Soloist awake by the time somebody presses Play: as the app begins, and when the pointer comes to a button that plays.
+/// It takes half a second to sign in, and longer the first time. It goes back to sleep by itself.
+fn State.op_wakes(mut s: State) {
+    if !s.op.on || !s.solo.on || !s.solo.done || s.play.on || s.play.song is .None || !(s.who is .In { .. }) || !(s.solo.state is .Off | .Ready) { return }
+    if s.op.woken_at > 0 && s.op.clock_at - s.op.woken_at < 20_000_000_000 { return }
+    s.op.woken_at = std.num.max(s.op.clock_at, 1)
+    s.solo_asks.push(.Start)
+}
+
+/// Whether the decks wait for macOS and not for Spotify.
+fn State.op_ears_due(s: State) -> bool { s.op.on && s.solo.on && s.solo.hears is .Asking }
+
+/// Whether the sound goes past the equalizer, as Soloist plays by itself.
+fn State.op_past(s: State) -> bool { s.solo.on && s.solo.now && (s.solo.settled is .No || s.solo.hears is .No) }
+
+/// The switch in the Sound panel: macOS is asked again, and where it has the answer its own list is opened.
+fn State.op_let_hear(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    if s.solo.settled is .No || s.solo.hears is .No { s.wishes.push(.Browse(EARS_PLACE)) }
+    s.solo.settled = .Unknown
+    s.solo_on_(.SoloOpen, mut cmds)
+    s.solo_asks.push(.Listen)
+}
+
+test "the decks don't open while macOS still asks, and do once it has said yes" {
+    let c = ui.Cmds.new<Msg>()
+    for hears in [Hears.Asking, .No] {
+        let s = pretend_state()
+        s.op.on = true
+        s.solo = SoloView { begun: true, done: true, on: true, settled: .Yes, hears, state: .Ready }
+        s.dj_on_(.Toggle, 1, mut c)
+        assert !s.dj.on && s.op.dj_due && s.play.on
+        // At once when it was refused, and after a moment when it is being asked.
+        s.op_listens(1_000_000_000)
+        s.op_listens(3_000_000_000)
+        assert s.solo.open && (s.solo.settled is .Unknown)
+        s.solo_news(.Ready, .Yes, "", mut c)
+        assert s.dj.on && !s.solo.open && !s.op.dj_due && (s.solo.settled is .Yes)
+    }
+}
+
+test "decks that can't hear any more give the song back and say why" {
+    let c = ui.Cmds.new<Msg>()
+    let s = pretend_state()
+    s.op.on = true
+    s.solo = SoloView { begun: true, done: true, on: true, settled: .Yes, state: .Ready }
+    s.dj_on_(.Toggle, 1, mut c)
+    assert s.dj.on
+    s.solo_news(.Ready, .Asking, "", mut c)
+    assert s.dj.on && s.op_ears_due()
+    s.solo_news(.Ready, .No, "", mut c)
+    assert !s.dj.on && !s.solo.open && s.toasts.len() == 1
+}
+
+test "Soloist is woken before Play is pressed, and not again and again" {
+    let s = pretend_state()
+    s.op.on = true
+    s.play.on = false
+    s.op_wakes()
+    assert s.solo_asks.len() == 0
+    s.solo = SoloView { begun: true, done: true, on: true, settled: .Yes }
+    s.op.clock_at = 5_000_000_000
+    s.op_wakes()
+    s.op_wakes()
+    assert s.solo_asks.len() == 1
+    s.op.clock_at = 40_000_000_000
+    s.op_wakes()
+    assert s.solo_asks.len() == 2
+}

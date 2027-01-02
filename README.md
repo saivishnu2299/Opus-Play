@@ -12,7 +12,7 @@ Opus Play is a fork of [Bloodify](https://github.com/awesamarth/bloodify) by Awe
 
 ## The window
 
-What you keep is light, what you hear is dark. The page is for your records; the panel at the right and the bar at the bottom take the colour of the record that plays. By night the page is dark too: as the Mac, or as you set it in Settings.
+What you keep is light, what you hear is dark. The page is for your records; the panel at the right and the bar at the bottom take the colour of the record that plays. By night the page is dark too: the moon at the top left (**⇧⌘L**) turns it, or Settings has it follow the Mac.
 
 ![The library: every record as one line, in the order it came](docs/library.jpg)
 
@@ -20,7 +20,11 @@ What you keep is light, what you hear is dark. The page is for your records; the
 - **Home** shows the records of your week, each as large as you heard it long, and where you stopped. Opus Play counts that on your Mac, from the first day you use it, and tells nobody.
 - **Library** is your records as one line, in the order they came to you. Pull them larger or smaller, down to names alone.
 - **New to you** brings one song at a time: **K** keeps it, **X** passes it on.
-- **Song, Words, Next and Sound** open the panel. Sound says how the song reaches your ears: what is sent, what changes it, and where it goes.
+- **Song, Words, Next and Sound**, the four signs in the bar, open the panel.
+- **Sound** is the equalizer: pull the curve by bass, mids and treble, or draw over its ten bands. Keep it under a name, one for each pair of headphones or each room, and hold *Hold to compare* to hear the song without it. Below stands how the song reaches your ears: what is sent, what changes it, and where it goes.
+- **Devices**, beside the volume, moves the music to a phone, a speaker or another computer that Spotify knows, and back to this Mac.
+
+![By night, with the equalizer open](docs/night.jpg)
 
 ## Music videos
 
@@ -28,14 +32,14 @@ What you keep is light, what you hear is dark. The page is for your records; the
 
 ## DJ mode
 
-Press **D**, or *DJ* in the bar, and the bar rises: two songs on one line, and where they meet. Press it again for the two decks. **Esc** goes one step down. What plays goes over to them without a gap, and goes on in the player when you leave. It is all inside Opus Play: no other DJ software is needed.
+Press *DJ* in the bar, or **⌘D**, and the bar rises: two songs on one line, and where they meet. Nothing of it shows before. **D** makes the two decks large, and small again. *Exit DJ mode* at the right of them, or **Esc**, closes it. What plays goes over to them without a gap, and goes on in the player when you leave. It is all inside Opus Play: no other DJ software is needed.
 
 ![The two decks, a playlist with what goes with the song that plays, and what comes next](docs/dj-mix.jpg)
 
 **Drag a song onto deck A or B**, from your playlists, liked songs, the queue, the search or your cuts. A is the left half of the window, B the right one. On a deck that plays, the new song takes over as soon as it is here. Of an album or playlist the first song goes on the deck and, in Mix, the others follow.
 
-- **Mix**, for a party. The next song of the queue lies ready on the other deck, unless you put one there. **N** mixes it in on the beat, with the bass swapped halfway, and at the same tempo if the two are close enough. With *Auto mix* that happens by itself near the end of each song.
-- **The crossfader.** Move it away from the deck that plays, and the other one comes in on the beat, at the same tempo. It goes only where your hand goes: stop halfway and both play, take it back and the first song is alone again. At the far end the old song stops and the queue goes on. You can also take it out of a mix that runs by itself. Three curves: smooth, straight, and sharp for cuts. *Fader start* off means that it starts nothing.
+- **Mix**, for a party. The next song of the queue lies ready on the other deck, unless you put one there. **N** mixes it in on the beat, with the bass swapped halfway, and at the same tempo if the two are close enough. With *Mix by itself* that happens by itself near the end of each song.
+- **The crossfader.** Move it away from the deck that plays, and the other one comes in on the beat, at the same tempo. It goes only where your hand goes: stop halfway and both play, take it back and the first song is alone again. At the far end the old song stops and the queue goes on. You can also take it out of a mix that runs by itself. Three curves: smooth, straight, and sharp for cuts. With *The fader starts the song* off it starts nothing.
 - **Your songs, below.** Every list shows artist, album, BPM, key, date added and time. Press a column to sort by it. A BPM or key in white goes well with what plays. The playlists on the left can be sorted too, or dragged into your own order.
 - **Next** stands at the right, with the BPM and key of each song. Drag songs into it and within it, remove them, shuffle the rest, or clear it.
 - **Sample**, for listening closely. Pull over the wave to mark a piece, loop it, or chop it onto eight pads. Play it higher or lower without changing its speed, or faster and slower without changing its pitch. *Keep cut* remembers the song and the place, not the sound.
@@ -56,7 +60,8 @@ Press **D**, or *DJ* in the bar, and the bar rises: two songs on one line, and w
 | 1 to 8 | the pads |
 | K | keep the piece as a cut |
 | ↑ ↓ Return | choose a song below, and set it next or sample it |
-| D, Esc | one step up, one step down |
+| D | the decks large, or small |
+| Esc | exit DJ mode |
 
 ### Good to know
 
@@ -106,12 +111,12 @@ The [releases of Bloodify](https://github.com/awesamarth/bloodify/releases/lates
 - A queue you can reorder, repeat, song radio; shuffle for what plays, or set for a single playlist or album
 - Lyrics that follow the song, when Spotify has them; scroll through them, click a line to go there
 - A mini player that stays above other windows, as small or as large as you pull it: the cover with its song, only the cover, or the video
-- A ten-band equalizer with presets
+- A ten-band equalizer with presets and your own profiles
 - Songs from folders on your Mac: MP3, AAC, ALAC, FLAC, WAV, AIFF
 - Media keys and Now Playing in Control Center
 - Five visuals that follow the music, and your own: each is one small text file. They contain fast, flashing light
 
-It does not control or play on other devices, and it has no offline downloads. Songs you heard are kept on the disk as Spotify sent them, at most 500 MB, but playing them still needs a connection.
+On another device the equalizer, the visualizers and DJ mode rest: they work with what plays on this Mac. It has no offline downloads. Songs you heard are kept on the disk as Spotify sent them, at most 500 MB, but playing them still needs a connection.
 
 ![The visualizer](docs/visualizer.jpg)
 

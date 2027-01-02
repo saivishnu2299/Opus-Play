@@ -1,7 +1,7 @@
 /// Our window with made-up hours and lines, for pictures: `op-NAME`, and `op-` before any screen of Bloodify's.
 namespace bloodify
 
-pub const OP_PICS: [str; 38] = ["op-first-in", "op-home", "op-library", "op-names", "op-album", "op-artist", "op-playlist", "op-liked", "op-search", "op-search-none", "op-asked", "op-new", "op-next", "op-words", "op-sound", "op-room", "op-room-words", "op-night", "op-night-playlist", "op-narrow", "op-small", "op-first", "op-quiet", "op-video", "op-whole", "op-line-up", "op-join", "op-join-small", "op-mix", "op-hand", "op-sample", "op-setup", "op-menu", "op-adder", "op-palette", "op-keys", "op-settings", "op-scrolled"]
+pub const OP_PICS: [str; 48] = ["op-devices", "op-devices-night", "op-cast", "op-day-settings", "op-night-settings", "op-night-library", "op-night-menu", "op-night-sound", "op-night-words", "op-eq-save", "op-first-in", "op-home", "op-library", "op-names", "op-album", "op-artist", "op-playlist", "op-liked", "op-search", "op-search-none", "op-asked", "op-new", "op-next", "op-words", "op-sound", "op-room", "op-room-words", "op-night", "op-night-playlist", "op-narrow", "op-small", "op-first", "op-quiet", "op-video", "op-whole", "op-line-up", "op-join", "op-join-small", "op-mix", "op-hand", "op-sample", "op-setup", "op-menu", "op-adder", "op-palette", "op-keys", "op-settings", "op-scrolled"]
 
 /// A line as a song's would be: quiet at first, louder in the middle, and a break.
 fn pretend_line(seed: u64) -> Vec<u8> {
@@ -81,7 +81,27 @@ pub fn State.pretend_ours(mut s: State, name: str) {
         }
         "words" => s.right = .Lyrics
         "sound" => s.op.sound = true
-        "night" => {}
+        "night" | "night-words" => if name == "night-words" { s.right = .Lyrics }
+        "devices" | "devices-night" | "cast" => {
+            s.op.cast.devices = [CastDevice { id: "a", name: "Ishaan's iPhone", kind: "phone", active: name == "cast", volume: 60 }, CastDevice { id: "b", name: "Living room", kind: "speaker", active: false, volume: 35 }, CastDevice { id: "c", name: "Bedroom TV", kind: "tv", active: false, volume: 20 }]
+            if name == "cast" {
+                s.op.cast.on = "a"
+                s.op.cast.name = "Ishaan's iPhone"
+                s.op.cast.kind = "phone"
+            } else { on(mut s, .Op(.Devices(1140.0)), mut ui.Cmds.new<Msg>()) }
+        }
+        "day-settings" | "night-settings" => s.place = .Settings
+        "night-library" => s.place = .Ours(.Library)
+        "night-menu" => {
+            s.place = .List("spotify:playlist:p0")
+            on(mut s, .Op(.Open(.Columns, 900.0, 320.0)), mut ui.Cmds.new<Msg>())
+        }
+        "night-sound" | "eq-save" => {
+            s.op.sound = true
+            s.op.tones.all = [EqTone { id: 100, name: "Headphones", pre: -2.0, bands: [3.0, 3.5, 2.0, 0.0, -1.5, 0.0, 1.0, 2.0, 3.0, 2.0] }, EqTone { id: 101, name: "Kitchen", pre: 0.0, bands: [-6.0, -4.0, 0.0, 2.0, 2.0, 1.0, 0.0, 0.0, 2.0, 3.0] }]
+            s.tone_do(.Pick(100), mut ui.Cmds.new<Msg>())
+            if name == "eq-save" { s.tone_do(.By { part: 2, db: -5.0 }, mut ui.Cmds.new<Msg>()) }
+        }
         "narrow" => {
             s.w = 1100.0
             s.h = 760.0
@@ -121,7 +141,7 @@ pub fn State.pretend_ours(mut s: State, name: str) {
             if s.right is .None { s.right = .Now }
         }
     }
-    if name.starts_with("night") { s.op.day = 2 }
+    if name.starts_with("night") || name.ends_with("night") { s.op.day = 2 }
     if name == "night-playlist" { s.lit = .Some(3) }
     if name == "first" { s.who = .Out }
     if name == "first-in" { s.op.first = true }

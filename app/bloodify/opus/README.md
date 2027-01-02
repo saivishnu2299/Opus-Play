@@ -17,17 +17,24 @@ What ties this folder to Bloodify's files is small: mostly one line that asks `s
 | `heard.blood` | how long what was heard; counted on this Mac only |
 | `made.blood` | Home, Library and New to you, made from the above when something changes |
 | `window.blood`, `side.blood`, `page.blood`, `bits.blood`, `panel.blood`, `bar.blood`, `menus.blood` | the window and its parts |
+| `light.blood`, `daylight.blood` | the switch between light and dark, and Bloodify's own surfaces by day |
+| `tone.blood` | the equalizer with your own profiles |
+| `cast.blood` | playing on another device that Spotify knows |
+| `ears.blood` | whether macOS lets the decks hear what plays |
+| `turns.blood` | in which order pictures are fetched: what shows now goes first, and a colour needs only the smallest |
 | `risen.blood`, `decks.blood`, `samples.blood` | the bar risen with two songs, the two decks, the samples |
 | `stage.blood`, `room.blood` | the visuals with large words, the whole video, and how much room each part gets |
 | `begin.blood`, `keys.blood` | the first page; the keys and commands |
 | `film.js`, `look.h`, `opus.m`, `mini.h` | the dress of the video's page and of the small player |
+| `icon.swift`, `icon.icns` | the app's icon: the program that draws it, and what it drew |
 | `pretend.blood`, `tests.blood` | its screens for the pictures (`op-…`), and the few tests |
 
 ## Where it keeps things
 
-In `~/Library/Application Support/Bloodify`, beside Bloodify's files: `opus.json` (lines, colours, what was heard, where you stopped).
+In `~/Library/Application Support/Bloodify`, beside Bloodify's files: `opus.json` (lines, colours, what was heard, where you stopped, your sound profiles).
 
 ## Looking at it
 
     blood run bloodify.shots.main -- OUT op-home op-mix        pictures of these screens
     app/bloodify/check.sh only ours                            the real window, with real clicks and keys
+    app/bloodify/check.sh only light_and_tone                  the same for light and dark, the equalizer and the other devices

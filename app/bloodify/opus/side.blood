@@ -67,6 +67,19 @@ fn list_face(mut v: ui.View<Msg>, p: Pal, look: Look, s: State, x: Side, size: f
     cover(mut v, look, "c", if x.made { look.covers.steady(x.uri, x.cover, size > 128.0) } else { x.cover.clone() }, x.name, size, if sort_of(x.uri) is .Artist { size * 0.5 } else { 0.0 })
 }
 
+/// Whose a list is. Spotify has no name for some people, only the sign their account is known by: that says nothing.
+fn State.who_made(s: State, by: str) -> str {
+    if by.is_empty() { return "" }
+    if !s.user.is_empty() && std.text.lower(by) == std.text.lower(s.user) { return "you" }
+    let digits: u64 = 0
+    for i in 0..by.len() {
+        let c = by.byte(i)
+        if c == ' ' || c >= 128 { return by.clone() }
+        if c >= '0' && c <= '9' { digits += 1 }
+    }
+    if digits == by.len() && by.len() > 6 || by.len() >= 25 && digits >= 4 { "" } else { by.clone() }
+}
+
 /// "64 songs, 3 h 56 min", "Folder, 6 playlists", "Album, Lune"
 fn State.list_note(s: State, x: Side) -> str {
     if x.folder {
@@ -79,7 +92,8 @@ fn State.list_note(s: State, x: Side) -> str {
         .Playlist | .Liked | .Radio | .Local => {
             let n = s.length_of(x)
             if s.lib.list(x.uri) is .Some(l) && l.rows.len() >= l.total && l.total > 0 && l.total < 1000 { return "${songs(n)}, ${long_of(l.ms(s.lib.songs))}" }
-            if n > 0 { songs(n) } else if x.by.is_empty() { "Playlist" } else { "By ${x.by}" }
+            let by = s.who_made(x.by)
+            if n > 0 { songs(n) } else if by.is_empty() { "Playlist" } else { "By $by" }
         }
         .Artist => "Artist"
         _ => if x.by.is_empty() { kind_word(x) } else { "${kind_word(x)}, ${x.by}" }
@@ -90,7 +104,6 @@ priv fn nav(mut v: ui.View<Msg>, p: Pal, way: Way, key: str, name: str, label: s
     let hot = !way.still && v.hover_within(v.scope_id().child(key))
     let c = if on || hot { p.ink } else { p.dim }
     v.stack(key, ui.Box { h: px(if small { 48.0 } else { 44.0 }), style: v.style(ui.Style { bg: .Some(ink(p.soft, if on { 1.0 } else { 0.0 })), transition: .Curve(TOUCH) }) }) { v =>
-        unseen(mut v, "b", label, ui.Style { bg: .Some(ui.Color.clear()) }, .Go(to))
         v.row("r", ui.Box { h: .Fill, gap: 12.0, align: .Center, justify: if small { .Center } else { .Start }, pad: ui.Insets.xy(if small { 0.0 } else { 12.0 }, 0.0) }) { v =>
             v.decorative()
             symbol(mut v, way, "i", name, 22.0, 15.0, if on { 2 } else { 1 }, ink(c))
@@ -99,6 +112,7 @@ priv fn nav(mut v: ui.View<Msg>, p: Pal, way: Way, key: str, name: str, label: s
                 if !note.is_empty() { word(mut v, "n", note, set_in(14.0, REGULAR, p.dim)) }
             }
         }
+        unseen(mut v, "b", label, ui.Style { bg: .Some(ui.Color.clear()) }, .Go(to))
     }
     if small { tip(mut v, way, label, hot) }
 }
@@ -107,7 +121,7 @@ fn op_side(mut v: ui.View<Msg>, look: Look, s: State) {
     let p = s.pal()
     let w = s.side_w()
     let small = w == SIDE_SMALL
-    v.stack("side", ui.Box { w: px(w), h: .Fill, style: v.style(ui.Style { bg: .Some(ink(p.side)), clip_children: true }) }) { v =>
+    v.stack("side", ui.Box { w: px(w), h: .Fill, style: v.style(ui.Style { bg: .Some(ink(p.side)), clip_children: true, transition: .Curve(TURN) }) }) { v =>
         let here = s.place.key()
         let c = s.side_cells()
         let n = s.shelf.len()
@@ -126,8 +140,12 @@ fn op_side(mut v: ui.View<Msg>, look: Look, s: State) {
             nav(mut v, p, s.way(), "home", "house", "Home", "", s.place is .Home, small, .Home)
             nav(mut v, p, s.way(), "library", "books.vertical", "Library", count(s.kept_records()), s.place is .Ours(.Library), small, .Ours(.Library))
             nav(mut v, p, s.way(), "fresh", "asterisk", "New to you", "", s.place is .Ours(.Fresh), small, .Ours(.Fresh))
-            if !s.dj.cuts.is_empty() { nav(mut v, p, s.way(), "cuts", "scissors", "Cuts", count(s.dj.cuts.len()), s.place is .Ours(.Cuts), small, .Ours(.Cuts)) }
+            if s.has_cuts() { nav(mut v, p, s.way(), "cuts", "scissors", "Cuts", count(s.dj.cuts.len()), s.place is .Ours(.Cuts), small, .Ours(.Cuts)) }
         }
+        if !small { placed(mut v, "lights", w - 90.0, 15.0, 72.0, 34.0) { v => v.row("r", ui.Box { h: .Fill, gap: 4.0 }) { v =>
+            op_light(mut v, p, s, 34.0)
+            mark(mut v, p, s.way(), "set", "gearshape", "Settings", 34.0, 15.0, s.place is .Settings, .Go(.Settings))
+        } } }
         if !small { v.col("tools", ui.Box { h: px(s.side_top()), pad: ui.Insets { left: 24.0, top: s.side_top() - 48.0, right: 18.0, bottom: 0.0 } }) { v =>
             v.row("tools", ui.Box { h: px(44.0), gap: 4.0, align: .Center }) { v =>
                 if s.side_find {
@@ -166,11 +184,11 @@ priv fn op_thing(mut v: ui.View<Msg>, p: Pal, look: Look, s: State, k: u64, c: C
                     }
                     if x.folder { symbol(mut v, s.way(), "o", if s.browse.open.contains(x.uri) { "chevron.down" } else { "chevron.right" }, 16.0, 10.0, 2, ink(p.dim)) }
                     if x.pinned > 0 && !playing && hot { symbol(mut v, s.way(), "pin", "pin.fill", 14.0, 9.0, 2, ink(p.dim)) }
-                    if playing { v.rect("dot", ui.Box { w: px(9.0), h: px(9.0), style: v.style(ui.Style { corners: .Circle, bg: .Some(ink(if into { 0xffffff } else { BLUE })) }) }) }
+                    if playing { v.rect("dot", ui.Box { w: px(9.0), h: px(9.0), style: v.style(ui.Style { corners: .Circle, bg: .Some(ink(if into { 0xffffff } else { p.spot() })) }) }) }
                 }
             }
         }
-        if small && playing { placed(mut v, "dot", c.w - 11.0, c.h * 0.5 - 4.0, 8.0, 8.0) { v => v.rect("d", ui.Box { h: .Fill, style: v.style(ui.Style { corners: .Circle, bg: .Some(ink(BLUE)) }) }) } }
+        if small && playing { placed(mut v, "dot", c.w - 11.0, c.h * 0.5 - 4.0, 8.0, 8.0) { v => v.rect("d", ui.Box { h: .Fill, style: v.style(ui.Style { corners: .Circle, bg: .Some(ink(p.spot())) }) }) } }
         if above || below {
             v.col("drop", ui.Box { h: .Fill, justify: if below { .End } else { .Start }, pad: ui.Insets.xy(24.0, 0.0) }) { v => v.rect("l", ui.Box { h: px(3.0), style: v.style(ui.Style { bg: .Some(ink(BLUE)) }) }) }
         }

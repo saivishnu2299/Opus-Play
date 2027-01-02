@@ -22,9 +22,9 @@ mkdir -p "$new/Contents/Resources/Video"
 cp app/bloodify/video/{match.js,player.js,player.html} app/bloodify/opus/film.js "$new/Contents/Resources/Video/"
 
 # The icon is drawn once and kept; delete it to draw it again.
-icon=app/bloodify/icon.icns
+icon=app/bloodify/opus/icon.icns
 if [ ! -f $icon ]; then
-  blood build --release bloodify.icon.main -o "$tmp/icon"; "$tmp/icon" "$tmp/1024.png"; mkdir "$tmp/i.iconset"
+  swift app/bloodify/opus/icon.swift "$tmp/1024.png"; mkdir "$tmp/i.iconset"
   for s in 16 32 128 256 512; do
     sips -z $s $s "$tmp/1024.png" --out "$tmp/i.iconset/icon_${s}x$s.png" > /dev/null
     sips -z $((s * 2)) $((s * 2)) "$tmp/1024.png" --out "$tmp/i.iconset/icon_${s}x$s@2x.png" > /dev/null

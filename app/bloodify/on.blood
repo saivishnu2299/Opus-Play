@@ -853,6 +853,11 @@ fn State.toggle(mut s: State, mut cmds: ui.Cmds<Msg>) {
         if s.queue.now is .Some(e) { s.start_at(e, s.play.at_ms, mut cmds) }
         return
     }
+    // Left at its very end, it begins again.
+    if s.op_over() && s.queue.now is .Some(e) {
+        s.start(e, mut cmds)
+        return
+    }
     s.play.on = !s.play.on
     if s.for_video() {
         s.video.toggle = true

@@ -1,0 +1,86 @@
+/// Light and dark: the button that is always there, and the choice in Settings.
+namespace bloodify
+
+/// The button shows what a press brings, as Play and Pause do. The sun and the moon change places in it.
+fn op_light(mut v: ui.View<Msg>, p: Pal, s: State, box: f32) {
+    let night = s.op.is_night()
+    let label: str = if night { "Switch to light" } else { "Switch to dark" }
+    let hot = !s.rolling && v.hover_within(v.scope_id().child("light"))
+    let c = ink(if hot { p.ink } else { p.dim })
+    v.stack("light", ui.Box { w: px(box), h: px(box) }) { v =>
+        for (key, name, on) in [("sun", "sun.max", night), ("moon", "moon", !night)] {
+            v.stack(key, ui.Box { h: .Fill, style: v.style(ui.Style { opacity: if on { 1.0 } else { 0.0 }, scale: if on { 1.0 } else { 0.4 }, transition: .Curve(HOP) }) }) { v => symbol(mut v, s.way(), "i", name, box, if name == "moon" { 15.0 } else { 16.0 }, 2, c) }
+        }
+        v.decorative()
+        unseen(mut v, "b", label, ui.Style { bg: .Some(ui.Color.clear()) }, .Op(.Light))
+    }
+    tip(mut v, s.way(), label, hot)
+}
+
+// In Settings
+
+/// How much of Settings is ours: its name, and how light the window is.
+fn State.settings_head(s: State) -> f32 { 160.0 + s.looks_h() + 30.0 }
+priv fn State.looks_h(s: State) -> f32 { if s.inner_w() < 600.0 { 166.0 } else { 120.0 } }
+
+fn op_settings_head(mut v: ui.View<Msg>, p: Pal, look: Look, s: State) {
+    let w = std.f32.min(s.inner_w(), 696.0)
+    let low = s.inner_w() < 600.0
+    v.stack("ours", ui.Box { h: px(s.settings_head()) }) { v =>
+        big_name(mut v, p, "Settings", w)
+        placed(mut v, "light", OP_AIR, 176.0, w, s.looks_h()) { v =>
+            v.col("words", ui.Box { h: .Fill, pad: ui.Insets { left: 0.0, top: if low { 0.0 } else { 20.0 }, right: 0.0, bottom: 0.0 } }) { v =>
+                say(mut v, "t", "Appearance", .Fill, 16.5, MEDIUM, p.ink)
+                say(mut v, "n", if s.op.day == 0 { "Changes with your Mac" } else { "Stays ${if s.op.day == 1 { "light" } else { "dark" }}, whatever your Mac does" }, .Fill, 14.5, REGULAR, p.dim)
+            }
+            let (each, high): (f32, f32) = if w < 460.0 { (104.0, 66.0) } else { (120.0, 76.0) }
+            let all = each * 3.0 + 40.0
+            placed(mut v, "looks", if low { 0.0 } else { w - all }, if low { 52.0 } else { 0.0 }, all, high + 32.0) { v => v.row("r", ui.Box { h: .Fill, gap: 20.0 }) { v =>
+                let g = s.ground_now(look)
+                for (i, name) in [(1u64, "Light"), (2, "Dark"), (0, "Automatic")] {
+                    let on = s.op.day == i
+                    let hot = v.hover_within(v.scope_id().child(name))
+                    v.stack(name, ui.Box { w: px(each), h: .Fill }) { v =>
+                        v.col("c", ui.Box { h: .Fill, align: .Center }) { v =>
+                            v.decorative()
+                            v.stack("frame", ui.Box { w: px(each), h: px(high), style: v.style(ui.Style { border_w: 2.0, border: .Some(if on { ink(BLUE) } else { ink(p.ink, if hot { 0.34 } else { 0.0 }) }), radius: 8.0, transition: .Curve(TOUCH) }) }) { v => placed(mut v, "in", 4.0, 4.0, each - 8.0, high - 8.0) { v => v.stack("clip", ui.Box { h: .Fill, style: v.style(ui.Style { radius: 5.0, clip_children: true, border_w: 1.0, border: .Some(ink(p.ink, 0.14)) }) }) { v => small_window(mut v, each - 8.0, high - 8.0, g, i) } } }
+                            v.text_box("t", name, .Fill, px(28.0), v.style(ui.Style { pad: ui.Insets { left: 0.0, top: 7.0, right: 0.0, bottom: 0.0 }, ..set_in(14.0, if on { MEDIUM } else { REGULAR }, if on || hot { p.ink } else { p.dim }, .Center) }))
+                        }
+                        unseen(mut v, "b", "$name${if on { ", chosen" } else { "" }}", ui.Style { bg: .Some(ui.Color.clear()), radius: 8.0 }, .Op(.Day(i)))
+                    }
+                }
+            } }
+        }
+        placed(mut v, "rule", OP_AIR, 176.0 + s.looks_h() + 13.0, w, 1.0) { v => v.rect("l", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ink(p.rule)) }) }) }
+    }
+}
+
+/// The window as it would be: by day, by night, or half of each.
+priv fn small_window(mut v: ui.View<Msg>, w: f32, h: f32, heard: u32, which: u64) {
+    v.canvas_static("w", ui.Size { w, h }) { mut c =>
+        let cut = if which == 1 { w } else if which == 2 { 0.0f32 } else { w * 0.5 }
+        let side = w * 0.17
+        let panel = w * 0.75
+        let low = h * 0.82
+        both(mut c, cut, 0.0, side, 0.0, low, P_DAY.side, P_NIGHT.side)
+        both(mut c, cut, side, panel, 0.0, low, P_DAY.ground, P_NIGHT.ground)
+        both(mut c, cut, side + 8.0, side + 34.0, h * 0.15, h * 0.15 + 5.0, P_DAY.ink, P_NIGHT.ink)
+        for k in 0u64..4 {
+            let y = h * 0.34 + k.to_f32() * h * 0.115
+            both(mut c, cut, side + 8.0, panel - 8.0 - [0.0f32, 12.0, 4.0, 18.0][k], y, y + 2.0, P_DAY.line, P_NIGHT.line)
+            both(mut c, cut, 4.0, side - 4.0, h * 0.16 + k.to_f32() * h * 0.14, h * 0.16 + k.to_f32() * h * 0.14 + 2.0, P_DAY.line, P_NIGHT.line)
+        }
+        both(mut c, cut, panel, w, 0.0, low, heard, heard)
+        both(mut c, cut, panel + 5.0, w - 5.0, h * 0.12, h * 0.12 + w * 0.25 - 10.0, between(heard, PAPER, 0.5), between(heard, PAPER, 0.5))
+        both(mut c, cut, 0.0, w, low, h, heard, heard)
+        both(mut c, cut, w * 0.08, w * 0.42, h * 0.9, h * 0.9 + 2.0, PAPER, PAPER)
+        both(mut c, cut, w * 0.42, w * 0.92, h * 0.9, h * 0.9 + 2.0, between(heard, PAPER, 0.3), between(heard, PAPER, 0.3))
+    }
+}
+/// A piece of it as it is by day up to `cut`, and from there on as it is by night.
+priv fn both(mut c: ui.canvas.Ctx, cut: f32, x0: f32, x1: f32, y0: f32, y1: f32, day: u32, night: u32) {
+    let mid = std.f32.clamp(cut, x0, x1)
+    let y = (y0 + y1) * 0.5
+    if mid > x0 { c.line(ui.canvas.Pt.new(x0, y), ui.canvas.Pt.new(mid, y), ui.canvas.StrokeStyle { width: y1 - y0, ink: ink(day) }) }
+    if x1 > mid { c.line(ui.canvas.Pt.new(mid, y), ui.canvas.Pt.new(x1, y), ui.canvas.StrokeStyle { width: y1 - y0, ink: ink(night) }) }
+}

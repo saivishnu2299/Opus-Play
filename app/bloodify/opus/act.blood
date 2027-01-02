@@ -36,10 +36,27 @@ fn State.op_takes(mut s: State, m: Msg, mut cmds: ui.Cmds<Msg>) -> bool {
                 return true
             }
         }
-        .WatchVideo(_) | .LargeVideo | .Mini => s.op.sound = false
-        .EqPreset(_) => {
-            if s.preset >= 12 { s.op.own = .Some(s.eq.clone()) }
-            s.op.menu = .None
+        .WatchVideo(_) | .LargeVideo | .Mini => {
+            s.op.sound = false
+            if m is .WatchVideo(_) { s.cast_home(mut cmds) }
+        }
+        // As loud as it is where it plays.
+        .Volume(x) if s.casting() => {
+            s.cast_loud(x)
+            return true
+        }
+        .VolumeBy(x) if s.casting() => {
+            s.cast_loud(s.op.cast.volume + x)
+            return true
+        }
+        .Mute if s.casting() => {
+            s.cast_loud(if s.op.cast.volume > 0.0 { 0.0 } else { 0.5 })
+            return true
+        }
+        .TipOver { label, .. } => if label == "Play" { s.op_wakes() }
+        .EqPreset(i) => {
+            s.op_do(.Tone(.Pick(i)), mut cmds)
+            return true
         }
         .Close => if !(s.op.menu is .None) {
             s.op.menu = .None
@@ -62,6 +79,7 @@ priv fn State.op_do(mut s: State, x: OpMsg, mut cmds: ui.Cmds<Msg>) {
     s.op.rev += 1
     match x {
         .Day(n) => s.op.day = n % 3
+        .Light => s.op.day = if s.op.is_night() { 1 } else { 2 }
         .Open(which, x, y) => {
             s.op.menu = if s.op.menu == which { .None } else { which }
             s.op.menu_x = x
@@ -130,12 +148,7 @@ priv fn State.op_do(mut s: State, x: OpMsg, mut cmds: ui.Cmds<Msg>) {
             }
             s.scroll_to(s.off())
         }
-        .OwnCurve => if s.op.own.clone() is .Some(c) && s.preset < 12 {
-            s.eq = c
-            s.preset = 99
-            s.eq_on = true
-            s.tell_eq()
-        }
+        .Tone(x) => s.tone_do(x, mut cmds)
         .GoTo(n, ms) => {
             let uri = "song"
             s.queue.start(uri, "", [n], .Some(0))
@@ -204,8 +217,19 @@ priv fn State.op_do(mut s: State, x: OpMsg, mut cmds: ui.Cmds<Msg>) {
             s.queue.shuffle_rest()
             s.prepare()
         }
-        .Up => if s.stage { s.happen(.Stage(false), mut cmds); s.op_do(.Up, mut cmds) } else if !s.dj.on { s.op_do(.To(.Join), mut cmds) } else if (s.risen() is .Join) && s.w >= DECKS_LEAST && s.h >= DECKS_TALL { s.op_do(.To(.Decks), mut cmds) } else { s.op_do(.To(.Low), mut cmds) }
-        .Down => if s.dj.on { s.op_do(.To(if s.risen() is .Decks { Rise.Join } else { Rise.Low }), mut cmds) }
+        .Up => {
+            if s.stage { s.happen(.Stage(false), mut cmds) }
+            s.op_do(.To(if s.dj.on && !(s.risen() is .Decks) { Rise.Decks } else { Rise.Join }), mut cmds)
+        }
+        .Exit => s.op_do(.To(.Low), mut cmds)
+        .LetHear => s.op_let_hear(mut cmds)
+        .Devices(x) => {
+            s.op.menu = if s.op.menu is .Devices { .None } else { .Devices }
+            s.op.menu_x = x
+            s.tip = Tip {}
+            s.asks.push(.Cast { to: "", x: .Look })
+        }
+        .CastTo(id) => s.cast_to(id, mut cmds)
         .To(r) => match r {
             .Low => if s.dj.on { s.happen(.Dj(.Toggle), mut cmds) }
             .Join => {

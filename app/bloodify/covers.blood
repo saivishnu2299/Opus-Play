@@ -42,11 +42,15 @@ priv fn Want.kind(w: Want) -> u64 { if w.wide() { 2 } else if w.large() { 3 } el
 pub linear struct Covers {
     priv all: Map<Want, Cover>
     /// Asked for by a frame and not here.
-    priv wanted: std.sync.Mutex<Vec<Want>>
+    wanted: std.sync.Mutex<Vec<Want>>
     /// Of each playlist with a mosaic, large and small, the last one that was drawn whole.
     priv whole: std.sync.Mutex<Map<str, str>>
     /// Asked for already; true once it is known that there is none.
-    priv asked: Map<Want, bool>
+    asked: Map<Want, bool>
+    turns: Turns = Turns {}
+    /// Still drawn without it; and those that only tell their colour. See `opus/turns.blood`.
+    again: std.sync.Mutex<Vec<Want>>
+    late: std.sync.Mutex<Vec<Want>>
     priv frame: u64
     /// Goes up when a picture came or went.
     pub rev: u64 = 1
@@ -58,11 +62,13 @@ pub linear struct Covers {
 
 pub fn Covers.side(c: Covers, big: bool) -> u32 { ((if big { BIG } else { SMALL }) * c.scale).to_u32() }
 
-pub fn Covers.new() -> Covers { Covers { all: Map.new(), wanted: std.sync.Mutex.new([]), whole: std.sync.Mutex.new(Map.new()), asked: Map.new(), frame: 1 } }
+pub fn Covers.new() -> Covers { Covers { all: Map.new(), wanted: std.sync.Mutex.new([]), again: std.sync.Mutex.new([]), late: std.sync.Mutex.new([]), whole: std.sync.Mutex.new(Map.new()), asked: Map.new(), frame: 1 } }
 
 pub fn Covers.close(move c: Covers) {
-    let Covers { wanted, whole, .. } = move c
+    let Covers { wanted, whole, again, late, .. } = move c
     let _ = std.sync.Mutex.into_inner(move wanted)
+    let _ = std.sync.Mutex.into_inner(move again)
+    let _ = std.sync.Mutex.into_inner(move late)
     let _ = std.sync.Mutex.into_inner(move whole)
 }
 
@@ -74,7 +80,7 @@ pub fn Covers.get(c: Covers, url: str, big: bool) -> ui.ImageId {
         x.used.set(c.frame)
         return x.image
     }
-    if !c.asked.contains(key) { c.wanted.with { mut w => if !w.contains(key) { w.push(key.clone()) } } }
+    c.want(key)
     if c.all.get_view(Want { url: url.clone(), side: c.side(!big) }) is .Some(x) { return x.image }
     ui.ImageId.none()
 }

@@ -5,7 +5,7 @@ struct Pick { label: str, on: bool, msg: Msg, line: bool = false }
 
 priv fn State.picks(s: State) -> Vec<Pick> {
     match s.op.menu {
-        .None => []
+        .None | .Devices => []
         .Kinds => {
             let out = [Pick { label: if k is .All { "Everything" } else { k.name() }, on: s.browse.kind == k, msg: .SideKind(k) } for k in KINDS]
             out.push(Pick { label: "Find in these", on: false, msg: .SideFind(true), line: true })
@@ -22,9 +22,9 @@ priv fn State.picks(s: State) -> Vec<Pick> {
             for (c, n) in [(Col.Title, "Title"), (.Artist, "Artist"), (.Album, "Album"), (.Added, "Newest first"), (.Length, "Length")] { out.push(Pick { label: n.clone(), on: if now is .Some(x) { x.by == c && !goes } else { false }, msg: .Op(.Sort(.Some(c))) }) }
             out
         }
-        .Columns => [Pick { label: if COLUMNS[i] == "Line" { "The song's line" } else { COLUMNS[i] }, on: !s.op.hidden.contains(COLUMNS[i]), msg: .Op(.Column(i)) } for i in 0..COLUMNS.len()]
+        .Columns => [Pick { label: if COLUMNS[i] == "Line" { "The song's line" } else { COLUMNS[i] }, on: !s.op.hidden.contains(COLUMNS[i]), msg: .Op(.Column(i)) } for i in 0..COLUMNS.len() if s.dj.on || COLUMNS[i] != "bpm" && COLUMNS[i] != "Key"]
         .Records => [Pick { label: r.name(), on: s.op.by == r, msg: .Op(.By(r)) } for r in RECORDS]
-        .Curves => [Pick { label: preset_name(i), on: s.preset == i, msg: .EqPreset(i) } for i in 0u64..12]
+        .Curves => s.tone_picks()
     }
 }
 
@@ -50,12 +50,3 @@ fn op_menu(mut v: ui.View<Msg>, s: State, open: f32) {
     } }
 }
 
-/// Settings, as Bloodify has them, and beside their name how light the window is.
-fn op_settings(mut v: ui.View<Msg>, look: Look, s: State) {
-    draw_settings(mut v, look, s)
-    let w = std.f32.min(s.main_w(), 760.0)
-    placed(mut v, "light", std.f32.max(w - 272.0, 32.0), 92.0, 240.0, 40.0) { v => v.row("r", ui.Box { h: .Fill, gap: 18.0, justify: .End }) { v =>
-        let p = Pal.on(BACK)
-        for (i, name) in [(0u64, "As the Mac"), (1, "Day"), (2, "Night")] { tab(mut v, p, name, name, 15.0, 36.0, s.op.day == i, .Op(.Day(i))) }
-    } }
-}
