@@ -2,7 +2,7 @@
 # Runs `spot` through the pretended Spotify: every line must say ok. First: setup.sh. `test.sh long` adds two minutes
 # of keeping a line alive. The sign-in is a file in a folder of its own.
 W=${W:-$(cd "$(dirname "$0")/../.." && pwd)/out/fake}; cd "$W" || exit 1; W=$PWD; fake=$W/patched/fake/target/debug/fake
-export FAKE_VAULT=$W/vault; rm -f $FAKE_VAULT
+export FAKE_VAULT=$W/vault; rm -f "$FAKE_VAULT"
 export FAKE_KEY=$(xxd -p patched/fake/n.bin | tr -d '\n') FAKE_OGG=$W/song.ogg; bad=0
 # Ends a command that takes more than $1 seconds, and with itself when it is ended.
 lim() { perl -e 'my $t=shift; my $p=fork; if(!$p){exec @ARGV or die} $SIG{TERM}=$SIG{ALRM}=sub{kill "KILL",$p; exit 124}; alarm $t; waitpid $p,0; exit($?>>8)' "$@"; }
@@ -82,16 +82,16 @@ if [ "$1" = long ]; then
   try FAKE_NO_ACK=1 LIM=100 -- says "a line that fell silent" "silent for too long" ./spotfake hold 85 -v
 fi
 # A song of 11 MB is never in memory as a whole.
-[ -f $W/long.ogg ] || cat song.ogg song.ogg song.ogg song.ogg song.ogg song.ogg song.ogg > long.ogg
+[ -f "$W/long.ogg" ] || cat song.ogg song.ogg song.ogg song.ogg song.ogg song.ogg song.ogg > long.ogg
 long_song() { login > /dev/null; says "a long song in pieces" "all the same" ./spotfake seek $(sid 1) long.ogg; }
-try FAKE_OGG=$W/long.ogg -- long_song
-try FAKE_OGG=$W/long.ogg FAKE_CDN_CUT=5 -- long_song
+try "FAKE_OGG=$W/long.ogg" -- long_song
+try "FAKE_OGG=$W/long.ogg" FAKE_CDN_CUT=5 -- long_song
 # ---- songs on the disk
 kept() { # NAME WORDS MANNER: the network goes ten seconds into a song of 12 MB
   export FAKE_GONE=$t/gone; [ -n "$OWN" ] || export FAKE_DISK=$t/disk; login > /dev/null; says "$1" "$2" ./spotfake keep $(sid 1) ${FILE:-long.ogg} $3; }
-try FAKE_OGG=$W/long.ogg -- kept "the network goes, the song plays on, repeats and opens again" "kept well"
-try FAKE_OGG=$W/long.ogg -- kept "clearing while a song plays" "kept well" clear
-try FAKE_OGG=$W/long.ogg FAKE_CDN_CUT=4 -- kept "a load for the disk cut off" "kept well"
+try "FAKE_OGG=$W/long.ogg" -- kept "the network goes, the song plays on, repeats and opens again" "kept well"
+try "FAKE_OGG=$W/long.ogg" -- kept "clearing while a song plays" "kept well" clear
+try "FAKE_OGG=$W/long.ogg" FAKE_CDN_CUT=4 -- kept "a load for the disk cut off" "kept well"
 part() { # what the disk has from an earlier run is used, and what is damaged there is not
   export FAKE_DISK=$t/disk FAKE_GONE=$t/none LIM=60; login > /dev/null; ./spotfake keep $(sid 1) long.ogg part > /dev/null 2>&1
   local f=$(ls $t/disk/*.song); [ $(stat -f %Lp $f) = 600 ] || { echo "BAD   others may read $f"; return 1; }
@@ -112,11 +112,11 @@ P
   says "a file with a damaged head" "all the same" ./spotfake seek $(sid 1) long.ogg || return 1
   : > $f; says "an empty file" "all the same" ./spotfake seek $(sid 1) long.ogg || return 1
   chmod 500 $t/disk; rm -f $f 2> /dev/null; chmod 400 $f; says "a disk that can not be written" "all the same" ./spotfake seek $(sid 1) long.ogg; local r=$?; chmod 700 $t/disk; return $r; }
-try FAKE_OGG=$W/long.ogg -- part
+try "FAKE_OGG=$W/long.ogg" -- part
 two() { # two programs with the same song and folder
   export FAKE_DISK=$t/disk FAKE_GONE=$t/none; login > /dev/null
   ./spotfake keep $(sid 1) long.ogg part > $t/a 2>&1 & local p=$!; ./spotfake seek $(sid 1) long.ogg > $t/b 2>&1; local x=$?; wait $p && [ $x = 0 ] && says "two programs at once" "kept well" ./spotfake keep $(sid 1) long.ogg; }
-try FAKE_OGG=$W/long.ogg -- two
+try "FAKE_OGG=$W/long.ogg" -- two
 most() { # 30 MB at most: older songs go, other files stay
   export FAKE_DISK=$t/disk FAKE_DISK_MOST=30000000 FAKE_GONE=$t/none; mkdir -p $t/disk; echo mine > $t/disk/notes.txt; login > /dev/null
   python3 - $t/disk <<'P'
@@ -127,7 +127,7 @@ P
   ./spotfake keep $(sid 1) long.ogg part > $t/a 2>&1; sleep 0.5; local k=$(cat $t/disk/*.song | wc -c)
   [ $k -lt 30000000 ] && [ -f $t/disk/notes.txt ] && [ ! -f $t/disk/$(printf %040x 0).song ] && [ -f $t/disk/$(printf %040x 8).song ] && grep -q "whole true" $t/a && echo "ok    at most so much on the disk, the oldest goes" || { echo "BAD   the limit: $k $(ls $t/disk) $(cat $t/a)"; return 1; }
   export FAKE_DISK_MOST=4000000; rm $t/disk/*.song; ./spotfake seek $(sid 1) long.ogg > $t/b 2>&1 && k=$(du -k $t/disk | cut -f1) && [ $k -lt 4000 ] && echo "ok    a song larger than the limit" || { echo "BAD   larger than the limit: $k $(cat $t/b)"; return 1; }; }
-try FAKE_OGG=$W/long.ogg -- most
+try "FAKE_OGG=$W/long.ogg" -- most
 # ---- the first song after a start
 # asked: what the pretended Spotify was asked for since line N of its journal
 asked() { tail -n +$(($1 + 1)) $FAKE_LOG | sed -nE 's/^HTTP [A-Z]+ ([a-z0-9.-]+)\/([a-z0-9-]*).*/\1:\2/p; s/^AP (login|key).*/\1/p' | sort -u | tr '\n' ' '; }

@@ -5,6 +5,22 @@ priv const NAMED: [str; 12] = [
     "-metadata", "track=3/12", "-metadata", "date=1999", "-metadata", "album_artist=Everyone",
 ]
 
+/// Puts lyrics first in an MP3's tag: ffmpeg 8.1 writes them as a text of its own instead. Short ones, so their size reads the same in every version.
+priv fn add_words(path: str, words: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let old = std.sys.Fs.read(path)?
+    let body = std.bytes.Bytes.new()
+    body.push_bytes(b"\0eng\0")
+    body.push_str(words)
+    let words_frame = frame("USLT", body.into_vec())
+    let n = id3_size(old, 6) + words_frame.len()
+    let b = std.bytes.Bytes.new()
+    b.push_bytes(old[0..6])
+    for shift in [21u64, 14, 7, 0] { b.push_byte((n >> shift & 127).to_u8()) }
+    b.push_bytes(words_frame)
+    b.push_bytes(old[10..])
+    std.sys.Fs.write(path, b.into_vec())?
+}
+
 test "tags, cover and lyrics come out of every format" {
     provide { std.sys.Host } {
         let dir = std.r#test.TempDir.with_prefix("sound-tags")?
@@ -23,8 +39,8 @@ test "tags, cover and lyrics come out of every format" {
             }
             for a in NAMED { args.push(a.clone()) }
             let more: Vec<str> = match name {
-                "a.mp3" => ["-id3v2_version", "3", "-metadata", "lyrics=[00:01.50]one\n[00:00.20]two"]
-                "b.mp3" => ["-id3v2_version", "4", "-metadata", "lyrics=plain\nwords"]
+                "a.mp3" => ["-id3v2_version", "3"]
+                "b.mp3" => ["-id3v2_version", "4"]
                 "c.m4a" => ["-c:a", "alac", "-metadata", "lyrics=plain\nwords"]
                 "e.flac" => ["-metadata", "lyrics=plain\nwords"]
                 "g.aiff" => ["-write_id3v2", "1"]
@@ -33,6 +49,8 @@ test "tags, cover and lyrics come out of every format" {
             for a in more { args.push(a.clone()) }
             args.push(path.clone())
             ffmpeg(args)?
+            if name == "a.mp3" { add_words(path, "[00:01.50]one\n[00:00.20]two")? }
+            if name == "b.mp3" { add_words(path, "plain\nwords")? }
 
             let t = read_tags(path)?
             assert t.title == "Tröst & 夜"
@@ -106,6 +124,7 @@ test "damaged files give fewer answers and never a trap" (seed: u64) {
             }
             args.push(path.clone())
             ffmpeg(args)?
+            if name == "a.mp3" { add_words(path, "[00:01]a\n[00:02]b")? }
             let good = std.sys.Fs.read(path)?
             let head = std.num.min<u64>(good.len(), 6000)
             for round in 0..300 {

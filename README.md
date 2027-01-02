@@ -213,7 +213,7 @@ app/bloodify/check.sh        # everything, in the real app with real clicks, aga
 app/bloodify/release.sh      # packs the app into out/release
 ```
 
-The check needs `ffmpeg`, and a folder without spaces in its path. With ffmpeg 8.1 two of the `sound` tests fail, because it writes their files differently from what they expect.
+The check needs `ffmpeg` and takes about ten minutes. It compares Bloodify's own screens with the pictures of the last time, to the pixel. If they changed and should have, `app/bloodify/check.sh keep` makes the new ones the ones to compare with.
 
 ### Stay close to Bloodify
 
