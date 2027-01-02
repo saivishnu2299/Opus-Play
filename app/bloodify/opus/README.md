@@ -26,7 +26,8 @@ What ties this folder to Bloodify's files is small: mostly one line that asks `s
 | `stage.blood`, `room.blood` | the visuals with large words, the whole video, and how much room each part gets |
 | `begin.blood`, `keys.blood` | the first page; the keys and commands |
 | `film.js`, `look.h`, `opus.m`, `mini.h` | the dress of the video's page and of the small player |
-| `icon.swift`, `icon.icns` | the app's icon: the program that draws it, and what it drew |
+| `icon.swift`, `icon.icns` | the app's icon, half a record and a play sign: the program that draws it at each size, and what it drew |
+| `icon.icon`, `icon.car` | the same for macOS 26 and later, with its dark, clear and tinted ones: the drawing (Icon Composer opens it), and what Xcode made of it |
 | `pretend.blood`, `tests.blood` | its screens for the pictures (`op-…`), and the few tests |
 
 ## Where it keeps things

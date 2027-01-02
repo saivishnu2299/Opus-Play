@@ -1,18 +1,15 @@
-// Draws Opus Play's icon, 1024 by 1024: swift icon.swift OUT.png
-// What is kept is light, what is heard is dark, and the record lies across both.
+// Draws Opus Play's icon at one size: swift icon.swift OUT.png 1024
+// Half a record, then a play sign: what you keep is light and stays, what you hear is dark and plays.
+// icon.icon is the same drawing for macOS 26 and later, which makes the dark, clear and tinted ones from it.
 import AppKit
 
-let side = 1024.0
+let px = CommandLine.arguments.count > 2 ? Int(CommandLine.arguments[2])! : 1024
 let out = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "icon.png"
+let side = 1024.0, k = Double(px) / side
 func rgb(_ x: Int, _ a: Double = 1) -> CGColor { CGColor(srgbRed: Double(x >> 16 & 255) / 255, green: Double(x >> 8 & 255) / 255, blue: Double(x & 255) / 255, alpha: a) }
 let space = CGColorSpace(name: CGColorSpace.sRGB)!
-let c = CGContext(data: nil, width: Int(side), height: Int(side), bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-func shade(_ from: Int, _ to: Int, _ r: CGRect) {
-    let g = CGGradient(colorsSpace: space, colors: [rgb(from), rgb(to)] as CFArray, locations: [0, 1])!
-    c.saveGState(); c.clip(to: r)
-    c.drawLinearGradient(g, start: CGPoint(x: r.midX, y: r.maxY), end: CGPoint(x: r.midX, y: r.minY), options: [])
-    c.restoreGState()
-}
+let c = CGContext(data: nil, width: px, height: px, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+c.scaleBy(x: k, y: k)
 
 /// The shape macOS gives its icons: corners that begin to bend early (a superellipse's, as in Apple's template).
 func plate(_ r: CGRect, _ k: Double) -> CGPath {
@@ -33,42 +30,26 @@ func plate(_ r: CGRect, _ k: Double) -> CGPath {
 }
 
 let r = CGRect(x: 100, y: 100, width: 824, height: 824)
-let shape = plate(r, 185.4)
-let mid = side / 2
-let (paper, heard) = (0xf3f4f2, 0x2b0f10)
+let shape = plate(r, 185.4), mid = side / 2
 
 c.saveGState()
-c.setShadow(offset: CGSize(width: 0, height: -12), blur: 28, color: rgb(0, 0.3))
-c.addPath(shape); c.setFillColor(rgb(heard)); c.fillPath()
+c.setShadow(offset: CGSize(width: 0, height: -12 * k), blur: 28 * k, color: rgb(0, 0.3))
+c.addPath(shape); c.setFillColor(rgb(0x2548d8)); c.fillPath()
 c.restoreGState()
 
-c.saveGState()
-c.addPath(shape); c.clip()
-shade(0xfbfcfa, 0xe4e7e4, CGRect(x: r.minX, y: r.minY, width: mid - r.minX, height: r.height))
-shade(0x45191a, 0x240b0c, CGRect(x: mid, y: r.minY, width: r.maxX - mid, height: r.height))
-
-// The record is the O of Opus: dark where the ground is light, light where it is dark.
-let far = 306.0, dot = 112.0, air = 22.0
-for (from, ink, groove, ground) in [(r.minX, heard, 0x7a5a5a, 0xf0f2ef), (mid, paper, 0xa89d9a, 0x351213)] {
-    c.saveGState(); c.clip(to: CGRect(x: from, y: r.minY, width: mid - r.minX, height: r.height))
-    c.setFillColor(rgb(ink)); c.fillEllipse(in: CGRect(x: mid - far, y: mid - far, width: far * 2, height: far * 2))
-    for (k, w, a) in [(176.0, 6.0, 0.6), (208.0, 6.0, 0.6), (238.0, 6.0, 0.6), (270.0, 6.0, 0.6)] {
-        c.setLineWidth(w); c.setStrokeColor(rgb(groove, a)); c.strokeEllipse(in: CGRect(x: mid - k, y: mid - k, width: k * 2, height: k * 2))
-    }
-    c.setFillColor(rgb(ground)); c.fillEllipse(in: CGRect(x: mid - dot - air, y: mid - dot - air, width: (dot + air) * 2, height: (dot + air) * 2))
-    c.restoreGState()
+// The play sign is as long as a quarter turn of the record, so both halves cover the same area.
+let round = r.width * 0.275, long = round * .pi / 2
+// The cut is a sixth of the radius. Small, it is wider and lies on whole pixels, so that it never closes.
+var cut = round / 6
+var left = mid - (round + cut + long) / 2 + r.width * 0.0133 + round
+if px <= 64 {
+    cut = max(1, (round * (px < 32 ? 0.3 : 0.22) * k).rounded()) / k
+    left = ((mid - (round + cut + long) / 2 + r.width * 0.0133 + round) * k).rounded() / k
 }
-// In the middle the blue disc that plays, with the white mark that turns as the song goes on.
-let disc = CGRect(x: mid - dot, y: mid - dot, width: dot * 2, height: dot * 2)
-c.saveGState(); c.addEllipse(in: disc); c.clip(); shade(0x3d62f2, 0x2245cf, disc); c.restoreGState()
-let turn = 1.02
-c.setStrokeColor(rgb(0xffffff)); c.setLineWidth(19)
-c.move(to: CGPoint(x: mid + cos(turn) * dot * 0.52, y: mid + sin(turn) * dot * 0.52)); c.addLine(to: CGPoint(x: mid + cos(turn) * dot * 0.86, y: mid + sin(turn) * dot * 0.86)); c.strokePath()
-
-// A thin light along the upper edge, as on every plate.
-c.addPath(shape); c.setLineWidth(5); c.replacePathWithStrokedPath(); c.clip()
-c.drawLinearGradient(CGGradient(colorsSpace: space, colors: [rgb(0xffffff, 0.5), rgb(0xffffff, 0.04)] as CFArray, locations: [0, 1])!, start: CGPoint(x: mid, y: r.maxY), end: CGPoint(x: mid, y: mid), options: [])
-c.restoreGState()
+c.setFillColor(rgb(0xf3f4f2))
+c.move(to: CGPoint(x: left, y: mid + round)); c.addArc(center: CGPoint(x: left, y: mid), radius: round, startAngle: .pi / 2, endAngle: .pi * 3 / 2, clockwise: false); c.closePath(); c.fillPath()
+c.setFillColor(rgb(0x0b0c0d))
+c.move(to: CGPoint(x: left + cut, y: mid + round)); c.addLine(to: CGPoint(x: left + cut + long, y: mid)); c.addLine(to: CGPoint(x: left + cut, y: mid - round)); c.closePath(); c.fillPath()
 
 let rep = NSBitmapImageRep(cgImage: c.makeImage()!)
 try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: out))

@@ -21,17 +21,24 @@ cp app/bloodify/mac/Credits.rtf "$new/Contents/Resources/"
 mkdir -p "$new/Contents/Resources/Video"
 cp app/bloodify/video/{match.js,player.js,player.html} app/bloodify/opus/film.js "$new/Contents/Resources/Video/"
 
-# The icon is drawn once and kept; delete it to draw it again.
-icon=app/bloodify/opus/icon.icns
-if [ ! -f $icon ]; then
-  swift app/bloodify/opus/icon.swift "$tmp/1024.png"; mkdir "$tmp/i.iconset"
+# The icon is drawn once and kept; delete a file to draw it again. icon.car holds the dark, clear and tinted ones
+# of macOS 26 and later, and only drawing that one needs Xcode.
+icon=app/bloodify/opus/icon
+if [ ! -f $icon.icns ]; then
+  swiftc $icon.swift -o "$tmp/draw"; mkdir "$tmp/i.iconset"
   for s in 16 32 128 256 512; do
-    sips -z $s $s "$tmp/1024.png" --out "$tmp/i.iconset/icon_${s}x$s.png" > /dev/null
-    sips -z $((s * 2)) $((s * 2)) "$tmp/1024.png" --out "$tmp/i.iconset/icon_${s}x$s@2x.png" > /dev/null
+    "$tmp/draw" "$tmp/i.iconset/icon_${s}x$s.png" $s
+    "$tmp/draw" "$tmp/i.iconset/icon_${s}x$s@2x.png" $((s * 2))
   done
-  iconutil -c icns "$tmp/i.iconset" -o $icon
+  iconutil -c icns "$tmp/i.iconset" -o $icon.icns
 fi
-cp $icon "$new/Contents/Resources/Bloodify.icns"
+if [ ! -f $icon.car ]; then
+  mkdir "$tmp/car"
+  xcrun actool "$PWD/$icon.icon" --compile "$tmp/car" --app-icon icon --platform macosx --minimum-deployment-target 15.0 \
+    --output-partial-info-plist "$tmp/car.plist" --output-format human-readable-text --errors > /dev/null
+  cp "$tmp/car/Assets.car" $icon.car
+fi
+cp $icon.icns "$new/Contents/Resources/Bloodify.icns"; cp $icon.car "$new/Contents/Resources/Assets.car"
 
 cat > "$new/Contents/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?>
@@ -42,6 +49,7 @@ cat > "$new/Contents/Info.plist" <<P
   <key>CFBundleDisplayName</key><string>Opus Play</string>
   <key>CFBundleExecutable</key><string>Bloodify</string>
   <key>CFBundleIconFile</key><string>Bloodify</string>
+  <key>CFBundleIconName</key><string>icon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$version</string>
   <key>CFBundleVersion</key><string>$version</string>
