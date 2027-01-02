@@ -58,7 +58,7 @@ fn draw_transport(mut v: ui.View<Msg>, look: Look, s: State, big: f32) {
                 turning(mut v, look, s.play.on, big, BACK, false)
             }
         }
-        tip(mut v, if s.play.on { "Pause" } else { "Play" }, (!s.rolling && v.hover_within(v.scope_id().child("play"))))
+        tip(mut v, s.way(), if s.play.on { "Pause" } else { "Play" }, (!s.rolling && v.hover_within(v.scope_id().child("play"))))
         icon(mut v, s.way(), "next", "forward.fill", "Next", 40.0, 19.0, TEXT, .Next)
         if !s.slim() { switch(mut v, s.way(), "again", if s.queue.repeat is .One { "repeat.1" } else { "repeat" }, "Repeat", lamp(!(s.queue.repeat is .Off)), 36.0, 17.0, .Repeat) }
     }

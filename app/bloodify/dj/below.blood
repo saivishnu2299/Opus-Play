@@ -383,7 +383,7 @@ fn dj_chip(mut v: ui.View<Msg>, s: State, key: str, sign_: str, label: str, move
             if sign_.len() == 1 { v.text_box("t", sign_, px(26.0), px(18.0), v.style(ui.Style { color: .Some(ink(0xffffff)), font: ui.Font.aligned(13.0, BOLD, .Center) })) } else { symbol(mut v, s.way(), "i", sign_, 26.0, 11.5, 3, ink(0xffffff)) }
         }
     }
-    tip(mut v, label, hot)
+    tip(mut v, s.way(), label, hot)
 }
 
 fn draw_cut(mut v: ui.View<Msg>, look: Look, s: State, i: u64) {

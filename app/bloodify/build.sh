@@ -9,7 +9,7 @@ if [ "$1" = swap ]; then
 fi
 # Only what is seen says Opus Play. The identifier, the folders, the Keychain and the program inside keep their name:
 # by those macOS and the app find the sign-in, the settings and what was allowed.
-id=com.awesamarth.bloodify; version=0.2.4; new="out/.Opus Play.app"; app="out/Opus Play.app"; tmp=$(mktemp -d); trap 'rm -rf "$tmp" "$new"' EXIT
+id=com.awesamarth.bloodify; version=0.3.0; new="out/.Opus Play.app"; app="out/Opus Play.app"; tmp=$(mktemp -d); trap 'rm -rf "$tmp" "$new"' EXIT
 rm -rf "$new"; mkdir -p "$new/Contents/MacOS" "$new/Contents/Resources/fonts"
 # Optimized as a whole: a tenth less work while scrolling than module by module, and half a megabyte smaller.
 blood build --release --opt 2 --lto full bloodify.main -o "$new/Contents/MacOS/Bloodify"

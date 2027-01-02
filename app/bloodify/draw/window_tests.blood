@@ -75,6 +75,15 @@ test "with the mouse: choose, like, the menu, play, scroll, drag songs and playl
     r.turn(look, .Wheel { x: 600.0, y: y_of(r.s, 2), dy: 100.0 })
     assert r.s.off() == 100.0 && r.s.lit != .Some(2)
     r.turn(look, .Wheel { x: 600.0, y: 400.0, dy: -100.0 })
+    // At the top it can't go further, and the row stays lit. The pointer where the wheel had it says nothing new, elsewhere it does.
+    r.turn(look, .Wheel { x: 600.0, y: y_of(r.s, 2), dy: -100.0 })
+    assert r.s.off() == 0.0 && r.s.lit == .Some(2)
+    r.turn(look, .Wheel { x: 600.0, y: y_of(r.s, 2), dy: 60.0 })
+    r.turn(look, .Move { x: 600.0, y: y_of(r.s, 3) })
+    assert r.s.rolling && r.s.lit is .None
+    r.turn(look, .Move { x: 601.0, y: y_of(r.s, 3) })
+    assert r.s.lit == .Some(3)
+    r.turn(look, .Wheel { x: 600.0, y: 400.0, dy: -60.0 })
     // A song onto a playlist, and back.
     // In the person's order it stands near the top.
     on(mut r.s, .SideBy(.Custom), mut ui.Cmds.new<Msg>())
@@ -142,6 +151,31 @@ test "the player's bar: every button has its place at every width, beside the cl
         r.turn(look, .Up { x: w * 0.5 + 114.0, y })
         assert r.s.queue.repeat != was && r.s.right == .Queue
     }
+}
+
+test "the wheel over a button rolls what the button lies on" {
+    let look = a_look()
+    defer look.close()
+    // All along a song: over its number, which is a button then, and over the plus, the heart and the dots.
+    for k in 0u64..60 {
+        let r = rig(look)
+        let x = r.s.side_w() + 20.0 + (r.s.main_w() - 40.0) * k.to_f32() / 59.0
+        r.turn(look, .Move { x, y: y_of(r.s, 2) })
+        r.turn(look, .Wheel { x, y: y_of(r.s, 2), dy: 100.0 })
+        assert r.s.off() == 100.0
+    }
+    // The library's buttons, and nothing while a window lies over it.
+    let r = rig(look)
+    let x = r.s.side_w() - 30.0
+    let y: f32 = 60.0
+    while r.s.tip.label != "New playlist" && y < 300.0 {
+        y += 4.0
+        r.turn(look, .Move { x, y })
+    }
+    r.turn(look, .Wheel { x, y, dy: 40.0 })
+    assert r.s.side_scroll == 40.0 && r.s.off() == 0.0
+    r.s.dialog = .Some(.Keys)
+    assert r.s.way().low == 0.0
 }
 
 test "the search: late answers, more of a kind, the keys, and the page it gives back" {
@@ -303,6 +337,30 @@ test "playing: each list its shuffle, two clicks in the library, the end of a li
         for _ in 0..40 { on(mut s, .Waited, mut cmds) }
         assert s.halt is .Some(_)
     }
+    // Soloist's pairing may take a minute to come back; then the song has its whole time, and no more.
+    {
+        let (s, cmds) = (pretend_state(), ui.Cmds.new<Msg>())
+        s.play.on = true
+        s.play.loading = true
+        s.play.waited = 0
+        s.solo.now = true
+        s.solo.state = .Starting
+        for _ in 0..60 { on(mut s, .Waited, mut cmds) }
+        assert s.halt is .None
+        s.solo_news(.Ready, .Yes, "", mut cmds)
+        for _ in 0..29 { on(mut s, .Waited, mut cmds) }
+        assert s.halt is .None
+        on(mut s, .Waited, mut cmds)
+        assert s.halt is .Some(_)
+        // One that never gets ready ends in words too.
+        s.halt = .None
+        s.play.on = true
+        s.play.loading = true
+        s.play.waited = 0
+        s.solo.state = .Starting
+        for _ in 0..75 { on(mut s, .Waited, mut cmds) }
+        assert s.halt is .Some(_)
+    }
 }
 
 priv fn waits(uri: str, queued: bool) -> soloist.Entry { soloist.Entry { uri: uri.clone(), name: "", by: "", ms: 0, queued } }
@@ -452,4 +510,34 @@ test "whatever is pressed, typed and rolled, on every page: nothing breaks" (see
         assert r.s.off() >= 0.0 && r.s.side_scroll >= 0.0 && r.s.side_scroll <= r.s.side_most()
         if r.s.play.song is .Some(n) { assert !r.s.lib.songs.get(n).uri.is_empty() }
     }
+}
+
+test "a link of Spotify's waits for the sign-in, then opens its page; a song's opens its album's" {
+    let s = State {}
+    let cmds = ui.Cmds.new<Msg>()
+    // The app has just started, and nobody is signed in: the start page that comes then doesn't lose it.
+    on(mut s, .OpenLink("spotify:album:4GNcXTGWmnZ3ySrqvol3o4"), mut cmds)
+    s.news(.SignedOut, mut cmds)
+    assert s.place is .Home
+    s.news(.SignedIn { name: "Me", user: "me" }, mut cmds)
+    assert s.place == .List("spotify:album:4GNcXTGWmnZ3ySrqvol3o4") && s.link.is_empty()
+    // As Spotify's own page writes it.
+    on(mut s, .OpenLink("spotify://playlist/4GNcXTGWmnZ3ySrqvol3o4?si=x"), mut cmds)
+    assert s.place == .List("spotify:playlist:4GNcXTGWmnZ3ySrqvol3o4")
+    s.asks = []
+    s.orders = []
+    on(mut s, .Query(" https://open.spotify.com/intl-pt/track/4GNcXTGWmnZ3ySrqvol3o4?si=x\n"), mut cmds)
+    assert s.asks.len() == 1 && s.asks[0] is .PageOf(_)
+    s.news(.PageOf("spotify:album:1GNcXTGWmnZ3ySrqvol3o4"), mut cmds)
+    assert s.place == .List("spotify:album:1GNcXTGWmnZ3ySrqvol3o4") && s.orders.is_empty()
+    // Too late: the person is elsewhere by now.
+    on(mut s, .Query("https://open.spotify.com/track/4GNcXTGWmnZ3ySrqvol3o4"), mut cmds)
+    s.go(.Settings)
+    s.news(.PageOf("spotify:album:2GNcXTGWmnZ3ySrqvol3o4"), mut cmds)
+    assert s.place is .Settings
+    s.go(.List("spotify:album:1GNcXTGWmnZ3ySrqvol3o4"))
+    on(mut s, .OpenLink("spotify:nonsense"), mut cmds)
+    assert s.place == .List("spotify:album:1GNcXTGWmnZ3ySrqvol3o4") && s.toasts.len() == 1
+    on(mut s, .Query("spotify link"), mut cmds)
+    assert s.place is .Search
 }

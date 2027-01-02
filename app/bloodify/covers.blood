@@ -168,6 +168,9 @@ pub fn Covers.take_wanted(mut c: Covers) -> Vec<Want> {
     out
 }
 
+/// Forgets what the last frame asked for.
+pub fn Covers.want_none(mut c: Covers) { c.wanted.with { mut w => w = [] } }
+
 /// A picture has come.
 pub fn Covers.put(mut c: Covers, move key: Want, image: ui.ImageId, tint: u32, move tokens: Vec<shader.Setting>, tall: f32 = 1.0) {
     let _ = c.asked.remove(key)

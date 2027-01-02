@@ -103,12 +103,15 @@ fn draw_main(mut v: ui.View<Msg>, look: Look, s: State) {
             }
         } }
         v.on_input { move e => match e.kind {
+            // Before every turn of the wheel the toolkit tells where the pointer is. To light a row that the turn moves on would
+            // draw the window once more for nothing.
+            .Move if s.rolling && e.rect.x + e.x == s.rolled_x && e.rect.y + e.y == s.rolled_y && !(s.drag is .Some(_)) => .Pass
             .Move if !(s.drag is .Some(_)) => {
-                let at: Option<u64> = if s.spot_at(e.rect.x + e.x, e.rect.y + e.y) is .Row(i) { .Some(i) } else { .None }
+                let at = s.row_under(e.rect.x + e.x, e.rect.y + e.y)
                 if at == s.lit { .Pass } else { .Send(.RowOver(at)) }
             }
             .Leave => if s.lit.is_none() { .Pass } else { .Send(.RowOver(.None)) }
-            _ => list_input(e, s, .Scroll(wheel_of(e)))
+            _ => list_input(e, s, .Roll { by: wheel_of(e), x: e.rect.x + e.x, y: e.rect.y + e.y })
         } }
         if s.drag is .Some(d) && d.live && s.target(d) is .Before { row, .. } {
             let y = page.top_of_row(row) - off
@@ -207,7 +210,7 @@ fn round_play(mut v: ui.View<Msg>, look: Look, key: str, s: State, uri: str, siz
         unseen(mut v, "b", if on { "Pause" } else { "Play" }, soft(ui.Style { corners: .Circle, pressed_bg: .Some(ink(0x000000, 0.2)) }, hot, white(0.0), white(0.14)), if mine { .Toggle } else { .PlayList { uri: uri.clone(), mixed: false } })
         turning(mut v, look, on, size, 0xffffff, true)
     }
-    tip(mut v, if on { "Pause" } else { "Play" }, hot)
+    tip(mut v, s.way(), if on { "Pause" } else { "Play" }, hot)
 }
 
 /// The largest type in which `text` fits on one line of `w`, of a poster's sizes.

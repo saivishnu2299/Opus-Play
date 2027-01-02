@@ -75,8 +75,9 @@ pub struct Hands {
     /// The song made ready ahead, and how the connection was then.
     priv hope: (Option<(str, u64)>, bool, bool)
     priv ahead: (Vec<str>, bool, bool)
+    priv even: bool
 }
-pub fn Hands.new() -> Hands { Hands { hope: (.None, false, false), ahead: ([], false, false) } }
+pub fn Hands.new() -> Hands { Hands { hope: (.None, false, false), ahead: ([], false, false), even: true } }
 
 pub fn Hands.pass(mut h: Hands, mut s: State, library: std.sync.Channel<ToLibrary>, deck: std.sync.Channel<ToPlayer>, chores: std.sync.Channel<Chore>) {
     let asks = std.mem.replace(mut s.asks, [])
@@ -87,6 +88,10 @@ pub fn Hands.pass(mut h: Hands, mut s: State, library: std.sync.Channel<ToLibrar
             .List(u) => if u != LOCAL { let _ = library.try_send(.Ask(.List(u))) }
             x => { let _ = library.try_send(.Ask(x)) }
         }
+    }
+    if s.even != h.even {
+        h.even = s.even
+        let _ = deck.try_send(.Even(s.even))
     }
     let orders = std.mem.replace(mut s.orders, [])
     for o in move orders {

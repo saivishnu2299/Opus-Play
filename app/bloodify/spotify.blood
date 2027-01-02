@@ -98,7 +98,7 @@ pub fn library_on(move config: librespot.Config, first: str, inbox: std.sync.Cha
     loop {
         // Whether only another sign-in helps.
         let shut = false
-        let got = try { Option.Some(librespot.Session.open(d.config.clone(), song)?) } catch { e => {
+        let got = try { Option.Some(librespot.Session.open(d.config.clone(), song, .High, true)?) } catch { e => {
             if e is .SignedOut { let _ = news.try_send(.SignedOut) } else {
                 shut = e is .Refused { .. } | .NeedsPremium
                 d.offline = !shut
@@ -643,6 +643,10 @@ priv fn Desk.answer(mut d: Desk, mut s: librespot.Session, a: Ask, news: std.syn
         .Change { ticket, edit, songs } => d.change(mut s, ticket, edit, songs, news)
         .TakeBack { ticket, of } => d.take_back(mut s, ticket, of, news)
         .Kept { clear } => tell_kept(clear, news)
+        .PageOf(uri) => {
+            try { d.learn(mut s, [uri.clone()])? } catch { e => passed_over(e) }
+            let _ = news.try_send(.PageOf(if d.songs.get(uri) is .Some(x) { x.album_uri.clone() } else { "" }))
+        }
         .TryKeys => d.trying = true
         .Where { ticket, songs } => d.where = .Some(Search { ticket, songs: songs.clone(), left: [p.uri.text() for p in d.own] })
         .SignIn | .SignOut | .Folders(_) | .Radio(_) => {}

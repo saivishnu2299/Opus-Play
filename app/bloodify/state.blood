@@ -57,6 +57,8 @@ pub enum Msg {
     Back
     Ahead
     Scroll(f32)
+    /// The same by the wheel over the page's list, with where the pointer is.
+    Roll { by: f32, x: f32, y: f32 }
     SideScroll(f32)
     RightScroll(f32)
     RollEnd(u64)
@@ -200,8 +202,13 @@ pub enum Msg {
     SignOut
     Guest
     AddFolder
+    Even
     /// The folder with the person's own visuals, in the Finder.
     OwnVisuals
+    /// A link of Spotify's, from the browser or put into the search.
+    OpenLink(str)
+    /// Windows is to open such links with Bloodify.
+    TakeLinks
     /// Takes the kept songs off the disk.
     ClearSongs
     DropFolder(u64)
@@ -533,6 +540,8 @@ pub struct State {
     pub muted: bool = false
     pub eq: sound.Curve = sound.Curve { preamp: 0.0, bands: [0.0; 10] }
     pub eq_on: bool = true
+    /// Every song is made as loud as the others.
+    pub even: bool = true
     pub preset: u64 = 0
     pub eq_open: bool = false
     /// The song that was liked a moment ago: its heart beats.
@@ -587,6 +596,10 @@ pub struct State {
     pub asks: Vec<Ask> = []
     pub orders: Vec<Order> = []
     pub wishes: Vec<Wish> = []
+    /// A link that came before the sign-in was through.
+    pub link: str = ""
+    /// The place that was open when a song's page was asked for.
+    pub link_from: str = ""
     /// A song that was pressed and may be played next moment.
     pub warm: str = ""
     /// What comes after the next song, for the player to have ready.
@@ -606,6 +619,9 @@ pub struct State {
     pub rolling: bool = false
     pub roll: u64 = 0
     pub rolled: u64 = 0
+    /// Where the pointer was when the wheel last turned over the page.
+    pub rolled_x: f32 = 0.0
+    pub rolled_y: f32 = 0.0
     pub side_asked_ms: i64 = 0
     /// Songs in a row that would not play.
     pub refused: u64 = 0
@@ -637,6 +653,8 @@ pub enum Ask {
     TakeBack { ticket: u64, of: u64 }
     Folders(Vec<str>)
     Radio(str)
+    /// The page that this song or episode is on.
+    PageOf(str)
     /// Whether Spotify gives this account song keys, when there is nothing else to do.
     TryKeys
     /// How much the kept songs take, after clearing them or not.
@@ -684,6 +702,8 @@ pub enum News {
     KeysGiven(bool)
     Solo { state: SoloState, hears: Hears, account: str }
     SoloKeyBad
+    /// Where a song lies that was asked for by its address, or "".
+    PageOf(str)
     /// The made-up library, whole.
     Pretend
 }
@@ -721,6 +741,6 @@ pub enum Order {
 
 /// For macOS.
 @derive(Eq)
-pub enum Wish { Fullscreen, Copy(str), Folder, DragWindow, ZoomWindow, Reveal(str), Say(str), Browse(str), Details,
+pub enum Wish { Fullscreen, Copy(str), Folder, Links, DragWindow, ZoomWindow, Reveal(str), Say(str), Browse(str), Details,
     /// The clipboard is looked at once, for a key.
     PasteKey, WatchKey }

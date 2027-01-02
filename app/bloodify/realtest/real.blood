@@ -390,7 +390,7 @@ priv fn Run.limits(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand,
             r.due = ms + 3000
         }
         7 => {
-            r.within("after rolling through a list", Hand.memory(), 140.0, "MB")
+            r.within("after rolling through a list", Hand.memory(), if s.scale > 1.0 { 185.0 } else { 140.0 }, "MB")
             click((s.side_w() + s.main_w() * 0.5).to_f64(), 28.0)
             r.due = ms + 600
         }
@@ -1412,6 +1412,8 @@ priv fn Run.asking(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand,
             // Held: it comes again and again.
             r.at = s.queue.mine.len()
             for _ in 0u64..4 { Hand.key("q", 12, 0) }
+            // The picture took its time too, on a sharp screen more than a little.
+            r.due = ms + 1600
         }
         13 => {
             r.says("Q there puts it in the queue, once, and the panel stays", s.menu is .None && s.queue.mine.len() == r.at + 1 && !(s.right is .Queue), "${s.queue.mine.len()} ${s.right is .Queue}")

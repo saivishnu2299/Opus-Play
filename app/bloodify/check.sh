@@ -18,7 +18,7 @@ app() { (
   H=$(mktemp -d); trap 'kill $F 2> /dev/null; rm -rf "$H"' EXIT; for v in $1; do export "$v"; done; shift
   export FAKE_KEY=$(xxd -p "$W/patched/fake/n.bin" | tr -d '\n') FAKE_OGG=${OGG:-$W/song.ogg} FAKE_LOG=$H/log FAKE_PICS=$PWD/app/bloodify/pretend/covers MallocSpaceEfficient=1
   # A sign-in as the pretended Spotify gives it.
-  [ "$1" = first ] || printf '\010\001\022\010fakeuser\030\001"\014\000stored\377blob*(91e07c02e9f668ffc51a9e3ddc9d7fcbaea5d0d4' > "$H/vault"
+  [ "$1" = first ] || printf '\010\001\022\010fakeuser\030\001"\014\000stored\377blob*(0123456789012345678901234567890123456789' > "$H/vault"
   "$W/patched/fake/target/debug/fake" serve > "$H/ports" 2> "$H/err" & F=$!
   for i in $(seq 100); do [ -s "$H/ports" ] && break; sleep 0.05; done; read -r FAKE_PORT _ < "$H/ports"; export FAKE_PORT
   if [ "$1" = first ]; then # curl is the browser

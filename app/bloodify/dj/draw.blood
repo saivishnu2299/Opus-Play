@@ -509,7 +509,7 @@ fn draw_bend(mut v: ui.View<Msg>, s: State, key: str, c_: dj.Curve, label: str) 
         }
         v.decorative()
     }
-    tip(mut v, label, hot)
+    tip(mut v, s.way(), label, hot)
 }
 
 /// Two decks' tones and levels with the crossfader between them.

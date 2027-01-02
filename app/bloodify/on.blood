@@ -21,7 +21,7 @@ pub fn State.shelve(mut s: State) {
 priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
     // Behind the page that asks for a sign-in nothing opens, by key or menu.
     if (s.who is .Out | .Waiting) && (m is .Go(_) | .NewList | .Palette | .Stage(_) | .Show(_) | .Equalizer | .FilterOpen | .AddFolder | .Toggle | .Next | .Previous | .Mini) { return }
-    if !(m is .Tick | .Nothing | .Moved | .Quiet | .Scroll(_) | .SideScroll(_) | .RightScroll(_) | .WordsScroll { .. } | .WordsFollow(_) | .RollEnd(_) | .Hush(_) | .DragTo { .. } | .RowOver(_) | .DragRoll | .TipOver { .. } | .TipOut(_) | .TipNow(_) | .TipCold(_) | .EdgeOver(_)) {
+    if !(m is .Tick | .Nothing | .Moved | .Quiet | .Scroll(_) | .Roll { .. } | .SideScroll(_) | .RightScroll(_) | .WordsScroll { .. } | .WordsFollow(_) | .RollEnd(_) | .Hush(_) | .DragTo { .. } | .RowOver(_) | .DragRoll | .TipOver { .. } | .TipOut(_) | .TipNow(_) | .TipCold(_) | .EdgeOver(_)) {
         s.stirs += 1
         // Whatever is done, the name of the button has been read; one that was still to show doesn't.
         if !s.tip.label.is_empty() {
@@ -58,6 +58,15 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
             s.roll_on(mut cmds)
             s.scroll_to(s.off() + dy)
         }
+        .Roll { by, x, y } => {
+            s.roll_on(mut cmds)
+            s.rolled_x = x
+            s.rolled_y = y
+            let was = s.off()
+            s.scroll_to(was + by)
+            // At the end of the page nothing moves: the row under the pointer is lit once the wheel rests.
+            if s.off() == was && s.drag is .None { s.lit = s.row_under(x, y) }
+        }
         .RollEnd(k) => if k == s.rolled { s.rolling = false } else { cmds.after(std.time.millis(140), .RollEnd(s.rolled)) }
         .SideScroll(dy) => {
             s.roll_on(mut cmds)
@@ -87,6 +96,10 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
         .LetGo { x, y } => s.let_go(x, y, mut cmds)
         .DragOff => s.drag = .None
         .RightClick { on, x, y } => s.right_click(on, x, y)
+        .Even => {
+            s.even = !s.even
+            s.solo_asks.push(.Even(s.even))
+        }
         .MenuOpen => {
             let at: Spot = if s.cursor is .Some(i) && s.row(i) is .Some(r) && s.sel.contains(r.mark) { .Row(i) } else { .Now }
             if at is .Row(i) { s.right_click(at, s.side_w() + 60.0, s.page().top_of_row(i) - s.off() + 40.0) } else { s.right_click(at, 60.0, s.h - BAR_H) }
@@ -360,6 +373,8 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
             s.palette = .None
             cmds.send(what)
         }
+        // Somebody's link, put where one puts everything.
+        .Query(t) if uri_in(t) is .Some(_) => s.open_link(t, mut cmds)
         .Query(t) => {
             // The results take the page's place as soon as something is written, and give it back.
             if t.is_empty() {
@@ -457,6 +472,8 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
             s.find_more()
         }
         .OwnVisuals => s.wishes.push(.Reveal(""))
+        .OpenLink(t) => s.open_link(t, mut cmds)
+        .TakeLinks => s.wishes.push(.Links)
         .ClearSongs => s.asks.push(.Kept { clear: true })
         .Waited => s.waited()
         .SoloOpen | .SoloClose | .SoloGo | .SoloText(_) | .SoloDeaf | .SoloUse(_) | .SoloRekey | .SoloRemove | .SoloWaited => {}
@@ -1371,6 +1388,27 @@ priv fn State.adder_tick(mut s: State, uri: str, mut cmds: ui.Cmds<Msg>) {
     }
     a.has.insert(uri.clone(), if all { [] } else { [i for i in 0..a.songs.len()] })
     s.adder = .Some(a)
+}
+
+/// What an address or a link of Spotify's points at. Its web pages write `spotify://track/..` too.
+priv fn uri_in(text: str) -> Option<librespot.Uri> { (try librespot.Uri.parse(text.replace("spotify://", "https://open.spotify.com/"))).ok() }
+
+/// Opens the page it points at. Nothing plays by it.
+fn State.open_link(mut s: State, text: str, mut cmds: ui.Cmds<Msg>) {
+    s.asking = false
+    // Until the sign-in is through, no page of Spotify's can be read: it opens then.
+    if !(s.who is .In { .. }) {
+        s.link = text.clone()
+        if s.who is .Guest { s.say("Sign in to Spotify to open this link", .Plain, mut cmds) }
+        return
+    }
+    match uri_in(text) {
+        .Some(u) => if !(u.kind is .Track | .Episode) { s.go(.List(u.text())) } else if s.offline { s.say("No connection to Spotify", .Plain, mut cmds) } else {
+            s.link_from = s.place.key()
+            s.asks.push(.PageOf(u.text()))
+        }
+        .None => s.say("Opus Play can't open this link", .Plain, mut cmds)
+    }
 }
 
 /// `https://open.spotify.com/track/..`

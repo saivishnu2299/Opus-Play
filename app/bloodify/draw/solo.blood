@@ -83,6 +83,8 @@ fn State.solo_on_(mut s: State, m: Msg, mut cmds: ui.Cmds<Msg>) {
 }
 
 fn State.solo_news(mut s: State, state: SoloState, hears: Hears, account: str, mut cmds: ui.Cmds<Msg>) {
+    // Only now can the song begin: it has its whole time from here.
+    if (s.solo.state is .Starting) && (state is .Ready) { s.play.waited = 0 }
     s.solo.state = state.clone()
     s.solo.hears = hears
     if s.solo.open && (hears is .Yes | .No) && (s.solo.settled is .Unknown) {

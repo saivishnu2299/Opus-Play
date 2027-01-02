@@ -9,6 +9,8 @@ pub enum ToSolo {
     Key(str)
     /// Asks macOS whether we may hear Soloist, for the pictures and the equalizer.
     Listen
+    /// Whether it makes every song as loud as the others; from its next start on.
+    Even(bool)
     Off
     /// Removes the key, the pairing and the program.
     Forget
@@ -466,6 +468,7 @@ pub fn solo_on(silent: bool, config: soloist.Config, inbox: std.sync.Channel<ToS
             match move x {
                 .Quit => return
                 .Start => p.s.start()
+                .Even(on) => p.s.even(on)
                 .Key(text) => {
                     let good = p.s.take_key(text) ?? false
                     if good { p.s.start() } else { let _ = news.try_send(.SoloKeyBad) }

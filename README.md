@@ -88,7 +88,7 @@ The [releases of Bloodify](https://github.com/awesamarth/bloodify/releases/lates
 ![A playlist](docs/playlist.jpg)
 
 - Your playlists and folders, Liked Songs, albums, artists and podcasts; Made for you
-- Search from every page, with results as you type, narrowed to songs, artists, albums, playlists or podcasts
+- Search from every page, with results as you type, narrowed to songs, artists, albums, playlists or podcasts; a Spotify link put there opens its page
 - Make, rename, reorder and delete playlists; add and remove songs; drag and drop; undo with ⌘Z
 - Sort a list by its column titles, and find in it
 - A queue you can reorder, repeat, song radio; shuffle for what plays, or set for a single playlist or album

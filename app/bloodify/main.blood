@@ -129,6 +129,7 @@ pub fn run_app(move mode: Mode, each: (u64, State) -> bool) -> u8 needs { libres
         let device = device_name()
         s.device = device.clone()
         // Asked for before anything else, so that it is the first thing the session does.
+        if !s.even { let _ = deck.try_send(.Even(false)) }
         if s.restored() is .Some((uri, ms)) { let _ = deck.try_send(.Prime { uri, ms }) }
         let first = if s.restored() is .Some((uri, _)) { uri } else { "" }
         let t2 = fork { if mode.pretend { pretend_on(library, news) { MacAny.wake() } } else { library_on(mode.config.clone(), first, library, news, deck, { url => if quiet { std.sys.Fs.write_atomic("${d.state}/browse", url) ?? {} } else { MacAny.browse(url) } }) { MacAny.wake() } } }
@@ -317,6 +318,10 @@ priv fn window_loop(
                     s.go(.List(LOCAL))
                     changed = true
                 }
+            } else if what == 44 {
+                let b: [u8; 8192] = [0; 8192]
+                let k = MacWindow.path(mut b)
+                if k > 0 { q.push(.OpenLink(std.text.from_utf8_lossy(b[0..k]))) }
             } else if what >= 20 && what < 50 { menu.push(said(what, value, s)) } else { q.push(said(what, value, s)) }
         }
         while script < mode.script.len() && (std.sys.Clock.now() - began) / 1_000_000 >= mode.script[script].0 {
@@ -401,6 +406,12 @@ priv fn window_loop(
             }
         }
         for gone in look.covers.trim() { let _ = r.with_window(ui.app.MAIN) { mut w => w.release_image(gone) } }
+        // Drawn for other pixels than the window turned out to have, as at the start on a plain screen: it is drawn anew, and
+        // pictures of the wrong size would be made for nothing.
+        if look.k != s.scale * s.zoom {
+            look.covers.want_none()
+            r.invalidate(ui.app.MAIN)
+        }
         // The page's own picture goes before the rest.
         let page = first_of(s.page_cover(look))
         let wants = look.covers.take_wanted()
@@ -418,6 +429,7 @@ priv fn window_loop(
                 .Fullscreen => MacWindow.fullscreen()
                 .Copy(x) => MacWindow.copy_text(x)
                 .Folder => MacWindow.folder()
+                .Links => MacWindow.links()
                 .DragWindow => MacWindow.drag(0)
                 .ZoomWindow => MacWindow.drag(1)
                 .Reveal(x) => MacWindow.reveal(if x.is_empty() { d.visuals } else { x })
