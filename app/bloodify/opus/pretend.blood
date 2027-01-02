@@ -1,7 +1,7 @@
 /// Our window with made-up hours and lines, for pictures: `op-NAME`, and `op-` before any screen of Bloodify's.
 namespace bloodify
 
-pub const OP_PICS: [str; 48] = ["op-devices", "op-devices-night", "op-cast", "op-day-settings", "op-night-settings", "op-night-library", "op-night-menu", "op-night-sound", "op-night-words", "op-eq-save", "op-first-in", "op-home", "op-library", "op-names", "op-album", "op-artist", "op-playlist", "op-liked", "op-search", "op-search-none", "op-asked", "op-new", "op-next", "op-words", "op-sound", "op-room", "op-room-words", "op-night", "op-night-playlist", "op-narrow", "op-small", "op-first", "op-quiet", "op-video", "op-whole", "op-line-up", "op-join", "op-join-small", "op-mix", "op-hand", "op-sample", "op-setup", "op-menu", "op-adder", "op-palette", "op-keys", "op-settings", "op-scrolled"]
+pub const OP_PICS: [str; 49] = ["op-devices", "op-devices-night", "op-cast", "op-day-settings", "op-night-settings", "op-night-library", "op-night-menu", "op-night-sound", "op-night-words", "op-eq-save", "op-first-in", "op-home", "op-library", "op-names", "op-album", "op-artist", "op-playlist", "op-liked", "op-search", "op-search-none", "op-asked", "op-new", "op-next", "op-words", "op-sound", "op-room", "op-room-words", "op-night", "op-night-playlist", "op-narrow", "op-small", "op-first", "op-quiet", "op-video", "op-whole", "op-line-up", "op-join", "op-join-waits", "op-join-small", "op-mix", "op-hand", "op-sample", "op-setup", "op-menu", "op-adder", "op-palette", "op-keys", "op-settings", "op-scrolled"]
 
 /// A line as a song's would be: quiet at first, louder in the middle, and a break.
 fn pretend_line(seed: u64) -> Vec<u8> {
@@ -112,14 +112,14 @@ pub fn State.pretend_ours(mut s: State, name: str) {
             s.h = 620.0
             s.place = .Ours(.Library)
         }
-        "join" | "mix" | "hand" | "sample" | "setup" | "join-small" => {
+        "join" | "mix" | "hand" | "sample" | "setup" | "join-small" | "join-waits" => {
             pretend_dj(mut s, match name { "hand" => "dj-hand", "sample" => "dj-sample", "setup" => "dj-setup", _ => "dj-mix" })
             s.w = 1440.0
             s.h = 900.0
             s.right = .Queue
             s.place = .List("spotify:playlist:p0")
             s.op.rise = if name.starts_with("join") { .Join } else { .Decks }
-            if name == "join" || name == "mix" {
+            if name == "join" || name == "mix" || name == "join-waits" {
                 // Shortly before the other song comes in by itself.
                 let at = s.lib.songs.get(0).ms.to_f64() / 1000.0 - s.dj_fade_s() - 3.2
                 made_deck(mut s, .A, 0, at, 118.0, true)
@@ -129,6 +129,12 @@ pub fn State.pretend_ours(mut s: State, name: str) {
                 s.sift()
             }
             if name == "sample" { s.place = .Ours(.Cuts) }
+            if name == "join-waits" {
+                // The next song gets its sound only when it is its turn.
+                s.solo.on = true
+                s.dj.look[1] = dj.Deck {}
+                s.dj.waves[1] = []
+            }
             if name == "join-small" {
                 s.w = 1000.0
                 s.h = 660.0

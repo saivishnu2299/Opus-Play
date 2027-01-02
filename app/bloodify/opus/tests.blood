@@ -34,3 +34,31 @@ test "a song's line has its loud and quiet parts where they are, however long it
         assert line[2] == 20 && line[SHAPE - 3] == 200
     }
 }
+
+test "closing the sound leaves what was there before it" {
+    let s = pretend_state()
+    s.pretend_op()
+    s.w = 1440.0
+    for first in [Right.None, Right.Now, Right.Queue] {
+        for before in [false, true] {
+            s.right = .None
+            s.panel = false
+            if before { on(mut s, .Show(.Now), mut ui.Cmds.new<Msg>()) }
+            if !(first is .None) && !(s.right == first) { on(mut s, .Show(first), mut ui.Cmds.new<Msg>()) }
+            let song = s.right is .Now || before
+            on(mut s, .Op(.Sound), mut ui.Cmds.new<Msg>())
+            assert s.op.sound && s.right_shows() is .Now
+            on(mut s, .Op(.Sound), mut ui.Cmds.new<Msg>())
+            assert !s.op.sound && (s.right_shows() is .Now) == song
+            // And the X of the song's panel closes that too.
+            if song { on(mut s, .Show(.Now), mut ui.Cmds.new<Msg>()) }
+            assert s.right_shows() is .None
+        }
+    }
+    // Where it has the whole width nothing lies beneath.
+    s.w = 700.0
+    on(mut s, .Op(.Sound), mut ui.Cmds.new<Msg>())
+    assert s.right_shows() is .Now
+    on(mut s, .Op(.Sound), mut ui.Cmds.new<Msg>())
+    assert s.right_shows() is .None
+}

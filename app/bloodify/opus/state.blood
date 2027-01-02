@@ -122,6 +122,8 @@ pub struct Opus {
     pub rise: Rise = .Low
     /// The equalizer stands in the panel.
     pub sound: bool = false
+    /// The song's panel was there when the sound took its place.
+    beneath: bool = false
     pub tones: Tones = Tones {}
     pub cast: Cast = Cast {}
     /// The round's time.

@@ -32,6 +32,7 @@ fn State.op_takes(mut s: State, m: Msg, mut cmds: ui.Cmds<Msg>) -> bool {
             s.op.sound = false
             s.op.rev += 1
             if was && r is .Now {
+                if !s.right_alone() { s.panel = true }
                 s.want_words()
                 return true
             }
@@ -139,10 +140,18 @@ priv fn State.op_do(mut s: State, x: OpMsg, mut cmds: ui.Cmds<Msg>) {
         }
         .Sound => {
             if s.stage { s.happen(.Stage(false), mut cmds) }
-            if s.op.sound && (s.right_shows() is .Now) { s.op.sound = false } else {
+            if s.op.sound && (s.right_shows() is .Now) {
+                // The song's panel is given back if it was there.
+                s.op.sound = false
+                if !s.op.beneath { s.happen(.Show(.Now), mut cmds) }
+            } else {
+                s.op.beneath = match s.right_shows() {
+                    .Now => true
+                    .None => false
+                    _ => s.panel && !s.right_alone()
+                }
                 s.op.sound = true
                 s.right = .Now
-                s.panel = true
                 s.now_alone = true
                 if !s.right_alone() { s.now_alone = false }
             }
