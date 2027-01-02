@@ -164,7 +164,7 @@ pub fn State.pretend_ours(mut s: State, name: str) {
         s.stage = true
         s.awake = name != "room-rest"
         s.stage_words = true
-        s.looks = Looks { at: 0, all: [LookInfo { id: "strings", name: "Strings" }, LookInfo { id: "melt", name: "Melt" }, LookInfo { id: "light-show", name: "Light show" }, LookInfo { id: "tunnel", name: "Tunnel" }, LookInfo { id: "blocks", name: "Blocks" }, LookInfo { id: "minimal", name: "Minimal" }] }
+        s.looks = Looks { at: 0, all: [LookInfo { id: "melt", name: "Melt" }, LookInfo { id: "light-show", name: "Light show" }, LookInfo { id: "tunnel", name: "Tunnel" }, LookInfo { id: "blocks", name: "Blocks" }, LookInfo { id: "minimal", name: "Minimal" }] }
     }
 }
 

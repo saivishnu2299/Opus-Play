@@ -1,195 +1,248 @@
+<img src="docs/icon.png" width="112" alt="Opus Play's icon: half a record in white, then a play sign in black, on blue">
+
 # Opus Play
 
-A Spotify player for the Mac. It plays your Spotify library and the songs on your Mac, and turns into a full-window visualizer, or into two DJ decks.
+Opus Play is a Spotify player for the Mac, made for people who care about their records. It plays your Spotify library and the songs on your Mac. It shows the official music video when you want to watch, and it becomes two DJ decks when you want to mix.
 
-It is written in [Blood](https://blood-lang.org), including the Spotify connection and the Ogg Vorbis decoder. The parts only macOS offers (sound output, Keychain, media keys) are C and Objective-C.
+It is a fork of [Bloodify](https://github.com/awesamarth/bloodify) by Awesamarth, a native player written from scratch in [Blood](https://blood-lang.org). Bloodify is the engine. Opus Play puts its own window on it, and adds the videos and the DJ mode.
 
-Opus Play is a fork of [Bloodify](https://github.com/awesamarth/bloodify) by Awesamarth. It adds music videos with lyrics, a small player, a DJ mode, and [a window of its own](app/bloodify/opus/README.md).
-
-![Home](docs/home.jpg)
+![Home: the records of this week, each as large as it was heard long](docs/home.jpg)
 
 > **Unofficial.** Opus Play is not made by, for or with Spotify. It talks to Spotify the way its own apps do, not through a public interface for players. That may break Spotify's terms, it can stop working any day, and what Spotify does with an account that uses it is up to them. Use it at your own risk.
 
-## The window
+**[The idea](#the-idea)** · **[A look around](#a-look-around)** · **[What you need](#what-you-need)** · **[Build and install](#build-and-install)** · **[Keys](#keys)** · **[Your data](#your-data)** · **[For developers](#for-developers)**
 
-What you keep is light, what you hear is dark. The page is for your records; the panel at the right and the bar at the bottom take the colour of the record that plays. By night the page is dark too: the moon at the top left (**⇧⌘L**) turns it, or Settings has it follow the Mac.
+## The idea
 
-![The library: every record as one line, in the order it came](docs/library.jpg)
+A streaming app has millions of songs to offer, and it is easy to lose sight of the few hundred that are yours. Opus Play begins with those. Five thoughts shaped it, and most of what you see follows from one of them.
 
-- **A song is its line**: how loud it is from beginning to end, drawn from the sound itself the first time all of it is here. Press anywhere in it to go there.
-- **Home** shows the records of your week, each as large as you heard it long, and where you stopped. Opus Play counts that on your Mac, from the first day you use it, and tells nobody.
-- **Library** is your records as one line, in the order they came to you. Pull them larger or smaller, down to names alone.
-- **New to you** brings one song at a time: **K** keeps it, **X** passes it on.
-- **Song, Words, Next and Sound**, the four signs in the bar, open the panel.
-- **Sound** is the equalizer: pull the curve by bass, mids and treble, or draw over its ten bands. Keep it under a name, one for each pair of headphones or each room, and hold *Hold to compare* to hear the song without it. Below stands how the song reaches your ears: what is sent, what changes it, and where it goes.
-- **Devices**, beside the volume, moves the music to a phone, a speaker or another computer that Spotify knows, and back to this Mac.
+**What you keep is light. What you hear is dark.** Your records stand still on a light page. What plays has the colour of its cover, and that changes with every song. You can tell the two apart without reading a word. The icon says the same: half a record that stays, and half that plays.
+
+**Everything has its place.** The list at the left, the page, the panel at the right and the bar at the bottom are where a Spotify user expects them, and they stay there. People find things by remembering where they were, so nothing moves around to make room for something new.
+
+**A song is something you can see.** Every song is drawn as its own line, loud and quiet from beginning to end. [About a quarter of songs are skipped within five seconds](https://musicmachinery.com/2014/05/02/the-skip/), so it helps to see where one is going before you leave it.
+
+**Your time counts, not a chart.** Home grows from what you listened to this week, not from what is popular. The counting happens on your Mac, and nobody else gets to see it.
+
+**Large tools wait until you ask.** DJ mode is one small button until you press it, and one press on *Exit DJ mode* puts it away again.
+
+## A look around
+
+### Home
+
+Home opens with the records of your week, and the longer you heard one, the larger it is. Below them is where you stopped, so that you can go on with an album halfway through. Then come the lists Spotify makes for you.
+
+### Library
+
+![Library: every record as one stripe, in the order it came](docs/library.jpg)
+
+All your records on one shelf, in the order they came to you. Pull the slider to make the covers larger, or to have names alone when you know what you are looking for.
+
+### New to you
+
+![New to you: one song at a time](docs/new-to-you.jpg)
+
+One new song at a time, without a feed. **K** keeps it, **X** passes it on.
+
+### The song that plays
+
+Four signs in the bar open the panel at the right: the song, its words, what comes next, and the sound. The words follow the song. Scroll through them, and click a line to go there.
+
+![The words of a song, beside Home](docs/lyrics.jpg)
+
+### Sound
 
 ![By night, with the equalizer open](docs/night.jpg)
 
-## Music videos
+Pull the curve at the bass, the mids or the treble, or draw across all ten bands. Save it under a name, one for each pair of headphones or each room, and press *Hold to compare* to hear the song without it. Below that you can read how the music reaches your ears: what Spotify sends, what changes it on the way, and where it comes out.
 
-**Song | Video** in the panel shows the official music video in the place of the cover, or over the whole window (**F**). It finds and lines up the video by itself, without an API key. The lyrics follow the video too: below it, or over it like subtitles. This is still an experiment: [how it works, and what it cannot do](app/bloodify/video/README.md).
+### Light and dark
 
-## DJ mode
+The moon at the top left, or **⇧⌘L**, turns the page dark for the evening. In Settings you can have it follow the Mac instead.
 
-Press *DJ* in the bar, or **⌘D**, and the bar rises: two songs on one line, and where they meet. Nothing of it shows before. **D** makes the two decks large, and small again. *Exit DJ mode* at the right of them, or **Esc**, closes it. What plays goes over to them without a gap, and goes on in the player when you leave. It is all inside Opus Play: no other DJ software is needed.
+### Music videos
 
-![The two decks, a playlist with what goes with the song that plays, and what comes next](docs/dj-mix.jpg)
+Press **Video** in the panel, and the official music video takes the place of the cover. **F** lets it fill the window. Opus Play finds the video and lines it up with the song by itself, and the words can run below it or over it like subtitles. This part is still an experiment: [how it works, and what it can't do](app/bloodify/video/README.md).
 
-**Drag a song onto deck A or B**, from your playlists, liked songs, the queue, the search or your cuts. A is the left half of the window, B the right one. On a deck that plays, the new song takes over as soon as it is here. Of an album or playlist the first song goes on the deck and, in Mix, the others follow.
+### DJ mode
 
-- **Mix**, for a party. The next song of the queue lies ready on the other deck, unless you put one there. **N** mixes it in on the beat, with the bass swapped halfway, and at the same tempo if the two are close enough. With *Mix by itself* that happens by itself near the end of each song.
-- **The crossfader.** Move it away from the deck that plays, and the other one comes in on the beat, at the same tempo. It goes only where your hand goes: stop halfway and both play, take it back and the first song is alone again. At the far end the old song stops and the queue goes on. You can also take it out of a mix that runs by itself. Three curves: smooth, straight, and sharp for cuts. With *The fader starts the song* off it starts nothing.
-- **Your songs, below.** Every list shows artist, album, BPM, key, date added and time. Press a column to sort by it. A BPM or key in white goes well with what plays. The playlists on the left can be sorted too, or dragged into your own order.
-- **Next** stands at the right, with the BPM and key of each song. Drag songs into it and within it, remove them, shuffle the rest, or clear it.
-- **Sample**, for listening closely. Pull over the wave to mark a piece, loop it, or chop it onto eight pads. Play it higher or lower without changing its speed, or faster and slower without changing its pitch. *Keep cut* remembers the song and the place, not the sound.
-- **Scratch.** The record can be held, turned and scratched, with the mouse or a controller.
-- **MIDI controllers** work when they are plugged in. The layout of Pioneer DJ's small ones (DDJ-200, 400, FLX4) is built in. Any other one learns: press a name, then move the part that should do it. So far this has been tried with a pretended controller only, not with a real one.
-- **Headphones.** Hear the next song first, on a second output or on one ear.
+![DJ mode as it opens: two songs on one line, and the place where they meet](docs/dj-join.jpg)
 
-| In DJ mode | |
-| --- | --- |
-| S | Mix, or Sample |
-| N | mix the next song in |
-| , . | the crossfader towards A, towards B |
-| Q | show or hide what comes next |
-| L | loop four beats, or the marked piece |
-| [ ] | the loop half as long, twice as long |
-| I O | the piece begins here, ends here |
-| C | chop it onto the pads |
-| 1 to 8 | the pads |
-| K | keep the piece as a cut |
-| ↑ ↓ Return | choose a song below, and set it next or sample it |
-| D | the decks large, or small |
-| Esc | exit DJ mode |
+Press **DJ** in the bar, or **⌘D**. The bar rises and shows two songs on one line, and the place where they meet. That is enough to mix one song into the next.
 
-### Good to know
+![Both decks in full, below a playlist sorted by what goes with the song](docs/dj-mix.jpg)
 
-- **With Soloist**, DJ mode needs System Audio Recording, because the decks play what Opus Play hears of it. It asks the first time.
-- **Mixes of Spotify's songs can be short.** Spotify sends one song at a time, and Soloist no faster than it plays. So the next song begins about a second after you ask for it, and the two overlap only as long as the old one still has sound in hand: a moment early in a song, a few seconds later on. 8, 16 or 32 beats is the most a mix takes. Songs from your Mac are there as a whole, and mix at full length.
-- **BPM and key come from Spotify.** For your own files Opus Play finds the BPM itself, but not the key. Where nobody knows, there is a dash.
-- **Nothing is recorded.** The decks keep about a minute and a half of each of Spotify's songs in memory, never on the disk, and it is gone when you leave.
+**D** opens both decks in full, with a crossfader, loops, an equalizer for each side, and a sampler with eight pads. What plays goes over to the decks without a gap, and goes on in the player when you leave.
 
-## What you need
+Every list shows the tempo and key of its songs there, and can be sorted by what goes well with the one that plays. MIDI controllers work too. [The DJ mode in full](docs/dj-mode.md) explains all of it, with its keys and its limits.
 
-- A Mac with Apple silicon (M1 or later). It does not run on Intel Macs.
-- macOS 15 or later. It has only been tried on macOS 27.
-- Spotify Premium for Spotify's songs. Songs on your Mac play without an account.
+### Visuals
 
-### Some accounts cannot play
+![The whole window as a visual, with the words of the song over it](docs/visualizer.jpg)
 
-Spotify is closing the way Opus Play gets songs, account by account. Every player built on librespot has [the same problem](https://github.com/librespot-org/librespot/issues/1649). On an account it has reached, you can sign in and see your library, but Spotify's songs don't play, even with Premium. It isn't a ban, and Spotify's own apps keep working.
+**V** turns the whole window into a picture that moves with the music. There are five, and you can write your own: each is one small text file. They contain fast, flashing light.
 
-Opus Play finds out as you sign in, says so, and offers another way: **Settings › Soloist**. Songs then play through [Spotify Soloist](https://developer.spotify.com/documentation/soloist), a small helper from Spotify that runs in the background, while you stay in Opus Play. You set it up once:
-
-1. Make a free key on [Spotify's page](https://developer.spotify.com/dashboard/soloist) and copy it. Opus Play takes it from the clipboard as you come back, or you paste it. It stays in your Keychain.
-2. Opus Play downloads Soloist from Spotify.
-3. Choose "Opus Play on …", with the name of your Mac, once among the devices in Spotify, in the app or the web player.
-4. Allow System Audio Recording, if you want the visualizers, the equalizer and the [DJ mode](#dj-mode). Only Soloist is heard, and nothing is recorded.
-
-It needs Premium, takes some more memory, and Spotify may refuse single accounts there too.
-
-## Install
-
-There is no download of Opus Play yet: you [build it yourself](#build-it), which takes one command. Then:
-
-1. Open `out/Opus Play.app`, or drag it to Applications first.
-2. Click **Sign in with Spotify**. The sign-in happens in your browser, on Spotify's own page.
-
-macOS lets only the build that saved the sign-in read it, so after each new build it asks for the Keychain again. With a free Apple Development certificate it stops asking: make one in **Xcode › Settings › Accounts › Manage Certificates**, build again, and choose **Always Allow** one last time. [sign.sh](sign.sh) tells more.
-
-The [releases of Bloodify](https://github.com/awesamarth/bloodify/releases/latest) are the original app, without what Opus Play adds.
-
-## What it does
+### And the rest of a Spotify player
 
 ![A playlist](docs/playlist.jpg)
 
-- Your playlists and folders, Liked Songs, albums, artists and podcasts; Made for you
-- Search from every page, with results as you type, narrowed to songs, artists, albums, playlists or podcasts; a Spotify link put there opens its page
-- Make, rename, reorder and delete playlists; add and remove songs; drag and drop; undo with ⌘Z
-- Sort a list by its column titles, and find in it
-- A queue you can reorder, repeat, song radio; shuffle for what plays, or set for a single playlist or album
-- Lyrics that follow the song, when Spotify has them; scroll through them, click a line to go there
-- A mini player that stays above other windows, as small or as large as you pull it: the cover with its song, only the cover, or the video
-- A ten-band equalizer with presets and your own profiles
-- Songs from folders on your Mac: MP3, AAC, ALAC, FLAC, WAV, AIFF
-- Media keys and Now Playing in Control Center
-- Five visuals that follow the music, and your own: each is one small text file. They contain fast, flashing light
+- **Your music:** playlists and folders, Liked Songs, albums, artists, podcasts
+- **Search** from every page, with results as you type. A Spotify link pasted there opens its page
+- **Playlists** you can make, rename, reorder and delete, with drag and drop, and undo with **⌘Z**
+- **The queue**, in any order you like, with shuffle, repeat and song radio
+- **Other devices:** move the music to a phone, a speaker or another computer, and back
+- **The small player**, which stays above other windows: the cover with its song, the cover alone, or the video
+- **Songs on your Mac:** MP3, AAC, ALAC, FLAC, WAV and AIFF, from the folders you choose
+- **Media keys**, and Now Playing in Control Center
 
-On another device the equalizer, the visualizers and DJ mode rest: they work with what plays on this Mac. It has no offline downloads. Songs you heard are kept on the disk as Spotify sent them, at most 500 MB, but playing them still needs a connection.
-
-![The visualizer](docs/visualizer.jpg)
-
-![Lyrics](docs/lyrics.jpg)
+Two limits to know about: there are no offline downloads, and while the music plays on another device the equalizer, the visuals and DJ mode rest, because they work with the sound on this Mac.
 
 The library in these pictures is made up.
 
+## What you need
+
+- A Mac with Apple silicon (M1 or later). Intel Macs won't do.
+- macOS 15 or later. So far it has only been tried on macOS 27.
+- Spotify Premium for Spotify's songs. The songs on your Mac play without any account.
+
+### If Spotify's songs stay silent
+
+Spotify is closing the way Opus Play gets its songs, account by account, and [every player built on librespot is affected](https://github.com/librespot-org/librespot/issues/1649). On such an account you can sign in and see your library, but the songs don't play, even with Premium. It isn't a ban, and Spotify's own apps keep working.
+
+Opus Play notices when you sign in, tells you, and offers another way: [Spotify Soloist](https://developer.spotify.com/documentation/soloist), a small helper from Spotify that plays in the background while you stay in Opus Play. You set it up once, under **Settings › Soloist**:
+
+1. Make a free key on [Spotify's page](https://developer.spotify.com/dashboard/soloist) and copy it. Opus Play takes it from the clipboard when you come back, or you paste it. It stays in your Keychain.
+2. Opus Play downloads Soloist from Spotify.
+3. In Spotify's app or web player, choose "Opus Play on …", with the name of your Mac, once among the devices.
+4. Allow System Audio Recording if you want the visuals, the equalizer and DJ mode. Only Soloist is heard, and nothing is recorded.
+
+Soloist needs Premium and takes some more memory, and Spotify may refuse single accounts there too.
+
+## Build and install
+
+There is no download yet, so you build it yourself. You need Xcode and [Blood](https://blood-lang.org) 0.0.23.
+
+```bash
+git clone https://github.com/saivishnu2299/Opus-Play.git
+cd Opus-Play
+app/bloodify/build.sh
+open "out/Opus Play.app"
+```
+
+Press **Sign in**. That happens in your browser, on Spotify's own page. To keep the app, drag it from `out` to Applications.
+
+If Opus Play is open while you build, the new one waits beside it. Close Opus Play, then run `app/bloodify/build.sh swap`.
+
+**If macOS asks for the Keychain after every build:** it lets only the build that saved the sign-in read it. A free Apple Development certificate ends that. Make one in **Xcode › Settings › Accounts › Manage Certificates**, build again, and choose **Always Allow** one last time. [sign.sh](sign.sh) tells more.
+
 ## Keys
+
+**⌘K** finds every command and every playlist, and **?** shows all the keys, so these few are enough to begin with:
 
 | | |
 | --- | --- |
 | Space | play and pause |
 | ⌘ ← ⌘ → | the song before, the next song |
+| ⌘ L | search |
+| P L Q E | song, words, next, sound |
+| V | visuals, and back |
+| ⌘ D | DJ mode, and back |
+
+<details>
+<summary><b>All the other keys</b></summary>
+
+| | |
+| --- | --- |
 | ← → | 5 seconds back, 5 on |
 | ⌘ ↑ ⌘ ↓ | louder, quieter |
-| ⌘ K | every command, every playlist |
-| ⌘ L or / | search |
-| ⌘ F | find in this list |
-| V | the visualizer, and back |
-| D | raise the bar, then the decks; they have [keys of their own](#dj-mode) |
-| P L Q E | song, words, next, sound |
-| F | the video on the whole window |
-| K X | on New to you: keep, pass |
 | S R M | shuffle, repeat, mute |
-| ⇧ ⌘ M | the mini player, and back |
+| / | search, like ⌘ L |
+| ⌘ F | find in this list |
+| ↑ ↓ | choose a song in the list; ⌥ J opens its menu |
 | A | add the song to a playlist |
 | ⌘ N | new playlist |
+| K X | on New to you: keep, pass |
+| F | the video on the whole window |
+| ⇧ ⌘ M | the small player, and back |
+| ⇧ ⌘ L | light, dark |
 | ⌘ [ ⌘ ] | back, forward; the side buttons of a mouse too |
 | ⌘ Z ⇧ ⌘ Z | undo, redo |
 | ⌘ 1 ⌘ 3 ⌘ 4 | Home, Liked Songs, On This Mac |
 | ⌘ + ⌘ − ⌘ 0 | larger, smaller, as it was |
 | ⌃ ⌘ F | full screen |
-| ? | all keys |
 
-## What is kept, and where
+DJ mode has [keys of its own](docs/dj-mode.md#keys).
 
-Inside, some things keep the old name, Bloodify, so that an older sign-in and settings are found again.
+</details>
 
-- The sign-in is in your Keychain, as "Bloodify". Your password never reaches the app.
-- Settings, your library's last state, and the DJ mode's cuts and what a controller learned: `~/Library/Application Support/Bloodify`
-- Covers and heard songs: `~/Library/Caches/Bloodify`
+## Your data
 
-Video mode, once you turn it on, asks YouTube, SponsorBlock and at times Wikidata, and keeps the matches in `videos.json` beside the settings. [What it tells them](app/bloodify/video/README.md#what-leaves-the-mac).
+Your password never reaches the app, and what you listened to is counted on your Mac only. Inside, some things still carry the name Bloodify, so that an older sign-in and settings are found again.
 
-To remove everything: sign out in Settings, delete the app and those two folders.
+| What | Where |
+| --- | --- |
+| The sign-in | your Keychain, as "Bloodify" |
+| Settings, what you heard, your sound profiles, your cuts | `~/Library/Application Support/Bloodify` |
+| Covers, and heard songs as Spotify sent them (500 MB at most) | `~/Library/Caches/Bloodify` |
 
-## Numbers
+Videos are the one part that asks others: YouTube, SponsorBlock and at times Wikidata, and only once you turn them on. [What it tells them](app/bloodify/video/README.md#what-leaves-the-mac).
 
-Measured on a MacBook Air with an M4 and macOS 27, in a real window that lay hidden behind the desktop, against a pretended Spotify on the same Mac.
+To remove everything, sign out in Settings, then delete the app and those two folders.
+
+## For developers
+
+Nearly all of it is [Blood](https://blood-lang.org), including the Spotify connection and the Ogg Vorbis decoder. C and Objective-C do only what macOS offers nowhere else: sound output, the Keychain, media keys. Each part is a package with a README of its own.
+
+| | |
+| --- | --- |
+| [`app/bloodify`](app/bloodify/README.md) | the app: its threads, its state, its tests |
+| [`app/bloodify/opus`](app/bloodify/opus/README.md) | Opus Play's window, in files of its own |
+| [`app/bloodify/video`](app/bloodify/video/README.md) | finding the music videos and lining them up |
+| [`dj`](dj/README.md) | the two decks |
+| [`librespot`](librespot/README.md) | the connection to Spotify |
+| [`soloist`](soloist/README.md) | the other way to play, through Spotify's helper |
+| [`sound`](sound/README.md) | speaker, equalizer, files on the Mac |
+| [`vorbis`](vorbis/README.md) | the decoder |
+| [`visuals`](visuals/README.md) | the visuals, and how to write one |
+
+### Check a change
+
+```bash
+blood test bloodify          # the small tests, under a minute
+app/bloodify/check.sh        # everything, in the real app with real clicks, against a pretended Spotify
+app/bloodify/release.sh      # packs the app into out/release
+```
+
+The check needs `ffmpeg`, and a folder without spaces in its path. With ffmpeg 8.1 two of the `sound` tests fail, because it writes their files differently from what they expect.
+
+### Stay close to Bloodify
+
+Bloodify moves fast, and Opus Play takes in what is new there. That is why our parts lie in files of their own, and why Bloodify's names and folders stay as they are. A new clone needs Bloodify as its `upstream`:
+
+```bash
+git remote add upstream https://github.com/awesamarth/bloodify.git
+```
+
+Its updates are merged on a separate branch first, and go into `main` once `check.sh` passes. [The steps](dj/README.md#keeping-up-with-bloodify).
+
+### Numbers
+
+Measured on a MacBook Air with an M4 and macOS 27, in a real window hidden behind the desktop, against a pretended Spotify on the same Mac.
 
 | | |
 | --- | --- |
 | Start until the window is there | 0.1 to 0.2 s |
-| Processor while playing, without the visualizer | about 1 % of one core |
+| Processor while playing, without visuals | about 1 % of one core |
 | Scrolling 10,000 songs at 120 pictures a second | about a third of one core |
 | Sorting 10,000 songs | under 5 ms |
 | Memory, window of 1662 × 961 on a screen with one pixel to a point | 50 to 60 MB |
 | Memory on a Retina screen, window of 1430 × 860 | about 75 MB |
-| Size of the app | 8 MB |
+| Size of the app | about 10 MB |
 
-The visualizer needs more of everything; how much depends on the visual and the size of the window.
-
-## Build it
-
-You need Xcode and Blood 0.0.23 ([how to install Blood](https://blood-lang.org)).
-
-    app/bloodify/build.sh          # makes out/Opus Play.app
-    app/bloodify/release.sh        # packs it into out/release
-
-[app/bloodify](app/bloodify/README.md) tells how the app is put together. The parts are packages of their own: [librespot](librespot/README.md) (Spotify), [vorbis](vorbis/README.md) (the decoder), [sound](sound/README.md) (speaker, equalizer, files on the Mac), [dj](dj/README.md) (the two decks) and [visuals](visuals/README.md).
+Visuals need more of everything; how much depends on the visual and the size of the window.
 
 ## Licence and thanks
 
-MIT, see [LICENSE](LICENSE). Opus Play is built on [Bloodify](https://github.com/awesamarth/bloodify) by Awesamarth and those who helped with it. The Spotify part is a rewrite of [librespot](https://github.com/librespot-org/librespot) and learned from [Spotifast](https://github.com/crmne/spotifast), [Psst](https://github.com/jpochyla/psst) and [SpotifyScraper](https://github.com/AliAkhtari78/SpotifyScraper). [NOTICE](NOTICE) names everything it is built from.
+MIT, see [LICENSE](LICENSE). Opus Play is built on [Bloodify](https://github.com/awesamarth/bloodify) by Awesamarth and those who helped with it; its [releases](https://github.com/awesamarth/bloodify/releases/latest) are the original app. The Spotify part is a rewrite of [librespot](https://github.com/librespot-org/librespot) and learned from [Spotifast](https://github.com/crmne/spotifast), [Psst](https://github.com/jpochyla/psst) and [SpotifyScraper](https://github.com/AliAkhtari78/SpotifyScraper). [NOTICE](NOTICE) names everything it is built from.
 
 Spotify is a trademark of Spotify AB.
