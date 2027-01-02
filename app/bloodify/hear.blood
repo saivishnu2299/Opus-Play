@@ -108,8 +108,12 @@ priv fn State.learn(mut s: State, move n: News, mut cmds: ui.Cmds<Msg>) {
             } else { s.say(why, .Grave, mut cmds) }
         }
         .Home { recent, shelves } => {
-            s.recent = without_liked(recent)
-            s.home = [Shelf { name: x.name.clone(), cards: without_liked(x.cards) } for x in shelves]
+            // It comes in pieces, and a piece may fail: what is there from last time stays until its own new one is here.
+            if s.recent.is_empty() || recent.any({ c => c.uri != LIKED }) { s.recent = without_liked(recent) }
+            for x in shelves {
+                let new = Shelf { name: x.name.clone(), cards: without_liked(x.cards) }
+                if s.home.find_index({ o => o.name == x.name }) is .Some(i) { s.home[i] = new } else { s.home.push(new) }
+            }
         }
         .Found { text, from, songs: xs, shelves, more, trouble } => {
             let asked = s.query.trim()

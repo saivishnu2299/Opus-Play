@@ -541,3 +541,16 @@ test "a link of Spotify's waits for the sign-in, then opens its page; a song's o
     on(mut s, .Query("spotify link"), mut cmds)
     assert s.place is .Search
 }
+
+priv fn shelf_of(name: str, uri: str) -> Shelf { Shelf { name: name.clone(), cards: [Card { uri: uri.clone(), name: "" }] } }
+
+test "Home keeps what it showed last time until each new piece is there" {
+    let s = State {}
+    let cmds = ui.Cmds.new<Msg>()
+    s.recent = [Card { uri: "spotify:album:old", name: "" }]
+    s.home = [shelf_of("Made for you", "spotify:playlist:old"), shelf_of("New releases", "spotify:album:old")]
+    s.news(.Home { recent: [Card { uri: LIKED, name: "" }], shelves: [] }, mut cmds)
+    assert s.recent.len() == 1 && s.home.len() == 2
+    s.news(.Home { recent: [Card { uri: "spotify:album:new", name: "" }], shelves: [shelf_of("Made for you", "spotify:playlist:new")] }, mut cmds)
+    assert s.recent[0].uri == "spotify:album:new" && s.home[0].cards[0].uri == "spotify:playlist:new" && s.home[1].cards[0].uri == "spotify:album:old"
+}
