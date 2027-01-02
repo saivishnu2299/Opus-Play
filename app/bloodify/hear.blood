@@ -108,6 +108,7 @@ priv fn State.learn(mut s: State, move n: News, mut cmds: ui.Cmds<Msg>) {
             } else { s.say(why, .Grave, mut cmds) }
         }
         .Home { recent, shelves } => {
+            s.op.rev += 1
             // It comes in pieces, and a piece may fail: what is there from last time stays until its own new one is here.
             if s.recent.is_empty() || recent.any({ c => c.uri != LIKED }) { s.recent = without_liked(recent) }
             for x in shelves {

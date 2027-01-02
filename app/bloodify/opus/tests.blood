@@ -62,3 +62,14 @@ test "closing the sound leaves what was there before it" {
     on(mut s, .Op(.Sound), mut ui.Cmds.new<Msg>())
     assert s.right_shows() is .None
 }
+
+test "Home's own shelves follow Spotify's, also when as many come as were there" {
+    let s = State {}
+    s.op.on = true
+    s.recent = [Card { uri: "spotify:album:old", name: "" }]
+    s.op_shelve()
+    assert s.op.made.week[0].album == "spotify:album:old"
+    s.news(.Home { recent: [Card { uri: "spotify:album:new", name: "" }], shelves: [] }, mut ui.Cmds.new<Msg>())
+    s.op_shelve()
+    assert s.op.made.week[0].album == "spotify:album:new"
+}
