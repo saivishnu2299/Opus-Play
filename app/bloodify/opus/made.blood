@@ -1,0 +1,275 @@
+/// What the pages of our window show, worked out from the library and from what was heard. It is made once for each state of
+/// these and then only looked at: a page is asked many times a second where its parts stand.
+namespace bloodify
+
+/// A song that is new to the person, and where it comes from.
+pub struct FreshSong { pub song: u32, pub why: str = "", pub tab: u64 = 2 }
+/// Something of the person's own that was searched for. `song` for a song; `at_ms` where its words were found.
+pub struct OwnHit { pub uri: str = "", pub name: str = "", pub by: str = "", pub cover: str = "", pub song: Option<u32> = .None, pub at_ms: Option<u64> = .None }
+/// The words of a song that was heard since the app began. They are only kept in memory.
+pub struct Sung { pub song: u32, pub verses: Vec<Verse> = [] }
+
+pub struct Made {
+    priv of: u64 = 0
+    pub week: Vec<HeardDay> = []
+    /// Nothing is known of this week: these are the last lists that were opened.
+    pub recent: bool = false
+    pub stops: Vec<Stop> = []
+    pub long: Vec<Card> = []
+    /// The library's things of one kind, in the order that shows, and the years they part into.
+    pub shelf: Vec<u64> = []
+    pub years: Vec<(i64, u64, u64)> = []
+    pub records: u64 = 0
+    pub fresh: Vec<FreshSong> = []
+    pub own: Vec<OwnHit> = []
+    pub sung: Vec<OwnHit> = []
+}
+
+fn State.kept_records(s: State) -> u64 { s.op.made.records }
+fn State.big_covers(s: State) -> Vec<HeardDay> { s.op.made.week.clone() }
+fn State.stops_here(s: State) -> Vec<Stop> { s.op.made.stops.clone() }
+fn State.long_ago(s: State) -> Vec<Card> { s.op.made.long.clone() }
+fn State.own_found(s: State) -> Vec<OwnHit> { s.op.made.own.clone() }
+
+/// Makes all of it anew where something has changed.
+fn State.op_shelve(mut s: State) {
+    if !s.op.on { return }
+    s.keep_words()
+    let seed: u64 = match s.place { .Search => 1, .Ours(.Fresh) => 2, _ => 0 }
+    let text = if s.place is .Search { s.query.trim() } else { "" }
+    let n: u64 = text.len()
+    for i in 0..text.len() { n = (n * 31 + text.byte(i).to_u64()) % 1_000_003 }
+    let key = stamp([s.lib.rev, s.op.rev, s.browse_rev, seed, n, s.home.len(), s.recent.len(), (s.today_ms / DAY_MS).to_u64(), s.op.sung.len(), s.queue.key]) | 1
+    if key == s.op.made.of { return }
+    let m = Made { of: key }
+    s.make_home(mut m)
+    s.make_library(mut m)
+    s.make_fresh(mut m)
+    if seed == 1 && n > 0 { s.make_own(mut m, text) }
+    s.op.made = m
+    if seed == 2 { s.ask_fresh() }
+}
+
+priv fn State.make_home(s: State, mut m: Made) {
+    m.week = s.op.heard.week(s.today_ms)
+    m.week.truncate(5)
+    if m.week.len() < 3 {
+        m.week = []
+        m.recent = true
+        for c in s.recent { if m.week.len() < 5 && !m.week.any({ x => x.album == c.uri }) { m.week.push(HeardDay { day: 0, album: c.uri.clone(), name: c.name.clone(), artist: c.by.clone(), cover: c.cover.clone() }) } }
+    }
+    for x in s.op.heard.stops { if m.stops.len() < 3 && x.left > 0 && x.list != s.queue.from { m.stops.push(x.clone()) } }
+    let all: Vec<(u64, i64, u64)> = []
+    for i in 0..s.lib.side.len() {
+        let x = s.lib.side[i]
+        if !(sort_of(x.uri) is .Album) || x.folder { continue }
+        let at = s.heard_last(x)
+        if at > 0 && s.today_ms - at > 90 * DAY_MS { all.push((s.op.heard.ms(x.uri), at, i)) }
+    }
+    all.sort_by { a, b => if a.0 == b.0 { a.1.cmp(b.1) } else { b.0.cmp(a.0) } }
+    for (_, _, i) in all { if m.long.len() < 8 {
+        let x = s.lib.side[i]
+        m.long.push(Card { uri: x.uri.clone(), name: x.name.clone(), by: x.by.clone(), cover: x.cover.clone() })
+    } }
+}
+
+priv fn is_kind(x: Side, k: Kind) -> bool {
+    if x.folder { return false }
+    match sort_of(x.uri) {
+        .Album => k is .Albums
+        .Artist => k is .Artists
+        .Show => k is .Podcasts
+        _ => k is .Playlists
+    }
+}
+
+priv fn State.make_library(s: State, mut m: Made) {
+    for x in s.lib.side { if is_kind(x, .Albums) { m.records += 1 } }
+    let all: Vec<(u64, u64, i64, str)> = []
+    for i in 0..s.lib.side.len() {
+        let x = s.lib.side[i]
+        if !is_kind(x, s.op.kind) { continue }
+        let (n, word_): (i64, str) = match s.op.by {
+            .Came => (x.added_ms, "")
+            .Heard => (s.heard_last(x), "")
+            .Hours => (s.op.heard.ms(x.uri).to_i64(), "")
+            .Name => (0, std.text.lower(x.name))
+            .Artist => (0, std.text.lower("${x.by} ${x.name}"))
+        }
+        all.push((i, all.len(), n, word_))
+    }
+    all.sort_by { a, b => if a.2 != b.2 { b.2.cmp(a.2) } else if a.3 != b.3 { a.3.cmp(b.3) } else { a.1.cmp(b.1) } }
+    let years = s.by_years()
+    for (i, _, n, _) in all {
+        let y: i64 = if years && n > 0 { year_of(n) } else { 0 }
+        let k = m.years.len()
+        if k == 0 || m.years[k - 1].0 != y { m.years.push((y, m.shelf.len(), m.shelf.len())) }
+        m.shelf.push(i)
+        let last = m.years.len() - 1
+        m.years[last] = (m.years[last].0, m.years[last].1, m.shelf.len())
+    }
+}
+/// Whether the library's page goes year by year.
+fn State.by_years(s: State) -> bool { (s.op.kind is .Albums) && (s.op.by is .Came) }
+fn State.by_names(s: State) -> bool { s.op.size < 0.06 }
+
+fn State.library_cells(s: State) -> (u64, f32) { op_cells(s.inner_w(), 60.0 + 133.0 * s.op.size) }
+fn State.library_hero(s: State) -> f32 { if s.by_years() && !s.op.made.shelf.is_empty() { 268.0 } else { 76.0 } }
+fn State.library_bits(s: State, mut out: Vec<(Bit, f32)>) {
+    let (n, size) = s.library_cells()
+    if s.op.made.shelf.is_empty() {
+        out.push((.Year { year: 0, from: 0, to: 0 }, 104.0))
+        out.push((.None(if s.lib.side.is_empty() { "Your library is on its way" } else { "Nothing of this kind in your library yet" }), 120.0))
+        return
+    }
+    for (year, from, to) in s.op.made.years {
+        out.push((.Year { year, from, to }, 104.0))
+        if s.by_names() {
+            out.push((.Titles, 30.0))
+            for i in from..to { out.push((.Name(i), 28.0)) }
+        } else {
+            let i = from
+            while i < to {
+                out.push((.Covers(i, std.num.min(i + n, to)), size + UNDER_COVER))
+                i += n
+            }
+        }
+        out.push((.None(""), 24.0))
+    }
+}
+
+// What is new
+
+/// Lists of Spotify's that bring what the person doesn't know: 1 on a Friday, 2 made for them.
+priv fn fresh_of(name: str) -> u64 { if name == "Release Radar" || name.starts_with("New Music Friday") { 1 } else if name == "Discover Weekly" || name.starts_with("Daily Mix") { 2 } else { 0 } }
+
+priv fn State.fresh_lists(s: State) -> Vec<(str, str, u64)> {
+    let out: Vec<(str, str, u64)> = []
+    let mixes: u64 = 0
+    for h in s.home { for c in h.cards {
+        let k = fresh_of(c.name)
+        if k == 0 || out.any({ x => x.0 == c.uri }) { continue }
+        if c.name.starts_with("Daily Mix") {
+            mixes += 1
+            if mixes > 2 { continue }
+        }
+        out.push((c.uri.clone(), c.name.clone(), k))
+    } }
+    for x in s.lib.side {
+        let k = fresh_of(x.name)
+        if k > 0 && !x.mine && !out.any({ y => y.0 == x.uri }) { out.push((x.uri.clone(), x.name.clone(), k)) }
+    }
+    out.sort_by { a, b => a.2.cmp(b.2) }
+    out
+}
+
+priv fn State.make_fresh(s: State, mut m: Made) {
+    let seen: Set<u32> = Set.new()
+    let follows: Set<str> = Set.new()
+    for x in s.lib.side { if sort_of(x.uri) is .Artist { follows.insert(x.uri.clone()) } }
+    let lists = s.fresh_lists()
+    if !s.op.radio.is_empty() {
+        let of = s.op.radio.replace("bloodify:radio:", "")
+        let name = if s.lib.songs.find(of) is .Some(n) { s.lib.songs.get(n).name.clone() } else { "this song" }
+        lists.push((s.op.radio.clone(), "song radio for $name", 3))
+    }
+    for (uri, name, tab) in lists {
+        let .Some(l) = s.lib.list(uri) else { continue }
+        for r in l.rows {
+            let x = s.lib.songs.get(r.song)
+            if s.lib.liked.contains(r.song) || s.op.passed.contains(x.uri) || !x.blocked.is_empty() || s.op.heard.ms(x.uri) > 60_000 && s.play.song != .Some(r.song) { continue }
+            if !seen.insert(r.song) { continue }
+            let why = "From $name"
+            for a in x.by_uris {
+                let ms = s.op.heard.ms(a)
+                if follows.contains(a) { why = if tab == 1 { "New, and you follow them" } else { "You follow them" } } else if ms > 1_800_000 { why = "You heard ${hours_of(ms)} of ${x.by}" }
+            }
+            m.fresh.push(FreshSong { song: r.song, why, tab })
+        }
+    }
+}
+/// What the open tab shows: 0 all of it.
+fn State.fresh_all(s: State) -> Vec<FreshSong> { [x.clone() for x in s.op.made.fresh if s.op.tab == 0 || x.tab == s.op.tab] }
+fn State.fresh_count(s: State, tab: u64) -> u64 {
+    let n: u64 = 0
+    for x in s.op.made.fresh { if tab == 0 || x.tab == tab { n += 1 } }
+    n
+}
+/// Asks for the lists that the page is made of, each one once.
+fn State.ask_fresh(mut s: State) {
+    let all = [x.0.clone() for x in s.fresh_lists()]
+    for uri in move all { if s.op.fetched.insert(uri.clone()) { s.asks.push(.List(uri)) } }
+    // The radio of what plays: of the song that did when the page was opened.
+    if s.song_now() is .Some(x) && x.uri.starts_with("spotify:track:") && (s.op.radio.is_empty() || s.op.tab == 3 && s.queue.from != Ours.Fresh.key()) {
+        let uri = "bloodify:radio:${x.uri}"
+        if s.op.radio != uri {
+            s.op.radio = uri.clone()
+            s.op.rev += 1
+            if s.op.fetched.insert(uri.clone()) { s.asks.push(.List(uri)) }
+        }
+    }
+}
+fn State.fresh_bits(s: State, mut out: Vec<(Bit, f32)>) {
+    let n = s.fresh_count(s.op.tab)
+    if n == 0 {
+        let words: str = if s.who is .Guest { "With Spotify there is new music here every Friday" } else if s.offline { "You are offline. New music comes with the connection." } else if s.op.tab == 3 && s.op.radio.is_empty() { "Play a song, and this fills with songs like it" } else if s.fresh_lists().any({ x => s.lib.list(x.0).is_none() }) { "On its way" } else { "You have been through all of it. More comes on Friday." }
+        out.push((.None(words), 160.0))
+        return
+    }
+    out.push((.Big, 312.0))
+    for i in 1..n { out.push((.Fresh(i), 57.0)) }
+}
+
+// The person's own music, searched
+
+/// Remembers the words of what is heard, for the search.
+priv fn State.keep_words(mut s: State) {
+    let .Some(n) = s.words_of else { return }
+    let verses: Vec<Verse> = match s.words { .Timed(vs) => vs.clone(), _ => return }
+    if s.op.sung.any({ x => x.song == n }) { return }
+    s.op.sung.push(Sung { song: n, verses })
+    if s.op.sung.len() > 300 { s.op.sung.drop_front(1) }
+}
+
+priv fn holds(text: str, words: Vec<str>) -> bool {
+    let low = std.text.lower(text)
+    for w in words { if !low.contains(w) { return false } }
+    true
+}
+/// How well a name fits what was written: 0 is the same.
+priv fn fits_name(all: str, name: str, more: u64) -> u64 {
+    let low = std.text.lower(name)
+    (if low == all { 0u64 } else if low.starts_with(all) { 2 } else if low.contains(" $all") { 4 } else { 6 }) + more
+}
+priv fn State.make_own(s: State, mut m: Made, text: str) {
+    let all = std.text.lower(text)
+    let words = [std.text.lower(w) for w in text.split(" ") if !w.is_empty()]
+    if words.is_empty() { return }
+    let hits: Vec<(u64, u64, OwnHit)> = []
+    for x in s.lib.side {
+        if x.folder || !holds("${x.name} ${x.by}", words) { continue }
+        hits.push((fits_name(all, x.name, if holds(x.name, words) { 0 } else { 6 }), hits.len(), OwnHit { uri: x.uri.clone(), name: x.name.clone(), by: x.by.clone(), cover: x.cover.clone() }))
+    }
+    if s.lib.list(LIKED) is .Some(l) {
+        let found: u64 = 0
+        for r in l.rows {
+            let x = s.lib.songs.get(r.song)
+            if !holds(x.name, words) { continue }
+            hits.push((fits_name(all, x.name, 1), hits.len(), OwnHit { uri: x.uri.clone(), name: x.name.clone(), by: x.by.clone(), cover: x.cover.clone(), song: .Some(r.song) }))
+            found += 1
+            if found == 40 { break }
+        }
+    }
+    hits.sort_by { a, b => if a.0 != b.0 { a.0.cmp(b.0) } else { a.1.cmp(b.1) } }
+    for (_, _, h) in hits { if m.own.len() < 5 { m.own.push(h.clone()) } }
+    if all.len() >= 3 { for x in s.op.sung {
+        let .Some(i) = x.verses.find_index({ w => std.text.lower(w.words).contains(all) }) else { continue }
+        let n = s.lib.songs.get(x.song)
+        if m.sung.len() < 40 { m.sung.push(OwnHit { uri: n.uri.clone(), name: x.verses[i].words.clone(), by: "Sung in ${n.name} at ${clock(x.verses[i].ms)}", cover: n.cover.clone(), song: .Some(x.song), at_ms: .Some(x.verses[i].ms) }) }
+    } }
+    // One line of a song among the first hits.
+    if !m.sung.is_empty() && !m.own.is_empty() {
+        if m.own.len() == 5 { m.own.truncate(4) }
+        m.own.insert(1, m.sung[0].clone()) ?? {}
+    }
+}

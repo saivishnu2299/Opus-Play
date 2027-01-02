@@ -7,10 +7,12 @@ pub enum Place {
     Home, Search, List(str), Settings, Equalizer
     /// All of one shelf of a list's page: an artist's albums, say.
     Shelf { of: str, name: str }
+    /// The pages that only Opus Play has.
+    Ours(Ours)
 }
 
 pub fn Place.key(p: Place) -> str {
-    match p { .Home => "home", .Search => "search", .Settings => "settings", .Equalizer => "equalizer", .List(u) => u.clone(), .Shelf { of, name } => "shelf|$of|$name" }
+    match p { .Home => "home", .Search => "search", .Settings => "settings", .Equalizer => "equalizer", .Ours(o) => o.key(), .List(u) => u.clone(), .Shelf { of, name } => "shelf|$of|$name" }
 }
 
 @derive(Copy, Eq)
@@ -30,6 +32,8 @@ pub enum Spot {
 }
 
 pub enum Msg {
+    /// What only Opus Play has (`opus`).
+    Op(OpMsg)
     Nothing
     /// All of the DJ mode, `dj/`.
     Dj(DjMsg)
@@ -427,6 +431,7 @@ pub struct Slider { pub name: str, pub label: str, pub min: f32, pub max: f32, p
 pub const FROM_COVER: str = "~cover"
 
 pub struct State {
+    pub op: Opus = Opus {}
     pub lib: Library = Library {}
     pub queue: Queue = Queue {}
     pub who: Who = .Asking
@@ -723,6 +728,8 @@ pub enum Told {
     Thin(bool)
     /// The song from the last time waits ready.
     Primed
+    /// A song's line, worked out from the whole song.
+    Lined { uri: str, line: Vec<u8> }
 }
 
 /// For the player. A `ticket` names one playing of a song; answers carry it.

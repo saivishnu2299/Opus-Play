@@ -36,16 +36,18 @@ fn State.for_video(s: State) -> bool {
 
 /// How wide the cover is in the song's panel, and where it begins below the window's top: the video stands in its middle.
 fn State.art_w(s: State) -> f32 {
+    if s.op.on { return s.op_art_w() }
     if s.right_alone() { std.f32.min(s.right_w() - 40.0, std.f32.clamp(s.h - BAR_H - 150.0, 260.0, 480.0)) } else { s.right_w() - 40.0 }
 }
 const ART_TOP: f32 = 102.0
+fn State.art_top(s: State) -> f32 { if s.op.on { OP_ART } else { ART_TOP } }
 fn State.video_h(s: State) -> f32 { s.art_w() * 0.5625 }
 
 /// Below it the words need so much, or there is no point in their panel.
 const WORDS_LEAST: f32 = 150.0
 fn State.has_place(s: State) -> bool {
     if s.mini || s.art_w() < 200.0 { return false }
-    let room = s.main_h() - ART_TOP - s.video_h()
+    let room = s.main_h() - s.art_top() - s.video_h()
     match s.right_shows() { .Now => room >= 0.0, .Lyrics => room >= WORDS_LEAST, _ => false }
 }
 fn State.video_fits(s: State) -> bool { s.mini || s.video_big || s.has_place() }
@@ -251,7 +253,7 @@ fn State.video_turn(mut s: State, n: Now, sent: u64, now: u64, seen: bool, mut c
     let there = s.has_place()
     let wide: f32 = if there { w } else { 332.0 }
     let x: f32 = if there { s.w - (s.right_w() + w) * 0.5 } else { s.w - 352.0 }
-    MacWindow.video_frame(s.w.to_f64() * z, s.h.to_f64() * z, x.to_f64() * z, ART_TOP.to_f64() * z, wide.to_f64() * z, z, if s.muted { 0.0 } else { s.volume.to_f64() }, if s.mini { 2 } else if s.video_big { 1 } else { 0 }, if s.covered() { 1 } else { 0 })
+    MacWindow.video_frame(s.w.to_f64() * z, s.video_room().to_f64() * z, x.to_f64() * z, s.art_top().to_f64() * z, wide.to_f64() * z, z, if s.muted { 0.0 } else { s.volume.to_f64() }, if s.mini { 2 } else if s.video_big { 1 } else { 0 }, if s.covered() { 1 } else { 0 })
     let worded: u8 = if (s.words is .Timed(_)) && s.words_of == s.play.song { if s.captions { 1 } else { 2 } } else { 0 }
     if worded != s.video.worded {
         s.video.worded = worded
@@ -325,6 +327,7 @@ fn State.video_turn(mut s: State, n: Now, sent: u64, now: u64, seen: bool, mut c
                 9 => on(mut s, .Seek(to.to_f32()), mut cmds)
                 10 => on(mut s, .Volume(to.to_f32()), mut cmds)
                 11 => on(mut s, .Captions, mut cmds)
+                12 => on(mut s, .Mini, mut cmds)
                 _ => {}
             }
             let (was, ran) = (s.play.at_ms, s.play.on)

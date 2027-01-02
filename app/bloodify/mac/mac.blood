@@ -43,6 +43,9 @@ pub extern service MacWindow {
     fn key_copied(mut out: [u8]) -> u64 = "bl_key_copied"
     /// The person wants less to move.
     fn still() -> i32 = "bl_still"
+    /// The Mac is set to dark (`opus/opus.m`).
+    fn night() -> i32 = "bl_op_night"
+    fn op_look(on: i32, ground: u32, line: [u8]) = "bl_op_look"
     /// Copies what helps to find out why nothing plays.
     fn details(why: [u8]) = "bl_details"
     fn reveal(s: [u8]) = "bl_reveal"

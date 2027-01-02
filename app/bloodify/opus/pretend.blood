@@ -1,0 +1,149 @@
+/// Our window with made-up hours and lines, for pictures: `op-NAME`, and `op-` before any screen of Bloodify's.
+namespace bloodify
+
+pub const OP_PICS: [str; 38] = ["op-first-in", "op-home", "op-library", "op-names", "op-album", "op-artist", "op-playlist", "op-liked", "op-search", "op-search-none", "op-asked", "op-new", "op-next", "op-words", "op-sound", "op-room", "op-room-words", "op-night", "op-night-playlist", "op-narrow", "op-small", "op-first", "op-quiet", "op-video", "op-whole", "op-line-up", "op-join", "op-join-small", "op-mix", "op-hand", "op-sample", "op-setup", "op-menu", "op-adder", "op-palette", "op-keys", "op-settings", "op-scrolled"]
+
+/// A line as a song's would be: quiet at first, louder in the middle, and a break.
+fn pretend_line(seed: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let r = std.rand.seeded(seed * 7919 + 13)
+    let hold: f64 = 0.6
+    for i in 0..SHAPE {
+        if i % 20 == 0 { hold = 0.45 + r.unit() * 0.5 }
+        let x = i.to_f64() / SHAPE.to_f64()
+        let ends = std.f64.min(1.0, std.f64.min(0.25 + x * 9.0, (1.0 - x) * 11.0))
+        out.push((std.f64.clamp(hold * ends * (0.72 + r.unit() * 0.4), 0.02, 1.0) * 230.0).to_u8())
+    }
+    out
+}
+
+pub fn State.pretend_op(mut s: State) {
+    s.op.on = true
+    s.op.minute = 20 * 60 + 41
+    s.w = 1440.0
+    s.h = 900.0
+    s.right = .Now
+    s.side_wide = 264.0
+    s.right_wide = 360.0
+    s.browse.kind = .Playlists
+    s.queue.from = "spotify:playlist:p0"
+    for i in 0u64..3 {
+        let uri = "spotify:playlist:mix$i"
+        s.lib.fresh(List { uri: uri.clone(), name: uri, rows: [Row { song: (150 + i * 20 + k).to_u32(), mark: "f$i-$k" } for k in 0u64..12] })
+    }
+    let day: i64 = s.today_ms / DAY_MS
+    for i in 0u32..400 { if i.to_u64() < s.lib.songs.len() {
+        let x = s.lib.songs.get(i).to_owned()
+        s.op.lines.insert(x.uri.clone(), pretend_line(i.to_u64()))
+        let (a, b) = (i.to_u64(), i.to_i64())
+        s.op.heard.hears(x, 60_000 * (1 + a * 37 % 90), s.today_ms - (b * 7 % 30) * DAY_MS)
+    } }
+    for i in 0u32..200 { s.dj.tempos.insert(i, (84.0 + (i * 17 % 60).to_f64(), "${i * 5 % 12 + 1}${if i % 3 == 0 { "B" } else { "A" }}")) }
+    let n: u64 = 0
+    for x in s.lib.side { if sort_of(x.uri) is .Album && n < 9 {
+        s.op.heard.days.push(HeardDay { day: day - (n % 6).to_i64(), album: x.uri.clone(), name: x.name.clone(), artist: x.by.clone(), cover: x.cover.clone(), ms: (11 - n) * 1_320_000 })
+        n += 1
+    } }
+    for (i, u) in [(0u64, "spotify:playlist:p0"), (1, "spotify:album:p2"), (2, "spotify:playlist:p4")] {
+        s.op.heard.stops.push(Stop { list: u.clone(), song: if s.lib.lists.get_view(u) is .Some(l) && l.rows.len() > 4 { s.lib.songs.get(l.rows[4].song).uri.clone() } else { s.lib.songs.get((i * 9 + 3).to_u32()).uri.clone() }, at_ms: 74_000, when_ms: s.today_ms - i.to_i64() * DAY_MS, gone: 6 + i * 3, left: 15 - i * 4, left_ms: 41 * 60_000 - i * 700_000 })
+    }
+}
+
+pub fn State.pretend_ours(mut s: State, name: str) {
+    s.pretend_op()
+    match name {
+        "home" | "room" | "room-words" | "first" => {}
+        "library" | "names" => {
+            s.place = .Ours(.Library)
+            if name == "names" { s.op.size = 0.0 }
+        }
+        "album" => s.place = .List("spotify:album:p0")
+        "playlist" | "night-playlist" | "scrolled" | "menu" => {
+            s.place = .List("spotify:playlist:p0")
+            s.op.hidden.insert("Key")
+            if name == "scrolled" { s.scroll.insert("spotify:playlist:p0", 620.0) }
+            if name == "menu" { on(mut s, .Op(.Open(.Columns, 900.0, 320.0)), mut ui.Cmds.new<Msg>()) }
+        }
+        "new" => s.place = .Ours(.Fresh)
+        "quiet" => {
+            s.offline = true
+            s.place = .List("spotify:playlist:p0")
+            s.words = .Missing
+            let uri = "spotify:playlist:p0"
+            if s.lib.list(uri) is .Some(x) {
+                s.lib.lists.insert(uri.clone(), List { uri, name: x.name.clone(), total: 0, can_rename: true })
+            }
+            s.sift()
+        }
+        "next" => {
+            s.right = .Queue
+            for n in [9u32, 21] { s.queue.play_next([n]) }
+        }
+        "words" => s.right = .Lyrics
+        "sound" => s.op.sound = true
+        "night" => {}
+        "narrow" => {
+            s.w = 1100.0
+            s.h = 760.0
+            s.place = .List("spotify:playlist:p0")
+        }
+        "small" => {
+            s.w = 960.0
+            s.h = 620.0
+            s.place = .Ours(.Library)
+        }
+        "join" | "mix" | "hand" | "sample" | "setup" | "join-small" => {
+            pretend_dj(mut s, match name { "hand" => "dj-hand", "sample" => "dj-sample", "setup" => "dj-setup", _ => "dj-mix" })
+            s.w = 1440.0
+            s.h = 900.0
+            s.right = .Queue
+            s.place = .List("spotify:playlist:p0")
+            s.op.rise = if name.starts_with("join") { .Join } else { .Decks }
+            if name == "join" || name == "mix" {
+                // Shortly before the other song comes in by itself.
+                let at = s.lib.songs.get(0).ms.to_f64() / 1000.0 - s.dj_fade_s() - 3.2
+                made_deck(mut s, .A, 0, at, 118.0, true)
+            }
+            if name == "mix" {
+                s.op.goes = true
+                s.sift()
+            }
+            if name == "sample" { s.place = .Ours(.Cuts) }
+            if name == "join-small" {
+                s.w = 1000.0
+                s.h = 660.0
+            }
+        }
+        _ => {
+            screen_of(mut s, name)
+            s.w = 1440.0
+            s.h = 900.0
+            if s.right is .None { s.right = .Now }
+        }
+    }
+    if name.starts_with("night") { s.op.day = 2 }
+    if name == "night-playlist" { s.lit = .Some(3) }
+    if name == "first" { s.who = .Out }
+    if name == "first-in" { s.op.first = true }
+    if name == "video" || name == "whole" {
+        s.place = .List("spotify:playlist:p0")
+        s.op.sound = false
+        s.right = .Now
+        s.playing = 1
+        s.watches = true
+        s.video = VideoMode { step: if name == "video" { .Watching } else { .Looking }, ticket: 1 }
+        s.video_big = name == "whole"
+    }
+    if name.starts_with("room") {
+        s.stage = true
+        s.awake = name != "room-rest"
+        s.stage_words = true
+        s.looks = Looks { at: 0, all: [LookInfo { id: "strings", name: "Strings" }, LookInfo { id: "melt", name: "Melt" }, LookInfo { id: "light-show", name: "Light show" }, LookInfo { id: "tunnel", name: "Tunnel" }, LookInfo { id: "blocks", name: "Blocks" }, LookInfo { id: "minimal", name: "Minimal" }] }
+    }
+}
+
+/// The colours of the made-up covers, as they would be known from before.
+pub fn State.pretend_colours(mut s: State, look: Look) {
+    for k in 0u64..22 { s.coloured(pretend_cover(k), look.covers.tokens(pretend_cover(k))) }
+    s.op_shelve()
+}

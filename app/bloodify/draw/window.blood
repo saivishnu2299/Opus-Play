@@ -5,12 +5,14 @@ pub fn draw(mut v: ui.View<Msg>, look: Look, s: State) {
     // Asked for so that the toolkit draws anew for every size, instead of laying out the old parts again.
     let _ = v.width()
     v.stack("window", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ink(BACK)) }) }) { v =>
-        if s.who is .Out | .Waiting {
-            draw_welcome(mut v, look, s)
+        if s.who is .Out | .Waiting || s.op_first() {
+            if s.op.on { op_welcome(mut v, look, s) } else { draw_welcome(mut v, look, s) }
+        } else if s.ours() {
+            op_window(mut v, look, s)
         } else if s.dj.on {
             draw_dj(mut v, look, s)
         } else if s.stage {
-            draw_stage(mut v, look, s)
+            if s.op.on { op_room(mut v, look, s) } else { draw_stage(mut v, look, s) }
         } else {
             v.col("all", ui.Box { h: .Fill, style: v.style(coming(TURN)) }) { v =>
                 v.row("up", ui.Box { h: px(s.h - BAR_H) }) { v =>
@@ -39,7 +41,7 @@ pub fn draw(mut v: ui.View<Msg>, look: Look, s: State) {
             v.col("low", ui.Box { h: .Fill, justify: .End }) { v => draw_bar(mut v, look, s) }
             draw_theatre(mut v, s)
         }
-        if !(s.who is .Out | .Waiting) && !s.stage && !s.dj.on && !s.theatre() {
+        if !(s.who is .Out | .Waiting) && !s.stage && !s.dj.on && !s.theatre() && !s.op.on {
             draw_edge(mut v, s, 1, s.side_w())
             if s.right_w() > 0.0 && !s.right_alone() { draw_edge(mut v, s, 2, s.w - s.right_w()) }
         }
@@ -56,6 +58,7 @@ fn draw_over(mut v: ui.View<Msg>, look: Look, s: State) {
     if s.side_menu && !s.stage { draw_side_menu(mut v, s, side) }
     let eq = opens(mut v, "eq-open", s.eq_open && s.stage)
     if s.eq_open && s.stage { draw_eq(mut v, s, eq) }
+    if s.op.on { op_over(mut v, s) }
     let menu = opens(mut v, "menu-open", s.menu is .Some(_))
     if s.menu is .Some(m) { draw_menu(mut v, s, m, menu) }
     let adder = opens(mut v, "adder-open", s.adder is .Some(_))
@@ -166,7 +169,7 @@ fn keys(mut v: ui.View<Msg>, s: State) {
     }
     if s.palette is .Some(_) || s.dialog is .Some(_) || s.adder is .Some(_) { return }
     if s.dj.on {
-        dj_keys(mut v, s)
+        if s.ours() { op_dj_keys(mut v, s) } else { dj_keys(mut v, s) }
         return
     }
     v.key(ch('d'), none, .Dj(.Toggle))
@@ -188,6 +191,7 @@ fn keys(mut v: ui.View<Msg>, s: State) {
     v.key(ch('m'), none, .Mute)
     v.key(ch('a'), none, .AdderNow)
     v.key(ch('f'), ui.Mods { cmd: true, ctrl: true }, .Fullscreen)
+    if s.op.on { op_keys(mut v, s) }
     if s.stage {
         v.key(ch('n'), none, .NextLook(true))
         v.key(ch('o'), none, .StageSettings)

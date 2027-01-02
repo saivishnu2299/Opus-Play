@@ -11,6 +11,7 @@ extern NSWindow *bl_video_window(void);
 extern void bl_wake(void);
 extern void bl_lights(int32_t on);
 extern NSView *bl_mini_stage(void);
+#include "../opus/look.h"
 
 // What `bl_video_poll` answers; the page tells the ones from READY on.
 enum { LOADING = 0, READY = 1, PLAYING = 2, PAUSED = 3, ENDED = 4, OVER_EARLY = 6,
@@ -248,7 +249,7 @@ static NSString *escaped(NSString *s) {
     if (!html || !logic || !player) return NO;
     html = [html stringByReplacingOccurrencesOfString:@"/* FONT */" withString:typeface()];
     html = [html stringByReplacingOccurrencesOfString:@"/* MATCH */" withString:logic];
-    html = [html stringByReplacingOccurrencesOfString:@"/* PLAYER */" withString:player];
+    html = [html stringByReplacingOccurrencesOfString:@"/* PLAYER */" withString:[player stringByAppendingString:op_film()]];
     WKWebViewConfiguration *config = [[WKWebViewConfiguration alloc] init];
     config.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore;
     config.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone;
@@ -330,7 +331,7 @@ static NSString *escaped(NSString *s) {
         return;
     }
     if ([msg.body[@"do"] isKindOfClass:NSString.class]) {
-        NSUInteger k = [@[@"big", @"play", @"back", @"on", @"match", @"before", @"next", @"mute", @"seek", @"level", @"words"] indexOfObject:msg.body[@"do"]];
+        NSUInteger k = [@[@"big", @"play", @"back", @"on", @"match", @"before", @"next", @"mute", @"seek", @"level", @"words", @"mini"] indexOfObject:msg.body[@"do"]];
         NSNumber *to = msg.body[@"to"];
         if (k != NSNotFound && _view.shown) {
             _wish = (int32_t)k + 1;
@@ -518,7 +519,7 @@ void bl_video_frame(double width, double height, double x, double y, double wide
 }
 // What was pressed on the picture, once: 1 larger or smaller, 2 play or pause, 3 and 4 the song back and on, 5 another
 // video, 6 and 7 the song before and the next, 8 mute, 9 a place in the song and 10 a volume, both `to` 0 to 1, 11 the words
-// over the picture or none.
+// over the picture or none, 12 the mini player.
 int32_t bl_video_wish(double *to) {
     int32_t wish = current.wish;
     *to = current.wished;
@@ -555,6 +556,7 @@ void bl_video_command(int32_t play, double seek, double volume) {
     if (play >= 0) current.state = play ? PLAYING : PAUSED;
     [current tell:@"command" args:@[@(play), @(seek), @(volume)]];
 }
+void bl_video_tell(NSString *name, NSArray *args) { if (current.view && op_look.on) [current js:name args:args]; }
 void bl_video_nudge(double ms) { if (current.started) [current tell:@"nudge" args:@[@(ms)]]; }
 // The words of the song, a line each: its ms, a tab, what is sung. None takes them away. `on`: they show over the picture.
 void bl_video_words(const uint8_t *text, uint64_t n, int32_t on) {

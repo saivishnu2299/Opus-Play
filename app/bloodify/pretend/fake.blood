@@ -69,7 +69,7 @@ pub fn main() -> u8 {
         if a.len() < 3 { return 2 }
         let port = std.num.parse_u64(std.sys.Env.var("FAKE_PORT") ?? "") ?? 0
         let key = std.sys.Env.var("FAKE_KEY") ?? ""
-        let mode = bloodify.Mode { quiet: true, home: a[0].clone(), pretend: port == 0, script: bloodify.scene(a[1]), until_ms: std.num.parse_u64(a[2]) ?? 3000, shot: if a.len() > 3 { a[3].clone() } else { "" } }
+        let mode = bloodify.Mode { quiet: true, ours: std.sys.Env.var("OURS") is .Some(_), home: a[0].clone(), pretend: port == 0, script: bloodify.scene(a[1]), until_ms: std.num.parse_u64(a[2]) ?? 3000, shot: if a.len() > 3 { a[3].clone() } else { "" } }
         mode.hidden = std.sys.Env.var("HIDDEN") is .Some(_)
         if std.sys.Env.var("BIG") is .Some(_) {
             // As large as 2560 x 1440 pixels, on a headless window with two of them to a point.

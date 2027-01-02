@@ -1,0 +1,169 @@
+/// The bar at the bottom, in the colour of the record that plays. The song stands along its upper edge from one side of the
+/// window to the other: the line is the song, and where it is bright it was heard.
+namespace bloodify
+
+/// Where the line stands, and how high it goes.
+const LINE_Y: f32 = 34.0
+
+/// The line across the window, which is pulled and pressed. Its knob is where the song is.
+fn op_vein(mut v: ui.View<Msg>, p: Pal, s: State, w: f32) {
+    let hot = !s.rolling && v.hover_within(v.scope_id().child("vein")) || s.play.held is .Some(_)
+    let at = s.done()
+    let up = v.spring("vein-up", if hot { 1.0 } else { 0.0 }, ui.motion.SNAP)
+    v.stack("vein", ui.Box { w: px(w), h: px(LINE_Y + 8.0) }) { v =>
+        v.button_box("b", "Place in the song", .Fill, .Fill, v.style(ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero(), font: ui.Font.sized(0.0, 0) }), .SeekBy(10))
+        v.describe(0, clock(s.play.at_ms))
+        v.on_drag { e => match e.kind { .Cancel => .None, .End => .Some(.Seek(e.ratio_x())), _ => .Some(.Slide { name: "vein", to: e.ratio_x() }) } }
+        v.on_key(.Left, ui.Mods {}, .SeekBy(-5))
+        v.on_key(.Right, ui.Mods {}, .SeekBy(5))
+        let uri = if s.song_now() is .Some(x) { x.uri.clone() } else { "" }
+        v.col("l", ui.Box { h: .Fill }) { v =>
+            v.decorative()
+            gap(mut v, "g", LINE_Y - 30.0)
+            draw_shape(mut v, "s", s.shape(uri), at, w, 30.0, Stroke { amp: 26.0 + 4.0 * up, step: 5.0, width: 2.6, done: p.ink, rest: p.line })
+            v.row("base", ui.Box { h: px(1.0) }) { v =>
+                v.rect("a", ui.Box { w: px(at * w), h: px(1.0), style: v.style(ui.Style { bg: .Some(ink(p.ink)) }) })
+                v.rect("b", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(ink(p.line)) }) })
+            }
+        }
+        if !uri.is_empty() {
+            let r: f32 = 6.5 + 1.5 * up
+            placed(mut v, "knob", std.f32.clamp(at * w - r, 0.0, w - r * 2.0), LINE_Y - r, r * 2.0, r * 2.0) { v =>
+                v.decorative()
+                v.rect("k", ui.Box { h: .Fill, style: v.style(ui.Style { corners: .Circle, bg: .Some(ink(BLUE)), border_w: 1.5, border: .Some(ink(p.ink)) }) })
+            }
+        }
+    }
+}
+
+/// What plays and stops, in the middle of the bar.
+fn op_transport(mut v: ui.View<Msg>, p: Pal, look: Look, s: State) {
+    v.row("transport", ui.Box { w: .Hug, h: px(46.0), gap: 9.0, align: .Center }) { v =>
+        if !s.slim() { mark_on(mut v, p, s.way(), "mix", "shuffle", if s.queue.shuffle { "Shuffle is on" } else { "Shuffle" }, 38.0, 15.0, s.queue.shuffle, .Shuffle) }
+        mark(mut v, p, s.way(), "back", "backward.end.fill", "Previous", 40.0, 16.0, true, .Previous)
+        disc(mut v, look, "play", 46.0, s.play.on, s.play.loading, s.done(), if s.play.on { "Pause" } else { "Play" }, s.way(), .Toggle)
+        mark(mut v, p, s.way(), "next", "forward.end.fill", "Next", 40.0, 16.0, true, .Next)
+        if !s.slim() { mark_on(mut v, p, s.way(), "again", if s.queue.repeat is .One { "repeat.1" } else { "repeat" }, "Repeat", 38.0, 15.0, !(s.queue.repeat is .Off), .Repeat) }
+    }
+}
+
+/// The song at the left end of the bar.
+fn op_song(mut v: ui.View<Msg>, p: Pal, look: Look, s: State, w: f32) {
+    let .Some(song) = s.song_now() else { return }
+    let n = s.play.song ?? 0
+    v.row("song ${song.uri}", ui.Box { w: px(w), h: px(44.0), gap: 12.0, align: .Center, style: v.style(coming(TURN, 0.0)) }) { v =>
+        v.stack("art", ui.Box { w: px(40.0), h: px(40.0) }) { v =>
+            turning_cover(mut v, look, song, 40.0, 0.0)
+            unseen(mut v, "b", song.album, ui.Style { bg: .Some(ui.Color.clear()) }, .Act(.Album))
+        }
+        let room = w - 52.0 - (if s.slim() { 42.0 } else { 88.0 })
+        let trouble = s.play.trouble.clone()
+        let waits = s.play.loading && s.play.on && s.play.waited >= WAIT_LONG
+        if trouble.is_empty() && waits { trouble = if s.offline { "Waiting for the connection" } else { "Waiting for Spotify" } }
+        let under: str = if trouble.is_empty() { song.by.clone() } else { trouble.clone() }
+        let wide_ = std.f32.min(std.f32.max(wide(mut v, song.name, set_in(15.0, MEDIUM, 0)), wide(mut v, under, set_in(13.0, REGULAR, 0))) + 4.0, room)
+        v.col("w", ui.Box { w: px(wide_) }) { v =>
+            v.text_box("t", song.name, .Fill, px(20.0), v.style(set_in(15.0, MEDIUM, p.ink)))
+            if trouble.is_empty() { artists(mut v, "b", song, set_in(13.0, REGULAR, p.dim), wide_) } else { v.text_box("b", trouble, .Fill, px(18.0), v.style(set_in(13.0, REGULAR, p.ink))) }
+        }
+        v.row("deeds", ui.Box { w: .Hug, gap: 4.0 }) { v =>
+            heart_on(mut v, p, look, s, "like", s.lib.liked.contains(n), 40.0, 16.0, .LikeNow)
+            if !s.slim() { mark(mut v, p, s.way(), "add", "plus", "Add to playlist", 40.0, 15.0, true, .Adder { songs: [n], x: 200.0, y: s.h - s.bar_h() }) }
+        }
+    }
+    v.on_input { move e => if e.kind is .Down { button: .Right, .. } { .Send(.RightClick { on: .Now, x: e.rect.x + e.x, y: e.rect.y + e.y }) } else { .Pass } }
+}
+
+fn State.word_on(s: State, which: u64) -> bool {
+    if s.stage { return which == 1 && s.stage_words }
+    match s.right_shows() { .Now => if s.op.sound { which == 3 } else { which == 0 }, .Lyrics => which == 1, .Queue => which == 2, .None => false }
+}
+
+/// The time, the panel's words, how loud, and the way up to the decks.
+fn op_tools(mut v: ui.View<Msg>, p: Pal, s: State) {
+    v.row("tools", ui.Box { w: .Hug, h: px(46.0), gap: 18.0, align: .Center }) { v =>
+        let total = s.total()
+        if s.w >= 820.0 && total > 0 { v.row("time", ui.Box { w: .Hug, gap: 4.0 }) { v =>
+            let at = if s.play.held is .Some(x) { (x.to_f64() * total.to_f64()).to_u64() } else { s.play.at_ms }
+            word(mut v, "a", clock(at), ui.Style { color: .Some(ink(p.ink)), font: ui.Font.sized(15.0, DIGITS) })
+            if s.w >= 1320.0 || s.slim() { word(mut v, "b", "/ ${clock(total)}", ui.Style { color: .Some(ink(p.dim)), font: ui.Font.sized(15.0, DIGITS) }) }
+        } }
+        if s.w >= 1180.0 {
+            tab(mut v, p, "song", "Song", 15.0, 36.0, s.word_on(0), .Show(.Now))
+            tab(mut v, p, "words", "Words", 15.0, 36.0, s.word_on(1), .Show(.Lyrics))
+            tab(mut v, p, "next", "Next", 15.0, 36.0, s.word_on(2), .Show(.Queue))
+            tab(mut v, p, "sound", "Sound", 15.0, 36.0, s.word_on(3), .Op(.Sound))
+        } else if !s.slim() { v.row("signs", ui.Box { w: .Hug, gap: 2.0 }) { v =>
+            mark_on(mut v, p, s.way(), "song", "music.note", "Song", 34.0, 15.0, s.word_on(0), .Show(.Now))
+            mark_on(mut v, p, s.way(), "words", "quote.bubble", "Words", 34.0, 15.0, s.word_on(1), .Show(.Lyrics))
+            mark_on(mut v, p, s.way(), "next", "list.bullet", "What comes next", 34.0, 15.0, s.word_on(2), .Show(.Queue))
+            mark_on(mut v, p, s.way(), "sound", "slider.vertical.3", "Sound", 34.0, 15.0, s.word_on(3), .Op(.Sound))
+        } }
+        op_loud(mut v, p, s, if s.w >= 1380.0 { 62.0 } else if s.w >= 1000.0 { 48.0 } else { 0.0 })
+        if !s.in_panel { op_rises(mut v, p, s) }
+    }
+}
+/// The speaker, and its line of `w`.
+fn op_loud(mut v: ui.View<Msg>, p: Pal, s: State, w: f32) {
+    v.row("loud", ui.Box { w: .Hug, gap: 0.0, align: .Center }) { v =>
+        mark(mut v, p, s.way(), "mute", if s.muted || s.volume <= 0.0 { "speaker.slash" } else if s.volume < 0.5 { "speaker.wave.1" } else { "speaker.wave.2" }, "Mute", 30.0, 14.0, false, .Mute)
+        if w > 0.0 { op_slider(mut v, p, s.way(), "v", "Volume", if s.muted { 0.0 } else { s.volume }, w) { x, _ => .Volume(x) } }
+    }
+    v.on_input { move e => if e.kind is .Wheel { dy, .. } { .Send(.VolumeBy(dy * -0.002)) } else { .Pass } }
+}
+/// The button that raises the bar, and puts it down again.
+fn op_rises(mut v: ui.View<Msg>, p: Pal, s: State) {
+    let up = !(s.risen() is .Decks)
+    let hot = !s.rolling && v.hover_within(v.scope_id().child("dj"))
+    v.stack("dj", ui.Box { w: px(64.0), h: px(36.0), style: v.style(ui.Style { border_w: 1.0, border: .Some(ink(between(p.ground, p.ink, if hot { 0.8 } else { 0.4 }))), bg: .Some(ink(p.soft, if hot { 1.0 } else { 0.0 })), transition: .Curve(TOUCH) }) }) { v =>
+        unseen(mut v, "b", "DJ mode", ui.Style { bg: .Some(ui.Color.clear()) }, .Op(.Up))
+        v.row("r", ui.Box { h: .Fill, gap: 6.0, align: .Center, justify: .Center }) { v =>
+            v.decorative()
+            word(mut v, "t", "DJ", set_in(15.0, MEDIUM, p.ink))
+            symbol(mut v, s.way(), "i", if up { "chevron.up" } else { "chevron.down" }, 12.0, 9.0, 2, ink(p.ink))
+        }
+    }
+    tip(mut v, s.way(), "DJ mode", hot)
+}
+
+/// A line that is pulled. `send` also hears whether it is still held.
+fn op_slider(mut v: ui.View<Msg>, p: Pal, way: Way, key: str, label: str, at: f32, w: f32, send: (f32, bool) -> Msg) {
+    let x = std.f32.clamp(at, 0.0, 1.0) * w
+    let hot = !way.still && v.hover_within(v.scope_id().child(key))
+    v.stack(key, ui.Box { w: px(w), h: px(24.0) }) { v =>
+        v.button_box("b", label, .Fill, .Fill, v.style(ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero(), font: ui.Font.sized(0.0, 0) }), send(std.f32.min(at + 0.05, 1.0), false))
+        v.describe_u64(0, (at * 100.0).to_u64())
+        v.on_drag { e => match e.kind { .Cancel => .None, _ => .Some(send(e.ratio_x(), !(e.kind is .End))) } }
+        v.on_key(.Left, ui.Mods {}, send(std.f32.max(at - 0.05, 0.0), false))
+        v.on_key(.Right, ui.Mods {}, send(std.f32.min(at + 0.05, 1.0), false))
+        v.row("t", ui.Box { h: .Fill, align: .Center }) { v =>
+            v.decorative()
+            v.rect("on", ui.Box { w: px(x), h: px(3.0), style: v.style(ui.Style { bg: .Some(ink(p.ink)) }) })
+            v.rect("off", ui.Box { h: px(3.0), style: v.style(ui.Style { bg: .Some(ink(p.line)) }) })
+        }
+        v.row("h", ui.Box { h: .Fill, align: .Center, pad: ui.Insets { left: std.f32.clamp(x - 2.0, 0.0, std.f32.max(w - 4.0, 0.0)), top: 0.0, right: 0.0, bottom: 0.0 } }) { v =>
+            v.decorative()
+            v.rect("k", ui.Box { w: px(4.0), h: px(14.0), style: v.style(ui.Style { bg: .Some(ink(p.ink)), opacity: if hot { 1.0 } else { 0.0 }, transition: .Curve(TOUCH) }) })
+        }
+    }
+}
+
+fn op_bar(mut v: ui.View<Msg>, look: Look, s: State) {
+    let g = s.ground_now(look)
+    let goal = if s.drag is .Some(d) && d.live { s.target(d) is .LineEnd && d.y >= s.h - s.bar_h() } else { false }
+    let p = Pal.on(if goal { BLUE } else { g })
+    v.stack("bar", ui.Box { h: px(s.bar_h()), style: v.style(ui.Style { bg: .Some(ink(p.ground)), transition: .Curve(SUNG.enter), clip_children: true }) }) { v =>
+        if s.dj.on {
+            op_decks(mut v, look, s, goal)
+            return
+        }
+        v.stack("parts", ui.Box { h: .Fill }) { v =>
+            // The song and the tools stand at the ends, and what plays in the middle of the window.
+            let side = (s.w - (if s.slim() { 138.0 } else { 232.0 })) * 0.5 - 24.0
+            placed(mut v, "left", 24.0, 43.0, side, 46.0) { v => op_song(mut v, p, look, s, side - 12.0) }
+            if goal { placed(mut v, "says", s.w * 0.5 - 120.0, 54.0, 240.0, 24.0) { v => v.text_box("t", "Let go to play it after this", .Fill, px(22.0), v.style(set_in(15.0, MEDIUM, p.ink, .Center))) } } else { v.row("mid", ui.Box { h: px(89.0), align: .End, justify: .Center }) { v => op_transport(mut v, p, look, s) } }
+            v.row("right", ui.Box { h: px(89.0), align: .End, justify: .End, pad: ui.Insets { left: s.w * 0.5, top: 0.0, right: 24.0, bottom: 0.0 } }) { v => op_tools(mut v, p, s) }
+        }
+        op_vein(mut v, p, s, s.w)
+    }
+}

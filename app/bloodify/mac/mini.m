@@ -170,6 +170,8 @@ static void corners(Plan *p, NSRect r) {
     p->b[B_ZOOM] = (Spot){ NSMaxX(r) - in, r.origin.y + in, 32 * k, 14 * fmax(k, 0.8), 0, room };
     p->b[B_VIDEO] = (Spot){ NSMaxX(r) - in - 36 * fmax(k, 0.8), r.origin.y + in, 32 * k, 15 * fmax(k, 0.8), 0, room };
 }
+#include "../opus/look.h"
+#include "../opus/mini.h"
 static Plan plan(int how, double w, double h, double ratio) {
     Plan p = { .round = ROUND, .names = 1, .second = 1, .line = 1, .title = 15, .by = 13 };
     for (int b = 0; b < BUTTONS; b++) p.b[b] = (Spot){ w / 2, h / 2, 30, 14, 0, 0 };
@@ -246,6 +248,7 @@ static Plan plan(int how, double w, double h, double ratio) {
             break;
         }
     }
+    if (op_look.on) op_plan(&p, how, w, h, ratio);
     return p;
 }
 static NSRect add(NSRect a, NSRect b, double k) { return NSMakeRect(a.origin.x + b.origin.x * k, a.origin.y + b.origin.y * k, a.size.width + b.size.width * k, a.size.height + b.size.height * k); }
@@ -332,12 +335,12 @@ static NSRect add(NSRect a, NSRect b, double k) { return NSMakeRect(a.origin.x +
     double k = 1 - 0.13 * _down.at + (_disc > 0 ? 0.05 : 0.04) * _over.at;
     double d = fmin(_disc > 0 ? _disc * k : box * (0.94 + 0.06 * hover), box);
     NSBezierPath *disc = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(mid.x - d / 2, mid.y - d / 2, d, d)];
-    if (_disc > 0) { [ink(TEXT, 1) set]; [disc fill]; if (hover > 0) { [[NSColor colorWithWhite:1 alpha:hover] set]; [disc fill]; } }
+    if (_disc > 0) { [ink(op_look.on ? OP_BLUE : TEXT, 1) set]; [disc fill]; if (hover > 0) { [[NSColor colorWithWhite:1 alpha:hover * (op_look.on ? 0.14 : 1)] set]; [disc fill]; } }
     else {
         if (_shade > 0) { [[NSColor colorWithWhite:0 alpha:_shade] set]; [disc fill]; }
         if (hover + press > 0) { [[NSColor colorWithWhite:1 alpha:0.12 * hover + 0.08 * press] set]; [disc fill]; }
     }
-    if (_which == B_PLAY) play_sign(mid, _glyph * k, in01(_turn), BACK, 1);
+    if (_which == B_PLAY) play_sign(mid, _glyph * k, in01(_turn), op_look.on ? OP_PAPER : BACK, 1);
     else sign(_sign, mid, _glyph * k, TEXT, mix(_bright, 1, hover));
 }
 - (BOOL)isAccessibilityElement { return !self.hidden; }
@@ -646,7 +649,7 @@ static bool travels(int b) { return b <= B_NEXT || b == B_CLOSE; }
     if (_panel.alphaValue != here) _panel.alphaValue = here;
 
     // In a very small window a corner this round would be all there is.
-    double turn = fmin(ROUND, fmin(w, h) * 0.2);
+    double turn = op_look.on ? 0 : fmin(ROUND, fmin(w, h) * 0.2);
     _all.frame = all;
     _all.layer.cornerRadius = _rim.cornerRadius = turn;
     _back.frame = NSInsetRect(all, -8, -8);
@@ -748,6 +751,7 @@ static bool travels(int b) { return b <= B_NEXT || b == B_CLOSE; }
     double cw = 60, cx = fmin(fmax(x - cw / 2, 4), self.bounds.size.width - cw - 4);
     _clock.frame = NSMakeRect(cx, r.origin.y - 23 - 2 * v, cw, 17);
     _clock.alphaValue = _any ? v * alpha * soft(0.6, 1, in01(s[FULL].at)) : 0;
+    if (op_look.on) op_vein(_track, _done, _blood, _head, r, at, alpha);
 }
 
 // ---- moving
@@ -1260,6 +1264,7 @@ void bl_mini_open(int32_t film, const double *at, uint64_t n, const uint8_t *fon
         v->_small[0] = SIZE(9, FIRST_CARD.width, FIRST_CARD.height);
         v->_small[1] = SIZE(11, 432, 112);
         #undef SIZE
+        if (op_look.on && !had) { v->_size[0] = v->_small[0] = NSMakeSize(300, 412); v->_size[1] = v->_small[1] = NSMakeSize(480, 354); }
         v->_large[0] = had && at[7] >= LEAST_W ? at[7] : 300;
         v->_large[1] = had && at[8] >= LEAST_W ? at[8] : 480;
         v.film = film != 0;
@@ -1300,6 +1305,7 @@ void bl_mini_open(int32_t film, const double *at, uint64_t n, const uint8_t *fon
         v.how = fits(size.width, size.height, v.ratio, 0);
         put(&v->s[v.how], 1);
         g_mini = v;
+        op_mini_dress();
         [v said];
         [v arrive];
     }
@@ -1361,6 +1367,14 @@ void bl_mini_beat(double ms) {
         dispatch_resume(beat);
     }
     dispatch_source_set_timer(beat, ms > 0 ? dispatch_time(DISPATCH_TIME_NOW, 0) : DISPATCH_TIME_FOREVER, ms > 0 ? (uint64_t)(ms * NSEC_PER_MSEC) : DISPATCH_TIME_FOREVER, NSEC_PER_MSEC);
+}
+
+// In the colour of the record, when the window is ours.
+void op_mini_dress(void) {
+    if (!g_mini || !op_look.on) return;
+    g_mini.all.layer.backgroundColor = ink(op_look.ground, 1).CGColor;
+    g_mini.back.hidden = g_mini.lift.hidden = g_mini.rim.hidden = YES;
+    [g_mini place];
 }
 
 // ---- for tests

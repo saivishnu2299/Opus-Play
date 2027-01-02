@@ -1,0 +1,61 @@
+/// The small menus that open under a word: what the side shows, the order of a list, its columns.
+namespace bloodify
+
+struct Pick { label: str, on: bool, msg: Msg, line: bool = false }
+
+priv fn State.picks(s: State) -> Vec<Pick> {
+    match s.op.menu {
+        .None => []
+        .Kinds => {
+            let out = [Pick { label: if k is .All { "Everything" } else { k.name() }, on: s.browse.kind == k, msg: .SideKind(k) } for k in KINDS]
+            out.push(Pick { label: "Find in these", on: false, msg: .SideFind(true), line: true })
+            out.push(Pick { label: if s.side_small { "Wider" } else { "Covers only" }, on: false, msg: .SideSmall })
+            out.push(Pick { label: "More ways to sort", on: false, msg: .SideMenu })
+            out
+        }
+        .Sides => [Pick { label: b.name(), on: s.browse.by == b, msg: .SideBy(b) } for b in ORDERS]
+        .Order => {
+            let now = s.sorted()
+            let goes = s.op.goes && s.dj.on
+            let out = [Pick { label: "The list's own", on: now.is_none() && !goes, msg: .Op(.Sort(.None)) }]
+            if s.dj.on { out.push(Pick { label: "Goes with deck ${side_name(s.dj.front)}", on: goes, msg: .Op(.Goes) }) }
+            for (c, n) in [(Col.Title, "Title"), (.Artist, "Artist"), (.Album, "Album"), (.Added, "Newest first"), (.Length, "Length")] { out.push(Pick { label: n.clone(), on: if now is .Some(x) { x.by == c && !goes } else { false }, msg: .Op(.Sort(.Some(c))) }) }
+            out
+        }
+        .Columns => [Pick { label: if COLUMNS[i] == "Line" { "The song's line" } else { COLUMNS[i] }, on: !s.op.hidden.contains(COLUMNS[i]), msg: .Op(.Column(i)) } for i in 0..COLUMNS.len()]
+        .Records => [Pick { label: r.name(), on: s.op.by == r, msg: .Op(.By(r)) } for r in RECORDS]
+        .Curves => [Pick { label: preset_name(i), on: s.preset == i, msg: .EqPreset(i) } for i in 0u64..12]
+    }
+}
+
+fn op_menu(mut v: ui.View<Msg>, s: State, open: f32) {
+    let all = s.picks()
+    if all.is_empty() { return }
+    let h: f32 = 12.0 + all.len().to_f32() * 34.0
+    for x in all { if x.line { h += 9.0 } }
+    let w: f32 = 220.0
+    let x = std.f32.clamp(s.op.menu_x, 8.0, std.f32.max(s.w - w - 8.0, 8.0))
+    let y = std.f32.clamp(s.op.menu_y, 8.0, std.f32.max(s.h - h - 8.0, 8.0))
+    draw_behind(mut v, 0.0)
+    float(mut v, "picks", open, (0.5, 0.0), x, y, w, h) { v => v.col("in", ui.Box { pad: ui.Insets.all(6.0) }) { v =>
+        for i in 0..all.len() {
+            let c = all[i]
+            if c.line { v.col_at("l", i, ui.Box { h: px(9.0), justify: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { v => v.rect("r", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.3)) }) }) } }
+            v.row_ix(i, ui.Box { h: px(34.0), gap: 10.0, align: .Center, pad: ui.Insets.xy(10.0, 0.0), style: v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(white(0.3)) }) }) { v =>
+                v.on_click(c.msg)
+                line(mut v, "t", c.label, .Fill, type_of(15.0, if c.on { MEDIUM } else { REGULAR }, TEXT))
+                if c.on { symbol(mut v, s.way(), "i", "checkmark", 16.0, 11.0, 2, ink(TEXT)) }
+            }
+        }
+    } }
+}
+
+/// Settings, as Bloodify has them, and beside their name how light the window is.
+fn op_settings(mut v: ui.View<Msg>, look: Look, s: State) {
+    draw_settings(mut v, look, s)
+    let w = std.f32.min(s.main_w(), 760.0)
+    placed(mut v, "light", std.f32.max(w - 272.0, 32.0), 92.0, 240.0, 40.0) { v => v.row("r", ui.Box { h: .Fill, gap: 18.0, justify: .End }) { v =>
+        let p = Pal.on(BACK)
+        for (i, name) in [(0u64, "As the Mac"), (1, "Day"), (2, "Night")] { tab(mut v, p, name, name, 15.0, 36.0, s.op.day == i, .Op(.Day(i))) }
+    } }
+}

@@ -1,0 +1,310 @@
+/// What Opus Play's own parts remember, and what can happen in them. All of it hangs on one field of the state, one message
+/// and one kind of place, so that Bloodify's own stay as they are.
+namespace bloodify
+
+/// The pages that are only here.
+@derive(Eq)
+pub enum Ours { Library, Fresh, Cuts }
+pub fn Ours.key(o: Ours) -> str { match o { .Library => "ours:library", .Fresh => "ours:new", .Cuts => "ours:cuts" } }
+
+/// How far the bar has risen: the player, two songs on one line, the two decks.
+@derive(Copy, Eq)
+pub enum Rise { Low, Join, Decks }
+
+/// The small menu that is open.
+@derive(Copy, Eq)
+pub enum Opened { None, Kinds, Sides, Order, Columns, Records, Curves }
+
+/// How the library's page shows records.
+@derive(Copy, Eq)
+pub enum RecordsBy { Came, Heard, Hours, Name, Artist }
+pub const RECORDS: [RecordsBy; 5] = [.Came, .Heard, .Hours, .Name, .Artist]
+pub fn RecordsBy.name(r: RecordsBy) -> str { match r { .Came => "As they came", .Heard => "Last heard", .Hours => "Longest heard", .Name => "By name", .Artist => "By artist" } }
+
+/// The columns of a list that can be put away.
+pub const COLUMNS: [str; 6] = ["Line", "Album", "Added", "bpm", "Key", "Time"]
+
+pub enum OpMsg {
+    /// 0 as the Mac, 1 always day, 2 always night
+    Day(u64)
+    Open(Opened, f32, f32)
+    Kind(Kind)
+    By(RecordsBy)
+    Size(f32)
+    Year(i64)
+    /// The pointer is over a record of the library's line.
+    Over(Option<u64>)
+    Column(u64)
+    Resume(str)
+    /// New to you: a tab, a song kept, one passed over.
+    Tab(u64)
+    Keep(u32)
+    Pass(u32)
+    PlayFresh(u32)
+    /// The bar: one step up, one step down, to one of them.
+    Up
+    Down
+    To(Rise)
+    /// The panel's word.
+    Sound
+    /// The person's own curve again.
+    OwnCurve
+    PlayNext(u32)
+    /// To where a line of a song is sung.
+    GoTo(u32, u64)
+    /// Takes what was found into the library.
+    KeepCard(Card)
+    Untouched
+    /// The order of a list: a place in `COLS`, or its own.
+    Sort(Option<Col>)
+    ShuffleRest
+    /// On the first page: to Spotify's, into the app, and into it with music.
+    SignIn
+    Enter
+    PlayLiked
+    /// From the visuals to the video over the whole window, or to the small player.
+    Film
+    Small
+    /// The songs that go with what deck A or B plays come first.
+    Goes
+    /// A piece that was kept: pressed or dragged, and played.
+    HoldCut(u64, f32, f32)
+    Cut(u64)
+}
+
+pub struct Opus {
+    /// Whether the window is ours; without it everything is drawn as Bloodify does.
+    pub on: bool = false
+    pub day: u64 = 0
+    /// How the Mac stands.
+    pub dark: bool = false
+    /// The day of the week here, 0 for Monday, and the minute of the day.
+    pub weekday: u64 = 4
+    pub minute: u64 = 0
+    pub lines: Map<str, Vec<u8>> = Map.new()
+    pub live: Live = Live {}
+    /// The colours of covers that were seen once.
+    pub colours: Map<str, Vec<u32>> = Map.new()
+    pub heard: Heard = Heard {}
+    /// Something of this is to be written down.
+    pub dirty: bool = false
+    priv saved_at: u64 = 0
+    priv clock_at: u64 = 0
+    priv asked: Vec<str> = []
+    /// Goes up when something changes that the window's parts show.
+    pub rev: u64 = 0
+    pub menu: Opened = .None
+    pub menu_x: f32 = 0.0
+    pub menu_y: f32 = 0.0
+    pub kind: Kind = .Albums
+    pub by: RecordsBy = .Came
+    /// How large the library's covers are, 0 to 1; at 0 only names show.
+    pub size: f32 = 0.64
+    pub over: Option<u64> = .None
+    /// What the pages show (`made.blood`).
+    pub made: Made = Made {}
+    /// The words of what was heard since the app began.
+    pub sung: Vec<Sung> = []
+    /// Lists that were asked for already, for what is new.
+    pub fetched: Set<str> = Set.new()
+    pub hidden: Set<str> = Set.new()
+    pub tab: u64 = 0
+    /// Songs that were passed over, by their addresses.
+    pub passed: Set<str> = Set.new()
+    pub radio: str = ""
+    pub rise: Rise = .Low
+    /// The equalizer stands in the panel.
+    pub sound: bool = false
+    /// The curve that was made by hand, for when a ready one has taken its place.
+    pub own: Option<sound.Curve> = .None
+    pub goes: bool = false
+    priv goes_for: u64 = 0
+    /// What the small player and the video were told: the colour, and how much of which line.
+    pub dressed: Option<(u32, str, u64)> = .None
+    /// The first page stands until somebody goes on from it.
+    pub first: bool = false
+    /// It plays once the decks are there.
+    pub cut_due: Option<u64> = .None
+    /// The one under the pressed pointer.
+    pub cut_held: Option<u64> = .None
+}
+
+pub fn Opus.is_night(o: Opus) -> bool { o.day == 2 || o.day == 0 && o.dark }
+
+/// What is kept of it from one time to the next: how it stands, beside Bloodify's own.
+@derive(std.Json)
+pub struct OpSaved { pub day: u64 = 0, pub kind: u64 = 3, pub by: u64 = 0, pub size: f64 = 0.64, pub hidden: Vec<str> = [], pub sound: bool = false }
+
+/// `opus.json`: what was learned.
+@derive(std.Json)
+pub struct LineKept { pub u: str, pub l: str }
+@derive(std.Json)
+pub struct ColourKept { pub u: str, pub c: Vec<u32> }
+@derive(std.Json)
+pub struct OpKept { pub lines: Vec<LineKept> = [], pub colours: Vec<ColourKept> = [], pub songs: Vec<HeardSong> = [], pub days: Vec<HeardDay> = [], pub stops: Vec<Stop> = [], pub passed: Vec<str> = [] }
+
+pub fn Opus.saved(o: Opus) -> OpSaved {
+    OpSaved { day: o.day, kind: KINDS.find_index({ k => k == o.kind }) ?? 3, by: RECORDS.find_index({ k => k == o.by }) ?? 0, size: o.size.to_f64(), hidden: [x.clone() for x in o.hidden.items_view()], sound: o.sound }
+}
+pub fn Opus.restore(mut o: Opus, x: OpSaved) {
+    o.day = std.num.min(x.day, 2)
+    o.kind = KINDS[std.num.min(x.kind, 4)]
+    if o.kind is .All { o.kind = .Albums }
+    o.by = RECORDS[std.num.min(x.by, 4)]
+    o.size = std.f32.clamp(x.size.to_f32(), 0.0, 1.0)
+    for h in x.hidden { o.hidden.insert(h.clone()) }
+    o.sound = x.sound
+}
+
+/// So much is kept at most: a line is as long as a line of text.
+priv const LINES_MOST: u64 = 6000
+
+pub fn Opus.kept(o: Opus) -> OpKept {
+    let k = OpKept { days: o.heard.days.clone(), stops: o.heard.stops.clone(), passed: [x.clone() for x in o.passed.items_view()] }
+    for u in o.lines.keys_view() { if k.lines.len() < LINES_MOST && o.lines.get_view(u) is .Some(x) { k.lines.push(LineKept { u: u.clone(), l: line_words(x) }) } }
+    for u in o.colours.keys_view() { if k.colours.len() < LINES_MOST && o.colours.get_cloned(u) is .Some(c) { k.colours.push(ColourKept { u: u.clone(), c }) } }
+    for u in o.heard.songs.keys_view() { if o.heard.songs.get_cloned(u) is .Some(x) { k.songs.push(x) } }
+    k
+}
+pub fn Opus.recall(mut o: Opus, k: OpKept) {
+    for x in k.lines { if x.l.len() == SHAPE { o.lines.insert(x.u.clone(), line_from(x.l)) } }
+    for x in k.colours { o.colours.insert(x.u.clone(), x.c.clone()) }
+    for x in k.songs { o.heard.put(x) }
+    for u in k.passed { o.passed.insert(u.clone()) }
+    o.heard.days = k.days.clone()
+    o.heard.stops = k.stops.clone()
+}
+
+/// A line that was worked out.
+fn State.lined(mut s: State, uri: str, line: Vec<u8>) {
+    s.op.lines.insert(uri.clone(), line.clone())
+    s.op.dirty = true
+    s.op.rev += 1
+}
+/// The colours of a picture that came.
+fn State.coloured(mut s: State, url: str, tokens: Vec<shader.Setting>) {
+    if url.starts_with("sign:") || s.op.colours.contains(url) { return }
+    let cs = colours_of(tokens)
+    if cs.is_empty() { return }
+    s.op.colours.insert(url.clone(), cs)
+    s.op.dirty = true
+    s.op.rev += 1
+}
+
+/// The songs whose lines are wanted now: what plays, what follows, and the files of this Mac that the page shows.
+priv fn State.lines_wanted(s: State) -> Vec<str> {
+    let out: Vec<str> = []
+    let all: Vec<u32> = []
+    if s.play.song is .Some(n) { all.push(n) }
+    for e in s.queue.mine { if all.len() < 4 { all.push(e.song) } }
+    for e in s.queue.rest { if all.len() < 4 { all.push(e.song) } }
+    if s.place is .List(u) && u == LOCAL {
+        let first = (s.off() / ROW).to_u64()
+        for i in first..first + 24 { if s.row(i) is .Some(r) { all.push(r.song) } }
+    }
+    for n in all {
+        let u = s.lib.songs.get(n).uri
+        if !s.op.lines.contains(u) && !out.contains(u) { out.push(u.clone()) }
+    }
+    out
+}
+
+/// Asks Spotify for the tempo and the key of the songs the page shows, as the decks do.
+priv fn State.wants_tempos(mut s: State) {
+    if s.rolling || !(s.place is .List(_)) || s.row_count() == 0 || !s.columns(s.main_w()).bpm { return }
+    let first = s.page().row_under(s.off() + OP_TOP + OP_HEAD) ?? 0
+    let out: Vec<str> = []
+    for i in first..std.num.min(first + 60, s.row_count()) { if s.row(i) is .Some(r) {
+        let uri = s.lib.songs.get(r.song).uri
+        if uri.starts_with("spotify:track:") && s.dj.asked.insert(r.song) { out.push(uri.clone()) }
+    } }
+    if !out.is_empty() { s.asks.push(.Tempos(out)) }
+}
+/// With the decks on, what comes next tells its tempo and key too.
+priv fn State.wants_next_tempos(mut s: State) {
+    if !s.dj.on { return }
+    let out: Vec<str> = []
+    for part in [s.queue.mine.view_of(), s.queue.rest.view_of()] { for k in 0..std.num.min(part.len(), 16) {
+        let uri = s.lib.songs.get(part[k].song).uri
+        if uri.starts_with("spotify:track:") && s.dj.asked.insert(part[k].song) { out.push(uri.clone()) }
+    } }
+    if !out.is_empty() { s.asks.push(.Tempos(out)) }
+}
+
+/// Keeps the page's order to what is heard, and plays a piece that waited for the decks.
+priv fn State.goes_on_with(mut s: State) {
+    if s.op.cut_due is .Some(i) && s.dj.on && !s.dj.opening {
+        s.op.cut_due = .None
+        s.dj_on_(.CutPlay(i), s.dj.now, mut ui.Cmds.new<Msg>())
+    }
+    let now: u64 = if s.op.goes && s.dj.on && (s.place is .List(_)) && s.dj_heard_song() is .Some(n) { (n.to_u64() + 1) * 100_000 + s.dj.tempo_rev % 100_000 } else { 0 }
+    if now == s.op.goes_for { return }
+    s.op.goes_for = now
+    s.op.rev += 1
+    s.sift()
+}
+/// Puts the songs first that go with the one that is heard: in a key beside its own, and nearly as fast.
+pub fn State.op_order(mut s: State) {
+    if !s.op.on || !s.op.goes || !s.dj.on { return }
+    let .Some(f) = s.dj_heard_song() else { return }
+    let .Some(l) = s.open_list() else { return }
+    if l.rows.len() < l.total || l.rows.len() > 20_000 { return }
+    let bpm = s.dj_bpm_of(f)
+    let all: Vec<(u64, u32)> = []
+    for i in 0..l.rows.len() {
+        let n = l.rows[i].song
+        let (its, _, _, fits) = s.dj_tells(n)
+        let mine = s.dj_bpm_of(n)
+        let _ = its
+        let off: f64 = if bpm > 0.0 && mine > 0.0 { let d = 9.0f64; for k in [0.5f64, 1.0, 2.0] { d = std.f64.min(d, std.f64.abs(mine * k / bpm - 1.0)) }; d } else { 5.0 }
+        // What plays itself stands first; then those that fit in both, in tempo, in key, and the others as they were.
+        let class: u64 = if n == f { 0 } else if fits && off < 0.06 { 1 } else if off < 0.06 { 2 } else if fits { 3 } else { 4 }
+        all.push((class * 100_000_000 + (if class < 4 { std.num.min((off * 1000.0).to_u64(), 999) * 20_000 } else { 0 }) + i, i.to_u32()))
+    }
+    all.sort_by { a, b => a.0.cmp(b.0) }
+    s.order = [i for (_, i) in all]
+}
+/// How many of the open list go with it in tempo and key.
+fn State.goes_n(s: State) -> u64 {
+    let .Some(l) = s.open_list() else { return 0 }
+    let n: u64 = 0
+    for r in l.rows { let (_, near, _, fits) = s.dj_tells(r.song); if near && fits { n += 1 } }
+    n
+}
+/// Whether the page's head is small, as the decks take the room.
+fn State.compact(s: State) -> bool { (s.risen() is .Decks) && (s.place is .List(_)) }
+
+/// Once a round of the window's loop.
+pub fn State.op_turn(mut s: State, n: Now, ring: std.sync.Mutex<Ring>, deck: std.sync.Channel<ToPlayer>, chores: std.sync.Channel<Chore>, dir: str, dark: bool, t: u64) needs { std.sys.Clock } {
+    if !s.op.on { return }
+    if dark != s.op.dark {
+        s.op.dark = dark
+        s.op.rev += 1
+    }
+    if t - s.op.clock_at > 1_000_000_000 {
+        s.op.clock_at = t
+        if (try std.time.local(std.time.Timestamp { ns: std.time.wall_ns() })).ok() is .Some(z) {
+            s.op.minute = z.time.hour.to_u64() * 60 + z.time.minute.to_u64()
+            s.op.weekday = match std.time.weekday(z.date) { .Mon => 0, .Tue => 1, .Wed => 2, .Thu => 3, .Fri => 4, .Sat => 5, .Sun => 6 }
+        }
+    }
+    s.shelve()
+    s.goes_on_with()
+    s.keep_ears(t)
+    s.hear_line(n, ring)
+    s.wants_tempos()
+    s.wants_next_tempos()
+    let wants = s.lines_wanted()
+    if wants != s.op.asked {
+        s.op.asked = wants.clone()
+        let _ = deck.try_send(.Lines(wants))
+    }
+    if s.op.dirty && t - s.op.saved_at > 45_000_000_000 {
+        s.op.saved_at = t
+        s.op.dirty = false
+        let _ = chores.try_send(.Files(.Keep { path: "$dir/opus.json", text: std.json.encode(s.op.kept()) }))
+    }
+}
+
+/// Whether the line moves: then the window is drawn a few times a second.
+pub fn State.op_ticks(s: State) -> bool { s.op.on && s.play.on && !s.play.loading && !s.dj.on && !s.stage }

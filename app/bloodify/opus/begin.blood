@@ -1,0 +1,80 @@
+/// The first page: what Opus Play asks for, and the records coming in once somebody has signed in. Music can start meanwhile.
+namespace bloodify
+
+/// Whether it still stands, after the sign-in of this very start.
+pub fn State.op_first(s: State) -> bool { s.op.on && s.op.first && (s.who is .In { .. }) }
+
+fn op_welcome(mut v: ui.View<Msg>, look: Look, s: State) {
+    let p = s.pal()
+    let inside = s.op_first()
+    let waiting = s.who is .Waiting
+    let air = std.f32.clamp(s.w * 0.049, 32.0, 70.0)
+    let high = std.f32.floor(std.f32.min(s.h / 3.0, 300.0))
+    let half = s.w * 0.583
+    v.stack("welcome", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ink(p.ground)) }) }) { v =>
+        v.on_input { move e => if e.kind is .Down { button: .Left, clicks } { .Send(.Drag(clicks == 2)) } else { .Pass } }
+        placed(mut v, "band", 0.0, 0.0, s.w, high) { v => if inside { op_coming(mut v, p, look, s, s.w, high) } else { v.rect("b", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ink(p.side)) }) }) } }
+        let size = fits(mut v, "Opus Play", half - air - 70.0, [140.0, 128.0, 116.0, 104.0, 92.0, 80.0, 68.0, 56.0])
+        let top = high + std.f32.min((s.h - high) * 0.09, 56.0)
+        placed(mut v, "left", air, top, half - air - 60.0, s.h - top - 60.0) { v => v.col("c", ui.Box { h: .Fill }) { v =>
+            title(mut v, "t", "Opus Play", std.f32.ceil(size * 1.24), size, p.ink)
+            gap(mut v, "g", 10.0)
+            let what = if inside { "Your records come in, in the order you kept them. You can start playing already." } else if waiting { "Say yes on Spotify's page in your browser. Then your records come in here." } else { "Your records, in the order you kept them, and what you hear in the colour of its sleeve." }
+            let lines = broken(mut v, what, ui.Font.sized(21.0, REGULAR), half - air - 60.0)
+            for i in 0..lines.len() { say(mut v, "w$i", lines[i], .Fill, 21.0, REGULAR, p.ink) }
+            gap(mut v, "g1", 24.0)
+            if inside { v.row("play", ui.Box { h: px(56.0), gap: 16.0, align: .Center }) { v =>
+                disc(mut v, look, "d", 56.0, false, false, 0.0, "Play", s.way(), .Op(.PlayLiked))
+                let liked = s.lib.list(LIKED)
+                v.col("n", ui.Box { w: px(200.0) }) { v =>
+                    say(mut v, "t", "Liked Songs", .Fill, 17.0, MEDIUM, p.ink)
+                    say(mut v, "b", if liked is .Some(l) && l.total > 0 { "${songs(l.total)}, newest first" } else { "On their way" }, .Fill, 14.0, REGULAR, p.dim)
+                }
+                block(mut v, p, "on", "Go to your music", "", false, 44.0, .Op(.Enter))
+            } } else if !s.no_entry.is_empty() {
+                let why = broken(mut v, s.no_entry, ui.Font.sized(16.0, MEDIUM), half - air - 60.0)
+                for i in 0..why.len() { say(mut v, "no$i", why[i], .Fill, 16.0, MEDIUM, p.ink) }
+            }
+        } }
+        let w = std.f32.min(s.w - half - 64.0, 536.0)
+        placed(mut v, "right", half, top + 16.0, w, 330.0) { v => v.col("c", ui.Box { h: .Fill }) { v =>
+            v.rect("first", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(ink(p.ink)) }) })
+            welcome_step(mut v, p, "in", if inside { "Signed in with Spotify" } else { "Your Spotify" }, "In your browser, on Spotify's own page. You need Premium.", w, if inside { "Done" } else if waiting { "" } else { "Sign in" }, !inside, if inside { .Nothing } else { .Op(.SignIn) })
+            rule(mut v, "l1", p.rule)
+            if inside { welcome_step(mut v, p, "mac", "Songs on this Mac", "MP3, AAC, ALAC, FLAC, WAV, AIFF", w, "Choose folders", false, .AddFolder) } else { welcome_step(mut v, p, "mac", "Only the songs on this Mac", "MP3, AAC, ALAC, FLAC, WAV, AIFF. You can sign in later.", w, "Without Spotify", false, .Guest) }
+            rule(mut v, "l2", p.rule)
+            if inside { welcome_step(mut v, p, "solo", "If Spotify's songs stay silent", "Some accounts need Soloist, a small helper from Spotify.", w, "Set up", false, .SoloOpen) }
+        } }
+        placed(mut v, "foot", air, s.h - 46.0, s.w - air * 2.0, 24.0) { v => say(mut v, "t", "Opus Play is not made by, for or with Spotify. It is a fork of Bloodify by Awesamarth.", .Fill, 14.0, REGULAR, p.dim) }
+    }
+}
+
+/// The records as stripes, from the left as their colours come.
+priv fn op_coming(mut v: ui.View<Msg>, p: Pal, look: Look, s: State, w: f32, h: f32) {
+    let all = [x.clone() for x in s.lib.side if x.uri.starts_with("spotify:album:")]
+    let known: Vec<u32> = []
+    let asks: u64 = 0
+    for x in all { if s.op.colours.get_view(first_of(x.cover)) is .Some(cs) && !cs.is_empty() { for k in 0..std.num.min(cs.len(), 2) { known.push(worn(cs[k], x.name.len() + k)) } } else if asks < 24 && !x.cover.is_empty() {
+        let _ = look.covers.get(first_of(x.cover), false)
+        asks += 1
+    } }
+    let n = all.len()
+    let here = known.len() / 2
+    // A few records make a few stripes, not two walls.
+    let long = if n == 0 { 0.0 } else { std.f32.min(w / (n * 2).to_f32(), 14.0) * known.len().to_f32() }
+    if long > 1.0 { draw_stripes(mut v, "stripes", p, known, long, h) }
+    let words = if n == 0 { "On their way" } else if here >= n { many(n, "record", "records") } else { "${count(here)} of ${many(n, "record", "records")} so far" }
+    let room = wide(mut v, words, set_in(17.0, MEDIUM, 0)) + 4.0
+    if long + room + 40.0 < w { placed(mut v, "far", long + 20.0, h - 38.0, room, 26.0) { v => say(mut v, "t", words, .Fill, 17.0, MEDIUM, p.ink) } }
+}
+
+priv fn welcome_step(mut v: ui.View<Msg>, p: Pal, key: str, name: str, about: str, w: f32, label: str, strong: bool, move msg: Msg) {
+    v.row(key, ui.Box { h: px(81.0), align: .Center, gap: 16.0 }) { v =>
+        v.col("w", ui.Box {}) { v =>
+            say(mut v, "t", name, .Fill, 17.0, MEDIUM, p.ink)
+            let lines = broken(mut v, about, ui.Font.sized(14.0, REGULAR), w - 52.0 - (if label.is_empty() { 34.0 } else { wide(mut v, label, set_in(15.0, MEDIUM, 0)) }))
+            for i in 0..std.num.min(lines.len(), 2) { say(mut v, "b$i", lines[i], .Fill, 14.0, REGULAR, p.dim) }
+        }
+        if label.is_empty() { spinner(mut v, "s", 34.0, ink(p.ink)) } else if label == "Done" { word(mut v, "d", "Done", set_in(15.0, REGULAR, p.ink)) } else { block(mut v, p, "b", label, "", strong, 44.0, msg) }
+    }
+}

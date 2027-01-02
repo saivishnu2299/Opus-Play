@@ -436,6 +436,7 @@ fn note_told(x: bloodify.Told) needs { EngineLog } {
         .Elsewhere(on) => if on { "played on elsewhere" } else { "paused elsewhere" }
         .Primed => "the last song waits ready"
         .Thin(on) => if on { "the song doesn't come fast enough" } else { "the song comes again" }
+        .Lined { .. } => return
     })
 }
 /// Which page began it, 0 for the engine, and its count there.

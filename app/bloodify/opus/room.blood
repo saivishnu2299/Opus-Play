@@ -1,0 +1,156 @@
+/// Where things stand in our window. Bloodify's `layout` asks here while the window is ours, so that its scrolling, choosing and
+/// dragging go on with our measures.
+namespace bloodify
+
+/// The strip with the search field, and the titles of the columns that stick under it.
+const OP_TOP: f32 = 64.0
+const OP_HEAD: f32 = 30.0
+/// Air beside the page's content.
+const OP_AIR: f32 = 40.0
+/// Where the picture in the panel begins.
+const OP_ART: f32 = 64.0
+/// The player alone, with two songs on one line, with the decks.
+const BAR_LOW: f32 = 96.0
+const BAR_JOIN: f32 = 232.0
+const BAR_DECKS: f32 = 476.0
+/// The decks need this much room from side to side.
+const DECKS_LEAST: f32 = 1100.0
+const DECKS_TALL: f32 = 680.0
+
+/// How high the bar at the bottom is.
+pub fn State.bar_h(s: State) -> f32 {
+    if !s.op.on { return BAR_H }
+    match s.risen() { .Low => BAR_LOW, .Join => BAR_JOIN, .Decks => std.f32.min(BAR_DECKS, s.h - 200.0) }
+}
+/// How far it has risen, and may.
+fn State.risen(s: State) -> Rise { if !s.dj.on { .Low } else if s.op.rise is .Decks && s.w >= DECKS_LEAST && s.h >= DECKS_TALL { .Decks } else { .Join } }
+
+fn State.op_side_w(s: State) -> f32 { if s.side_small || s.w < 1100.0 { SIDE_SMALL } else { s.side_wide } }
+fn State.op_side_top(s: State) -> f32 { if s.op_side_w() == SIDE_SMALL { 212.0 + (if s.dj.cuts.is_empty() { 0.0 } else { 48.0 }) } else { 248.0 + (if s.dj.cuts.is_empty() { 0.0 } else { 44.0 }) } }
+fn State.op_right_w(s: State) -> f32 {
+    if s.right is .None || (s.right is .Now) && s.play.song.is_none() && !s.op.sound { return 0.0 }
+    let room = s.w - s.op_side_w() - PAGE_LEAST
+    // A video gets more, where there is more.
+    let wide = if s.video.step != .Off || s.watches && s.may_have_video() { std.f32.max(s.right_wide, std.f32.min(480.0, room)) } else { s.right_wide }
+    if wide <= room { wide } else if s.right_alone() { s.w - s.op_side_w() } else { 0.0 }
+}
+/// The video goes from edge to edge of the panel.
+fn State.op_art_w(s: State) -> f32 { if s.right_alone() { std.f32.min(s.right_w(), std.f32.clamp(s.main_h() - 210.0, 320.0, 560.0)) } else { s.right_w() } }
+
+fn State.op_over_h(s: State) -> f32 { if s.titles_stick() { OP_TOP + OP_HEAD } else { OP_TOP } }
+fn State.over_least(s: State) -> f32 { if s.op.on { OP_TOP } else { TOP_H } }
+
+/// A song in the queue's panel, and the first one's top.
+fn State.line_h(s: State) -> f32 { if s.op.on { 52.0 } else { LINE_ROW } }
+fn State.line_0(s: State) -> f32 { if s.op.on { 86.0 } else { LINE_TOP } }
+
+/// Covers beside each other on `w`: how many, and how wide each is.
+fn op_cells(w: f32, wish: f32 = 145.0) -> (u64, f32) {
+    let n = std.num.max(((w + 16.0) / (wish + 8.0)).to_u64(), 2)
+    (n, (w + 16.0) / n.to_f32() - 16.0)
+}
+const UNDER_COVER: f32 = 62.0
+
+/// A piece of a page that isn't a song: each has its height and is only made when it shows.
+pub enum Bit {
+    Week, Stopped, Long
+    /// A heading with one line of covers; one line of them by itself, from a card on.
+    Cards(u64), Line(u64)
+    /// The library: a year's name over its records, covers from one to another, the names' titles, one name.
+    Year { year: i64, from: u64, to: u64 }, Covers(u64, u64), Titles, Name(u64)
+    Big, Fresh(u64), None(str)
+    /// One place where what was searched is sung.
+    Sung(u64)
+    Cut(u64)
+    More, Liked, Life, Makers
+}
+
+/// What was searched, in the person's own music: it stands above all else.
+fn State.own_h(s: State) -> f32 { if (s.place is .Search) && s.find_only.is_empty() && s.own_found().len() > 0 { 408.0 } else { 0.0 } }
+
+fn State.week_scale(s: State) -> f32 { std.f32.min(s.inner_w() / 736.0, 1.3) }
+
+fn State.bits_of(s: State) -> Vec<(Bit, f32)> {
+    let out: Vec<(Bit, f32)> = []
+    let w = s.inner_w()
+    let (_, size) = op_cells(w)
+    match s.place {
+        .Home => {
+            if s.big_covers().len() > 0 { out.push((.Week, 128.0 + 232.0 * s.week_scale())) }
+            let stops = s.stops_here().len()
+            if stops > 0 { out.push((.Stopped, 72.0 + stops.to_f32() * 64.0)) }
+            if s.long_ago().len() > 0 { out.push((.Long, 48.0 + size + UNDER_COVER + 24.0)) }
+            for i in 0..s.home.len() { if !s.home[i].cards.is_empty() { out.push((.Cards(i), 48.0 + size + UNDER_COVER + 24.0)) } }
+            if out.is_empty() { out.push((.None("Play something, and it will be here the next time"), 200.0)) }
+        }
+        .Ours(.Library) => s.library_bits(mut out)
+        .Ours(.Fresh) => s.fresh_bits(mut out)
+        .Ours(.Cuts) => {
+            for i in 0..s.dj.cuts.len() { out.push((.Cut(i), 50.0)) }
+            if s.dj.cuts.is_empty() { out.push((.None("Raise the decks, mark a piece under Sample, and keep it: it stands here"), 120.0)) }
+        }
+        .Search => {
+            if s.find_only.is_empty() {
+                for i in 0..s.found.shelves.len() { if !s.found.shelves[i].cards.is_empty() { out.push((.Cards(i), 48.0 + size + UNDER_COVER + 50.0)) } }
+            } else if s.find_only == "Words" {
+                for i in 0..s.op.made.sung.len() { out.push((.Sung(i), 72.0)) }
+                if s.op.made.sung.is_empty() { out.push((.None("No line of a song you heard since Opus Play opened has these words"), 120.0)) }
+            } else if s.found_shelf() is .Some(x) { for i in 0..(x.cards.len() + op_cells(w).0 - 1) / op_cells(w).0 { out.push((.Line(i * op_cells(w).0), size + UNDER_COVER + 26.0)) } }
+        }
+        .Shelf { .. } => if s.open_shelf() is .Some(x) { for i in 0..(x.cards.len() + op_cells(w).0 - 1) / op_cells(w).0 { out.push((.Line(i * op_cells(w).0), size + UNDER_COVER)) } }
+        .List(u) => if s.open_list() is .Some(l) {
+            if s.sees_more() { out.push((.More, 56.0)) }
+            if s.sees_liked() { out.push((.Liked, 116.0)) }
+            for i in 0..l.shelves.len() {
+                // An artist's own records stand above their songs.
+                if sort_of(u) is .Artist && i == 0 { continue }
+                if !l.shelves[i].cards.is_empty() { out.push((.Cards(i), 72.0 + size + UNDER_COVER + 24.0)) }
+            }
+            if s.sees_life() { out.push((.Life, 190.0)) }
+        }
+        _ => {}
+    }
+    out
+}
+
+/// Whether the page's head stands on the dark ground of a record.
+fn State.on_record(s: State) -> bool { if s.compact() { false } else if s.place is .List(u) { sort_of(u) is .Album } else { false } }
+
+fn State.op_hero_h(s: State) -> f32 {
+    let .List(u) = s.place else { return 0.0 }
+    if s.compact() { return 112.0 }
+    match sort_of(u) {
+        .Album => 348.0
+        .Artist => 236.0 + s.records_h()
+        _ => 320.0
+    }
+}
+/// An artist's records on one shelf, the longest heard the largest.
+fn State.records_h(s: State) -> f32 { if s.open_list() is .Some(l) && l.shelves.len() > 0 && l.shelves[0].cards.len() > 0 { 48.0 + 196.0 * std.f32.min(s.inner_w() / 736.0, 1.3) + 56.0 } else { 0.0 } }
+
+fn State.op_page(s: State) -> Page {
+    let bits = s.bits_of()
+    let shelves = [h for (_, h) in bits]
+    match s.place {
+        .Home => Page { hero: 168.0, shelves }
+        .Ours(.Library) => Page { hero: s.library_hero(), shelves }
+        .Ours(.Fresh) => Page { hero: 208.0, shelves }
+        .Ours(.Cuts) => Page { hero: 144.0, shelves }
+        .Search => {
+            if !s.found.trouble.is_empty() { return Page { hero: 420.0 } }
+            let songs = s.row_count()
+            Page { hero: 124.0 + s.own_h(), head: if songs == 0 { 0.0 } else if s.find_only.is_empty() { 48.0 } else { 8.0 }, rows: songs, row: 52.0, shelves, end: if s.found.coming { 112.0 } else { 48.0 } }
+        }
+        .Shelf { .. } => Page { hero: 176.0, shelves }
+        .Equalizer => Page { hero: OP_TOP + 664.0 }
+        .Settings => Page { hero: OP_TOP + 1612.0 + s.folders.len().to_f32() * 40.0 + 96.0 }
+        .List(u) => {
+            let none = s.open_list().is_none()
+            match sort_of(u) {
+                .Album => Page { hero: s.op_hero_h(), head: if none { 0.0 } else { 16.0 }, rows: s.row_count(), discs: s.discs(), row: 44.0, disc: 44.0, shelves }
+                .Artist => Page { hero: s.op_hero_h(), head: if none || s.row_count() == 0 { 0.0 } else { 48.0 }, rows: s.row_count(), row: 56.0, shelves }
+                _ => Page { hero: s.op_hero_h(), head: if none { 0.0 } else { OP_HEAD }, rows: s.row_count(), row: 52.0, shelves }
+            }
+        }
+    }
+}

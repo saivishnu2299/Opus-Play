@@ -1,0 +1,43 @@
+/// Our window: the light side and page, the dark panel and bar, and over them what Bloodify opens.
+namespace bloodify
+
+fn op_window(mut v: ui.View<Msg>, look: Look, s: State) {
+    v.col("all", ui.Box { h: .Fill }) { v =>
+        v.row("up", ui.Box { h: px(s.main_h()) }) { v =>
+            let all = stamp(s.window_stamp(look))
+            let ours = stamp([all, s.op.rev, s.op.made.fresh.len(), if s.op.is_night() { 1 } else { 0 }, s.op.weekday, s.queue.key])
+            let again = s.replays()
+            if !again { op_side(mut v, look, s) } else if v.begin_memo("side", stamp([ours, 1, bits(s.side_scroll)])) is .Some(g) {
+                op_side(mut v, look, s)
+                v.end_memo(move g)
+            }
+            // What moves with the song on the page moves a few times a second, no more.
+            let beat = if s.page_moves() { (s.done() * 1200.0).to_u64() } else { 0 }
+            if s.right_alone() {} else if !again || s.rolling || s.open_list() is .None && (s.place is .List(_)) { op_main(mut v, look, s) } else if v.begin_memo("main", stamp([ours, 2, bits(s.off()), beat, if s.lit is .Some(i) { i + 1 } else { 0 }])) is .Some(g) {
+                op_main(mut v, look, s)
+                v.end_memo(move g)
+            }
+            op_right(mut v, look, s)
+        }
+    }
+    op_theatre(mut v, look, s)
+    v.col("low", ui.Box { h: .Fill, justify: .End }) { v => op_bar(mut v, look, s) }
+    if !s.theatre() {
+        draw_edge(mut v, s, 1, s.side_w())
+        if s.right_w() > 0.0 && !s.right_alone() { draw_edge(mut v, s, 2, s.w - s.right_w()) }
+    }
+}
+/// Whether the page shows where the song is.
+fn State.page_moves(s: State) -> bool {
+    if s.play.song.is_none() { return false }
+    match s.place { .List(u) => s.queue.from == u || s.row_count() < 200, .Ours(.Fresh) => true, _ => false }
+}
+
+/// The small menu of ours, among those of Bloodify's.
+fn op_over(mut v: ui.View<Msg>, s: State) {
+    let open = opens(mut v, "op-menu", !(s.op.menu is .None))
+    if !(s.op.menu is .None) { op_menu(mut v, s, open) }
+}
+
+/// What is heard, by itself on the whole window; with the decks the bar rises and the page stays.
+pub fn State.ours(s: State) -> bool { s.op.on && !(s.who is .Out | .Waiting) && !s.stage }

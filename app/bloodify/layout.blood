@@ -27,7 +27,9 @@ pub const LINE_TOP: f32 = 188.0
 /// The page as blocks from top to bottom: its head, the column titles, the songs, the shelves, some air.
 pub struct Page { pub hero: f32 = 0.0, pub head: f32 = 0.0, pub rows: u64 = 0,
     /// The rows that begin a disc, where there are several.
-    pub discs: Vec<u64> = [], pub shelves: Vec<f32> = [], pub end: f32 = 48.0 }
+    pub discs: Vec<u64> = [], pub shelves: Vec<f32> = [], pub end: f32 = 48.0,
+    /// How high a song and the line over a disc are.
+    pub row: f32 = ROW, pub disc: f32 = DISC_H }
 /// Over the first song of each disc stands which one it is.
 pub const DISC_H: f32 = 52.0
 
@@ -44,8 +46,8 @@ pub fn Page.height(p: Page) -> f32 {
 }
 
 pub fn Page.top_of_row(p: Page, i: u64) -> f32 {
-    let y = p.hero + p.head + i.to_f32() * ROW
-    for d in p.discs { if d <= i { y += DISC_H } }
+    let y = p.hero + p.head + i.to_f32() * p.row
+    for d in p.discs { if d <= i { y += p.disc } }
     y
 }
 
@@ -53,10 +55,10 @@ pub fn Page.top_of_row(p: Page, i: u64) -> f32 {
 pub fn Page.row_under(p: Page, y: f32) -> Option<u64> {
     let z = y - p.hero - p.head
     if z < 0.0 { return .None }
-    if p.discs.is_empty() { return if z / ROW < p.rows.to_f32() { .Some((z / ROW).to_u64()) } else { .None } }
+    if p.discs.is_empty() { return if z / p.row < p.rows.to_f32() { .Some((z / p.row).to_u64()) } else { .None } }
     for i in 0..p.rows {
         let top = p.top_of_row(i)
-        if y >= top && y < top + ROW { return .Some(i) }
+        if y >= top && y < top + p.row { return .Some(i) }
     }
     .None
 }
@@ -64,7 +66,7 @@ pub fn Page.row_under(p: Page, y: f32) -> Option<u64> {
 priv fn Page.size(p: Page, block: u64) -> f32 {
     if block == 0 { return p.hero }
     if block == 1 { return p.head }
-    if block < 2 + p.rows { return if p.discs.contains(block - 2) { ROW + DISC_H } else { ROW } }
+    if block < 2 + p.rows { return if p.discs.contains(block - 2) { p.row + p.disc } else { p.row } }
     let k = block - 2 - p.rows
     if k < p.shelves.len() { p.shelves[k] } else { p.end }
 }
@@ -74,7 +76,7 @@ pub fn Page.span(p: Page, off: f32, view: f32) -> Span {
     let y: f32 = 0.0 - off
     // Past the head the rows are all alike, unless discs part them.
     if off > p.hero + p.head && p.rows > 0 && p.discs.is_empty() {
-        let k = std.num.min(((off - p.hero - p.head) / ROW).to_u64(), p.rows)
+        let k = std.num.min(((off - p.hero - p.head) / p.row).to_u64(), p.rows)
         i = 2 + k
         y = p.top_of_row(k) - off
     }
@@ -104,7 +106,7 @@ pub fn shelf_height(w: f32, n: u64, all: bool) -> f32 {
 }
 
 /// The sidebar's width; in a narrow window only its covers show.
-pub fn State.side_w(s: State) -> f32 { if s.side_small || s.w - s.side_wide < PAGE_LEAST { SIDE_SMALL } else { s.side_wide } }
+pub fn State.side_w(s: State) -> f32 { if s.op.on { s.op_side_w() } else if s.side_small || s.w - s.side_wide < PAGE_LEAST { SIDE_SMALL } else { s.side_wide } }
 /// A window as narrow as a pane beside something else: one thing at a time, and the player's most needed buttons.
 pub fn State.slim(s: State) -> bool { s.w < 860.0 }
 /// How wide the two ends of the player's bar are, the song's and the buttons'; between them is what plays and stops.
@@ -135,7 +137,7 @@ pub fn State.right_alone(s: State) -> bool {
         .None => false
     }
 }
-pub fn State.right_w(s: State) -> f32 { if s.right_alone() { s.w - s.side_w() } else if (s.right is .None) || (s.right is .Now) && (s.play.song is .None) || s.w - s.side_w() - s.right_wide < PAGE_LEAST { 0.0 } else { s.right_wide } }
+pub fn State.right_w(s: State) -> f32 { if s.op.on { s.op_right_w() } else if s.right_alone() { s.w - s.side_w() } else if (s.right is .None) || (s.right is .Now) && (s.play.song is .None) || s.w - s.side_w() - s.right_wide < PAGE_LEAST { 0.0 } else { s.right_wide } }
 /// What shows of it.
 pub fn State.right_shows(s: State) -> Right { if s.right_w() > 0.0 { s.right } else { .None } }
 pub fn State.main_w(s: State) -> f32 { s.w - s.side_w() - s.right_w() }
@@ -145,6 +147,7 @@ pub fn State.main_w(s: State) -> f32 { s.w - s.side_w() - s.right_w() }
 pub struct Cells { pub n: u64, pub w: f32, pub h: f32 }
 pub fn State.side_cells(s: State) -> Cells {
     let w = s.side_w()
+    if s.op.on { return Cells { n: 1, w, h: if w == SIDE_SMALL { 56.0 } else { 52.0 } } }
     if w == SIDE_SMALL { return Cells { n: 1, w, h: 60.0 } }
     let room = w - 20.0
     match s.browse.shape {
@@ -161,12 +164,12 @@ pub fn State.side_cells(s: State) -> Cells {
     }
 }
 /// Above the library's first line.
-pub fn State.side_top(s: State) -> f32 { if s.side_w() == SIDE_SMALL { 144.0 } else { 220.0 } }
+pub fn State.side_top(s: State) -> f32 { if s.op.on { s.op_side_top() } else if s.side_w() == SIDE_SMALL { 144.0 } else { 220.0 } }
 
 /// The place in the library's lines at `x`, `y`, and how far down in it, 0 to 1.
 pub fn State.side_at(s: State, x: f32, y: f32) -> Option<(u64, f32)> {
     let z = y - s.side_top() + s.side_scroll
-    if y < s.side_top() || y >= s.h - BAR_H || x < 0.0 || x >= s.side_w() { return .None }
+    if y < s.side_top() || y >= s.h - s.bar_h() || x < 0.0 || x >= s.side_w() { return .None }
     let c = s.side_cells()
     let row = (z / c.h).to_u64()
     let col = if c.n == 1 { 0u64 } else { std.num.min((std.f32.max(x - 10.0, 0.0) / c.w).to_u64(), c.n - 1) }
@@ -194,13 +197,13 @@ priv fn State.shelf_target(s: State, d: Drag) -> Target {
 }
 
 /// What the page's content has beside its margins.
-pub fn State.inner_w(s: State) -> f32 { s.main_w() - 64.0 }
-pub fn State.main_h(s: State) -> f32 { s.h - BAR_H }
+pub fn State.inner_w(s: State) -> f32 { s.main_w() - if s.op.on { 80.0 } else { 64.0 } }
+pub fn State.main_h(s: State) -> f32 { s.h - s.bar_h() }
 
 /// On an artist's page, the line with how many of their songs are liked.
 pub const LIKED_H: f32 = 74.0 + 88.0 + 32.0
 pub fn State.on_artist(s: State) -> bool { if s.place is .List(u) { sort_of(u) is .Artist } else { false } }
-pub fn State.hero_h(s: State) -> f32 { if s.on_artist() { ARTIST_HERO } else { HERO } }
+pub fn State.hero_h(s: State) -> f32 { if s.op.on { s.op_hero_h() } else if s.on_artist() { ARTIST_HERO } else { HERO } }
 /// What stands between an artist's songs and albums: the way to more popular songs, and to the liked ones.
 pub fn State.sees_more(s: State) -> bool { s.on_artist() && s.filter.is_empty() && (if s.open_list() is .Some(l) { l.rows.len() > 5 } else { false }) }
 /// A few lines about them, at the foot of the page.
@@ -276,9 +279,10 @@ pub fn State.discs(s: State) -> Vec<u64> {
 pub fn State.sorted(s: State) -> Option<Sorted> { if s.place is .List(u) { s.sorts.get_cloned(u) } else { .None } }
 
 pub fn State.page(s: State) -> Page {
+    if s.op.on { return s.op_page() }
     let w = s.inner_w()
     match s.place {
-        .Home => Page { hero: s.home_hero(), shelves: [shelf_height(w, x.cards.len(), false) for x in s.home] }
+        .Home | .Ours(_) => Page { hero: s.home_hero(), shelves: [shelf_height(w, x.cards.len(), false) for x in s.home] }
         .Search => {
             if !s.found.trouble.is_empty() { return Page { hero: 420.0 } }
             // One kind fills the page, each line of covers a block; else a few of each.
@@ -319,37 +323,37 @@ pub fn State.tiles(s: State) -> u64 { if s.inner_w() > 860.0 { 4 } else if s.inn
 pub fn State.off(s: State) -> f32 { s.scroll.get_cloned(s.place.key()) ?? 0.0 }
 pub fn State.most(s: State) -> f32 { std.f32.max(s.page().height() - s.main_h(), 0.0) }
 /// How far a list has to be rolled for its name and the columns' titles to stick at the top.
-pub fn State.sticks_at(s: State) -> f32 { s.hero_h() - TOP_H - NAME_H }
+pub fn State.sticks_at(s: State) -> f32 { s.hero_h() - if s.op.on { OP_TOP } else { TOP_H + NAME_H } }
 pub fn State.sticks(s: State) -> bool { s.off() > s.sticks_at() && s.open_list() is .Some(_) }
 /// Down to where something lies over the page's rows.
-pub fn State.over_h(s: State) -> f32 { if s.sticks() { TOP_H + NAME_H + (if s.titles_stick() { HEAD } else { 0.0 }) } else { TOP_H } }
+pub fn State.over_h(s: State) -> f32 { if s.op.on { s.op_over_h() } else if s.sticks() { TOP_H + NAME_H + (if s.titles_stick() { HEAD } else { 0.0 }) } else { TOP_H } }
 /// The columns' titles go with their songs: over an artist's albums they would mean nothing.
-pub fn State.titles_stick(s: State) -> bool { s.sticks() && !s.on_artist() && s.page().top_of_row(s.row_count()) - s.off() > TOP_H + NAME_H + HEAD }
+pub fn State.titles_stick(s: State) -> bool { s.sticks() && !s.on_artist() && s.page().top_of_row(s.row_count()) - s.off() > (if s.op.on { OP_TOP + OP_HEAD } else { TOP_H + NAME_H + HEAD }) }
 
 pub fn State.side_most(s: State) -> f32 {
     let c = s.side_cells()
-    std.f32.max(((s.shelf.len() + c.n - 1) / c.n).to_f32() * c.h + 16.0 - (s.h - BAR_H - s.side_top()), 0.0)
+    std.f32.max(((s.shelf.len() + c.n - 1) / c.n).to_f32() * c.h + 16.0 - (s.h - s.bar_h() - s.side_top()), 0.0)
 }
 
 /// The queue's panel: the person's own line, a title, the rest of the list.
 pub fn State.line_top(s: State, own: bool) -> f32 {
     let mine = s.queue.mine.len()
-    if own || mine == 0 { LINE_TOP } else { LINE_TOP + mine.to_f32() * LINE_ROW + 44.0 }
+    if own || mine == 0 { s.line_0() } else { s.line_0() + mine.to_f32() * s.line_h() + 44.0 }
 }
 pub fn State.line_most(s: State) -> f32 {
-    std.f32.max(s.line_top(false) + s.queue.rest.len().to_f32() * LINE_ROW + 24.0 - s.main_h(), 0.0)
+    std.f32.max(s.line_top(false) + s.queue.rest.len().to_f32() * s.line_h() + (if s.op.on { 72.0 } else { 24.0 }) - s.main_h(), 0.0)
 }
 
 /// The line of a list at `x`, `y`: of the library, the page or the queue.
 pub fn State.spot_at(s: State, x: f32, y: f32) -> Spot {
-    if y >= s.h - BAR_H { return .Nothing }
+    if y >= s.h - s.bar_h() { return .Nothing }
     if x < s.side_w() { return if s.side_at(x, y) is .Some((k, _)) && k < s.shelf.len() { .Side(s.shelf[k].i) } else { .Nothing } }
     if s.right_w() > 0.0 && x > s.w - s.right_w() {
         if !(s.right is .Queue) { return .Nothing }
         for own in [true, false] {
             let z = y + s.right_scroll - s.line_top(own)
             let those = if own { s.queue.mine.view_of() } else { s.queue.rest.view_of() }
-            if z >= 0.0 && z / LINE_ROW < those.len().to_f32() { return .Line(those[(z / LINE_ROW).to_u64()].key) }
+            if z >= 0.0 && z / s.line_h() < those.len().to_f32() { return .Line(those[(z / s.line_h()).to_u64()].key) }
         }
         return .Nothing
     }
@@ -361,7 +365,7 @@ pub fn State.row_under(s: State, x: f32, y: f32) -> Option<u64> { if s.spot_at(x
 
 /// Where things dragged to `x`, `y` would land.
 pub fn State.target(s: State, d: Drag) -> Target {
-    let bar = s.h - BAR_H
+    let bar = s.h - s.bar_h()
     if d.y >= bar { return .LineEnd }
     if d.x < s.side_w() {
         // In the person's own order what comes from here moves; everything else is put into a playlist.
@@ -376,20 +380,20 @@ pub fn State.target(s: State, d: Drag) -> Target {
     if (s.right is .Queue) && d.x > s.w - s.right_w() {
         let y = d.y + s.right_scroll
         let mine = s.queue.mine.len()
-        if y < s.line_top(true) + mine.to_f32() * LINE_ROW + 22.0 || mine == 0 && y < LINE_TOP {
-            let i = std.f32.max(y - LINE_TOP + LINE_ROW * 0.5, 0.0) / LINE_ROW
+        if y < s.line_top(true) + mine.to_f32() * s.line_h() + 22.0 || mine == 0 && y < s.line_0() {
+            let i = std.f32.max(y - s.line_0() + LINE_ROW * 0.5, 0.0) / s.line_h()
             if i.to_u64() < mine { return .Line(s.queue.mine[i.to_u64()].key) }
             return .LineEnd
         }
-        let i = (std.f32.max(y - s.line_top(false) + LINE_ROW * 0.5, 0.0) / LINE_ROW).to_u64()
+        let i = (std.f32.max(y - s.line_top(false) + LINE_ROW * 0.5, 0.0) / s.line_h()).to_u64()
         if d.keys.is_empty() || i >= s.queue.rest.len() { return .LineEnd }
         return .Line(s.queue.rest[i].key)
     }
-    if s.open_list() is .Some(l) && l.can_edit && s.filter.is_empty() && (s.sorted() is .None) && !d.songs.is_empty() && d.y > s.over_h() {
+    if s.open_list() is .Some(l) && l.can_edit && s.filter.is_empty() && (s.sorted() is .None) && s.order.is_empty() && !d.songs.is_empty() && d.y > s.over_h() {
         let p = s.page()
-        let y = d.y + s.off() - p.top_of_row(0) + ROW * 0.5
+        let y = d.y + s.off() - p.top_of_row(0) + p.row * 0.5
         if y < 0.0 { return .Nowhere }
-        let i = std.num.min((y / ROW).to_u64(), l.rows.len())
+        let i = std.num.min((y / p.row).to_u64(), l.rows.len())
         return .Before { list: l.uri.clone(), mark: if i < l.rows.len() { l.rows[i].mark.clone() } else { "" }, row: i }
     }
     .Nowhere

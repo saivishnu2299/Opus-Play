@@ -1,0 +1,238 @@
+/// The decks' other view: a piece of the song, cut out and laid on eight pads.
+namespace bloodify
+
+fn op_sample(mut v: ui.View<Msg>, look: Look, s: State, p: Pal) {
+    let w = s.w - DECK_AIR * 2.0
+    let side = s.dj.at
+    let d = s.dj.deck(side)
+    let marked = d.end > d.start
+    placed(mut v, "closer", 0.0, STRIP, s.w, 158.0) { v => op_closer(mut v, s, side, p, s.w, 158.0) }
+    let tools: f32 = 64.0
+    placed(mut v, "line", DECK_AIR, 214.0, w - tools, 34.0) { v => op_outline(mut v, s, side, p, w - tools, .Some((s.dj.view, s.dj.view + s.dj.span * dj.RATE))) }
+    placed(mut v, "near", s.w - DECK_AIR - tools + 8.0, 212.0, tools - 8.0, 30.0) { v => v.row("r", ui.Box { h: .Fill, align: .Center, justify: .End }) { v =>
+        mark(mut v, p, s.way(), "out", "minus.magnifyingglass", "Show more of the song", 28.0, 14.0, false, .Dj(.Zoom(1.6)))
+        mark(mut v, p, s.way(), "in", "plus.magnifyingglass", "Closer", 28.0, 14.0, false, .Dj(.Zoom(0.625)))
+    } }
+    // What there is less need for stands in the strip, where there is room.
+    let roomy = s.w >= 1380.0
+    placed(mut v, "which", 190.0, 0.0, std.f32.max(s.w - 190.0 - 560.0, 200.0), STRIP) { v => v.row("r", ui.Box { h: .Fill, gap: 14.0, align: .Center, style: v.style(ui.Style { clip_children: true }) }) { v =>
+        word(mut v, "w", "Deck", set_in(15.0, REGULAR, p.dim))
+        tab(mut v, p, "a", "A", 15.0, 32.0, side is .A, .Dj(.At(.A)))
+        tab(mut v, p, "b", "B", 15.0, 32.0, side is .B, .Dj(.At(.B)))
+        v.spacer("s", px(10.0), px(1.0))
+        if d.period > 0.0 {
+            deed(mut v, p, "here", "Beat here", 14.0, false, .Dj(.BeatHere))
+            deed(mut v, p, "less", "÷2", 14.0, false, .Dj(.BeatTimes(0.5)))
+            deed(mut v, p, "more", "×2", 14.0, false, .Dj(.BeatTimes(2.0)))
+        }
+        if s.w >= 1200.0 { box_word(mut v, s, p, "lock", "Key lock", d.keeps_key, .Dj(.Turn(side, .KeepKey, if d.keeps_key { 0.0 } else { 1.0 }))) }
+        if !roomy { op_steps(mut v, s, side, p) }
+    } }
+    placed(mut v, "deeds", DECK_AIR, 272.0, w, 48.0) { v => v.row("r", ui.Box { h: .Fill, gap: if roomy { 18.0 } else { 13.0 }, align: .Center }) { v =>
+        let on = d.playing || s.dj.of(side).play
+        disc(mut v, look, "play", 44.0, on, s.dj.is_coming(side) && !s.dj.has(side), s.deck_part(side), if on { "Pause" } else { "Play" }, s.way(), .Dj(.Play(side)))
+        if s.w >= 1200.0 {
+            let name = if s.dj_song(side) is .Some(x) { x.name.clone() } else { "No song yet" }
+            say(mut v, "t", name, px(std.f32.min(std.f32.ceil(wide(mut v, name, set_in(17.0, MEDIUM, 0))) + 2.0, if roomy { 130.0 } else { 96.0 })), 17.0, MEDIUM, p.ink)
+        }
+        tab(mut v, p, "in", "In", 15.0, 40.0, s.dj.of(side).mark is .Some(_), .Dj(.MarkIn(side)))
+        tab(mut v, p, "out", "Out", 15.0, 40.0, false, .Dj(.MarkOut(side)))
+        tab(mut v, p, "loop", "Loop", 15.0, 40.0, d.looping, .Dj(.Do(side, if marked { .LoopToggle } else { .LoopBeats(4.0) })))
+        deed(mut v, p, "half", "½", 15.0, false, .Dj(.Do(side, .LoopTimes(0.5))))
+        let long = if !marked { "–" } else if d.period > 0.0 && (d.end - d.start) / d.period > 0.9 { let n = beats_word((d.end - d.start) / d.period); "$n ${if n == "1" { "beat" } else { "beats" }}, ${one_place((d.end - d.start) / dj.RATE)} s" } else { "${one_place((d.end - d.start) / dj.RATE)} s" }
+        word(mut v, "long", long, set_in(15.0, MEDIUM, p.ink))
+        deed(mut v, p, "twice", "2×", 15.0, false, .Dj(.Do(side, .LoopTimes(2.0))))
+        box_word(mut v, s, p, "snap", "Snap", s.dj.snap, .Dj(.Snap))
+        deed(mut v, p, "chop", "Chop in 8", 15.0, true, .Dj(.Chop))
+        v.space()
+        tab(mut v, p, "jump", "Jump", 15.0, 40.0, s.dj.mode is .Jump, .Dj(.Mode(.Jump)))
+        tab(mut v, p, "once", "One shot", 15.0, 40.0, s.dj.mode is .Once, .Dj(.Mode(.Once)))
+        tab(mut v, p, "repeat", "Repeat", 15.0, 40.0, s.dj.mode is .Repeat, .Dj(.Mode(.Repeat)))
+        if roomy { op_steps(mut v, s, side, p) }
+        block(mut v, p, "keep", "Keep this cut", "", true, 40.0, .Dj(.KeepCut))
+    } }
+    placed(mut v, "pads", DECK_AIR, 336.0, w, 112.0) { v => op_pads(mut v, s, side, p, w) }
+}
+
+/// Pitch and tempo, by steps; a press on the number puts it back.
+fn op_steps(mut v: ui.View<Msg>, s: State, side: dj.Side, p: Pal) {
+    let d = s.dj.deck(side)
+    step_word(mut v, s, p, "key", "Pitch", signed(d.key), .Dj(.Turn(side, .Key, std.f64.max(d.key - 1.0, -12.0))), .Dj(.Turn(side, .Key, std.f64.min(d.key + 1.0, 12.0))), .Dj(.Turn(side, .Key, 0.0)))
+    step_word(mut v, s, p, "tempo", "Tempo", "${std.f64.round(d.wish * 100.0).to_u64()}%", .Dj(.Turn(side, .Tempo, std.f64.max(d.wish - 0.01, 0.5))), .Dj(.Turn(side, .Tempo, std.f64.min(d.wish + 0.01, 2.0))), .Dj(.Turn(side, .Tempo, 1.0)))
+}
+priv fn step_word(mut v: ui.View<Msg>, s: State, p: Pal, key: str, label: str, value: str, move less: Msg, move more: Msg, move none: Msg) {
+    v.row(key, ui.Box { w: .Hug, h: px(32.0), align: .Center }) { v =>
+        mark(mut v, p, s.way(), "l", "minus", "$label down", 18.0, 9.0, false, less)
+        v.row("w", ui.Box { w: .Hug, gap: 4.0 }) { v =>
+            v.on_click(none)
+            word(mut v, "n", label, set_in(15.0, REGULAR, p.dim))
+            word(mut v, "v", value, set_in(15.0, MEDIUM, p.ink))
+        }
+        mark(mut v, p, s.way(), "m", "plus", "$label up", 18.0, 9.0, false, more)
+    }
+}
+
+/// A part of the song close up; the piece that was marked lies on a light ground. Pulling marks one, its ends can be moved, a
+/// press goes there.
+fn op_closer(mut v: ui.View<Msg>, s: State, side: dj.Side, p: Pal, w: f32, h: f32) {
+    let d = s.dj.deck(side)
+    let l = s.dj.of(side)
+    let has = s.dj.has(side)
+    let (view, per) = (s.dj.view, s.dj.span * dj.RATE / w.to_f64())
+    let marked = has && d.end > d.start
+    let base = h - 8.0
+    let (from, to) = if marked { (std.f32.clamp(spot_x(d.start, view, per), 0.0, w), std.f32.clamp(spot_x(d.end, view, per), 0.0, w)) } else { (0.0f32, 0.0f32) }
+    v.stack("closer", ui.Box { w: px(w), h: px(h), style: v.style(ui.Style { clip_children: true }) }) { v =>
+        v.canvas("under", ui.Size { w, h }) { mut c, _ =>
+            if to > from { c.line(pt(from, base * 0.5), pt(to, base * 0.5), ui.canvas.StrokeStyle { width: base, ink: ink(PAPER, if d.looping { 1.0 } else { 0.86 }) }) }
+            c.line(pt(0.0, base), pt(w, base), ui.canvas.StrokeStyle { width: 1.0, ink: ink(p.dim) })
+            if has && d.period > 0.0 && d.period / per > 7.0 {
+                let k = std.f64.ceil((view - d.anchor) / d.period)
+                let zero = spot_x(0.0, view, per)
+                for n in 0u64..220 {
+                    let x = spot_x(d.anchor + (k + n.to_f64()) * d.period, view, per)
+                    if x > w { break }
+                    if x < zero { continue }
+                    let inside = x > from + 1.0 && x < to - 1.0
+                    c.line(pt(x, 0.0), pt(x, base), ui.canvas.StrokeStyle { width: if inside { 1.5 } else { 1.0 }, ink: if inside { ink(p.ground) } else { ink(PAPER, 0.16) } })
+                }
+            }
+        }
+        let half = CLOSER / 2
+        let wide_ = w / CLOSER.to_f32()
+        for part in 0u64..2 { v.canvas(if part == 0 { "left" } else { "right" }, ui.Size { w, h }) { mut c, _ =>
+            for k in part * half..(part + 1) * half {
+                if k * 2 + 1 >= s.dj.closer.len() { break }
+                let loud = s.dj.closer[k * 2]
+                if loud == 0 { continue }
+                let x = (k.to_f32() + 0.5) * wide_
+                let y = std.f32.max(loud.to_f32() / 255.0 * (base - 30.0), 1.0)
+                c.line(pt(x, base), pt(x, base - y), ui.canvas.StrokeStyle { width: std.f32.max(wide_ * 0.55, 1.0), ink: ink(if x >= from && x <= to && to > from { p.ground } else { between(p.ground, PAPER, 0.62) }) })
+            }
+        } }
+        // What the person pulls over: a press alone goes there.
+        v.stack("hand", ui.Box { h: .Fill }) { v => v.rect("r", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) }) }
+        v.on_drag { e =>
+            let from = std.f32.clamp((e.start_x - e.rect.x) / std.f32.max(e.rect.w, 1.0), 0.0, 1.0)
+            let moved = std.f32.abs(e.dx) > 5.0
+            let (a, b) = (view + (from * w).to_f64() * per, view + (e.ratio_x() * w).to_f64() * per)
+            match e.kind {
+                .Cancel => .None
+                .End => if moved { .Some(.Dj(.Region { side, from: a, to: b })) } else { .Some(.Dj(.Do(side, .Jump(b)))) }
+                _ => if moved { .Some(.Dj(.Region { side, from: a, to: b })) } else { .None }
+            }
+        }
+        if has {
+            let x = spot_x(s.dj.seen[side.index()], view, per)
+            if x >= 0.0 && x < w - 2.0 { v.row("now", ui.Box { h: .Fill, w: px(x + 3.0), pad: ui.Insets { left: x, top: 0.0, right: 0.0, bottom: 0.0 }, style: v.style(ui.Style { blocks_input: false }) }) { v =>
+                v.decorative()
+                v.rect("l", ui.Box { w: px(3.0), h: .Fill, style: v.style(ui.Style { bg: .Some(ink(if x >= from && x <= to && to > from { BLUE } else { PAPER })) }) })
+            } }
+        }
+        for i in 0..dj.PADS { if l.pads[i] is .Some((at, _)) {
+            let x = spot_x(at, view, per)
+            if x >= 0.0 && x < w - 20.0 { v.row_ix(i, ui.Box { h: px(24.0), w: px(x + 24.0), pad: ui.Insets { left: x + 7.0, top: 4.0, right: 0.0, bottom: 0.0 } }) { v =>
+                v.decorative()
+                v.text_box("t", "${i + 1}", px(17.0), px(18.0), v.style(set_in(13.0, MEDIUM, if x >= from - 1.0 && x < to { p.ground } else { PAPER })))
+            } }
+        } }
+        if marked { for first in [true, false] {
+            let x = spot_x(if first { d.start } else { d.end }, view, per)
+            if x >= -2.0 && x <= w + 2.0 {
+                let left = std.f32.clamp(x - 9.0, 0.0, w - 18.0)
+                v.row(if first { "from" } else { "to" }, ui.Box { w: px(left + 18.0), h: .Fill, pad: ui.Insets { left, top: 0.0, right: 0.0, bottom: 0.0 }, style: v.style(ui.Style { blocks_input: false }) }) { v =>
+                    v.stack("grip", ui.Box { w: px(18.0), h: .Fill, style: v.style(ui.Style { blocks_input: true, bg: .Some(ui.Color.clear()) }) }) { v =>
+                        v.row("l", ui.Box { h: .Fill, justify: .Center }) { v => v.rect("r", ui.Box { w: px(6.0), h: .Fill, style: v.style(ui.Style { bg: .Some(ink(BLUE)) }) }) }
+                    }
+                    v.on_drag { e => if e.kind is .Cancel { .None } else { .Some(.Dj(.Edge { side, first, takes: e.kind is .Start, by: e.dx.to_f64() * per })) } }
+                }
+            }
+        } }
+        if !has { v.col("none", ui.Box { h: .Fill, align: .Center, justify: .Center }) { v =>
+            v.decorative()
+            if s.dj.is_coming(side) { spinner(mut v, "s", 40.0, ink(PAPER)) }
+            word(mut v, "t", if !l.trouble.is_empty() { l.trouble } else if s.dj.waits(side) { "Press Play to have its sound" } else if l.ticket != 0 { "The song is on its way from Spotify" } else { "Drag a song here. Then pull over its line to mark a piece, and chop it onto the pads" }, set_in(16.0, REGULAR, PAPER))
+        } }
+    }
+    v.on_input { move e => if e.kind is .Wheel { dx, dy, .. } { let by = if std.f32.abs(dx) > std.f32.abs(dy) { dx } else { dy }; .Send(.Dj(.Look(by.to_f64() * 0.001))) } else { .Pass } }
+}
+
+/// Eight pads, each with its piece of the line, as far as that shows above.
+fn op_pads(mut v: ui.View<Msg>, s: State, side: dj.Side, p: Pal, w: f32) {
+    let d = s.dj.deck(side)
+    let one = (w - 7.0 * 12.0) / 8.0
+    let step = s.dj.span * dj.RATE / CLOSER.to_f64()
+    v.row("pads", ui.Box { h: px(112.0), gap: 12.0 }) { v => for i in 0..dj.PADS {
+        let on = d.pad == .Some(i)
+        let place = s.dj.of(side).pads[i]
+        let set = place is .Some(_)
+        let hot = v.hover_within(v.scope_id().child("pad$i"))
+        let g = if on { PAPER } else { between(p.ground, PAPER, if hot { 0.26 } else { 0.2 }) }
+        v.stack("pad$i", ui.Box { w: px(one), h: .Fill, style: v.style(ui.Style { transition: .Curve(TOUCH), border_w: if set || on { 0.0 } else { 1.0 }, border: .Some(ink(p.dim)), bg: .Some(if set || on { ink(g) } else { ink(p.soft, if hot { 1.0 } else { 0.0 }) }), clip_children: true }) }) { v =>
+            v.col("w", ui.Box { h: .Fill, pad: ui.Insets.xy(10.0, 7.0) }) { v =>
+                v.decorative()
+                v.row("t", ui.Box { h: px(22.0) }) { v =>
+                    say(mut v, "n", "${i + 1}", .Fill, 17.0, MEDIUM, if on { p.ground } else if set { PAPER } else { p.dim })
+                    word(mut v, "at", if place is .Some((from, _)) { let ms = from.to_u64() * 10 / 441; "${clock(ms)}.${ms % 1000 / 100}" } else { "Set" }, set_in(14.0, DIGITS, if on { p.ground } else if set { PAPER } else { p.dim }))
+                }
+            }
+            if place is .Some((from, to)) { v.canvas("c", ui.Size { w: one, h: 112.0 }) { mut c, _ =>
+                let n = (one / 4.0).to_u64()
+                for k in 0..n {
+                    let at = ((from + (to - from) * (k.to_f64() + 0.5) / n.to_f64() - s.dj.view) / step).to_i64()
+                    if at < 0 || at.to_u64() * 2 + 1 >= s.dj.closer.len() { continue }
+                    let y = s.dj.closer[at.to_u64() * 2].to_f32() / 255.0 * 56.0
+                    c.line(pt(k.to_f32() * 4.0 + 2.0, 112.0), pt(k.to_f32() * 4.0 + 2.0, 112.0 - y), ui.canvas.StrokeStyle { width: 2.0, ink: ink(if on { p.ground } else { PAPER }) })
+                }
+            } }
+        }
+        // On the way down: it is an instrument.
+        v.on_input { move e => match e.kind {
+            .Down { button: .Left, .. } => .Send(.Dj(if e.mods.opt { .PadClear(i) } else { .Pad(i) }))
+            .Down { button: .Right, .. } => .Send(.Dj(.PadClear(i)))
+            .Up { button: .Left } => .Send(.Dj(.Do(side, .PadUp)))
+            _ => .Pass
+        } }
+    } }
+}
+
+/// A piece that was kept, as a row of its page: a press loops it, and it can be dragged onto a deck.
+fn op_cut(mut v: ui.View<Msg>, p: Pal, look: Look, s: State, i: u64, w: f32) {
+    let c = s.dj.cuts[i]
+    let hot = !s.rolling && v.hover_within(v.scope_id())
+    let n = s.lib.songs.find(c.uri)
+    v.stack("cut", ui.Box { h: px(50.0) }) { v =>
+        v.stack("a", ui.Box { w: px(1.0), h: px(1.0) }) { v => unseen(mut v, "a", "Loop ${c.name}", ui.Style { bg: .Some(ui.Color.clear()) }, .Op(.Cut(i))) }
+        v.row("r", ui.Box { h: px(49.0), gap: 12.0, align: .Center, style: v.style(ui.Style { bg: .Some(ink(p.soft, if hot { 1.0 } else { 0.0 })) }) }) { v =>
+            if n is .Some(k) { let x = s.lib.songs.get(k); cover(mut v, look, "c", x.cover, x.album, 36.0, 0.0) } else { v.rect("c", ui.Box { w: px(36.0), h: px(36.0), style: v.style(ui.Style { bg: .Some(ink(p.soft)) }) }) }
+            v.col("w", ui.Box { w: .Fill }) { v =>
+                v.text_box("t", c.name, .Fill, px(20.0), v.style(set_in(15.0, MEDIUM, p.ink)))
+                v.text_box("b", if n is .Some(k) { s.lib.songs.get(k).by.clone() } else { "" }, .Fill, px(18.0), v.style(set_in(13.0, REGULAR, p.dim)))
+            }
+            if n is .Some(k) && w > 560.0 && s.shape(c.uri) is .Some(x) {
+                let all = std.f64.max(s.lib.songs.get(k).ms.to_f64() * dj.RATE / 1000.0, 1.0)
+                draw_shape(mut v, "l", .Some(x), 1.0, 160.0, 22.0, Stroke { amp: 20.0, step: 4.0, width: 2.0, done: p.line, rest: p.line }, (c.from.to_f64() / all).to_f32(), (c.to.to_f64() / all).to_f32())
+            }
+            if hot { mark(mut v, p, s.way(), "x", "trash", "Remove this cut", 34.0, 13.0, false, .Dj(.CutGone(i))) }
+            if n is .Some(k) && w > 420.0 {
+                let (bpm, _, key, _) = s.dj_tells(k)
+                say_right(mut v, "bpm", bpm, 40.0, 14.0, DIGITS, p.ink)
+                say_right(mut v, "key", if c.key != 0.0 { "$key ${signed(c.key)}" } else { key }, 52.0, 14.0, DIGITS, p.ink)
+            }
+            say_right(mut v, "long", "${one_place((c.to - c.from).to_f64() / dj.RATE)} s", 64.0, 14.0, DIGITS, p.dim)
+        }
+        v.col("u", ui.Box { h: .Fill, justify: .End }) { v => rule(mut v, "l", p.rule) }
+    }
+    let held = s.drag is .Some(_)
+    v.on_input { move e =>
+        let (x, y) = (e.rect.x + e.x, e.rect.y + e.y)
+        match e.kind {
+            .Wheel { dy, .. } => .Send(.Scroll(dy))
+            .Down { button: .Left, .. } => .Send(.Op(.HoldCut(i, x, y)))
+            .Move => if held { .Send(.DragTo { x, y }) } else { .Pass }
+            .Up { button: .Left } => if held { .Send(.LetGo { x, y }) } else { .Pass }
+            .Cancel => .Send(.DragOff)
+            _ => .Pass
+        }
+    }
+}

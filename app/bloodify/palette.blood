@@ -56,6 +56,7 @@ fn commands(s: State) -> Vec<Hit> {
         Hit { label: "Keyboard shortcuts", symbol: "keyboard", keys: "?", msg: .AllKeys },
         Hit { label: "Settings", symbol: "gearshape.fill", keys: "⌘,", msg: .Go(.Settings) },
     ]
+    if s.op.on { s.op_commands(mut all) }
     for h in mut all { h.keys = s.key_here(h.keys) }
     all
 }

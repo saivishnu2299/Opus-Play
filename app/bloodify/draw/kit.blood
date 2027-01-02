@@ -31,15 +31,15 @@ fn ink(rgb: u32, a: f32 = 1.0) -> ui.Color { ui.Color.from_rgb(rgb, a) }
 /// White as thin as it looks: colours are blended as light, where a tenth of white is a third of the way up to it.
 fn white(a: f32) -> ui.Color { ui.Color.from_rgb(0xffffff, a * a) }
 
-/// Nearly black, a little warm.
-const BACK: u32 = 0x0a0708
-const RAISED: u32 = 0x171213
-const TEXT: u32 = 0xf6f0f0
-const DIM: u32 = 0xb5aaac
-const FAINT: u32 = 0x8b7f81
-/// Blood: what is chosen, what plays, what is loved. Nothing else.
-const BLOOD: u32 = 0xe0122f
-const BRIGHT: u32 = 0xff3550
+/// Dark ink (`opus/ink.blood` has the colours of our window).
+const BACK: u32 = 0x17191a
+const RAISED: u32 = 0x22272a
+const TEXT: u32 = 0xeef0ee
+const DIM: u32 = 0xb0b6ba
+const FAINT: u32 = 0x8f969b
+/// Blue: what is chosen, what plays. Nothing else.
+const BLOOD: u32 = 0x2f55f0
+const BRIGHT: u32 = 0x8ea4ff
 
 /// What `draw` reads besides the state: pictures that have been loaded. Where the song is stands in the state alone: a click
 /// changes it and is drawn in the same breath.
@@ -271,7 +271,7 @@ fn tip_of(e: ui.InputEvent, label: str, hot: bool) -> ui.Reply<Msg> {
 /// The key that does the same, for the tooltips.
 fn key_of(label: str) -> str {
     match label {
-        "Play" | "Pause" => "Space", "Next" => "⌘→", "Previous" => "⌘←", "Shuffle" | "Shuffle is on" => "S", "Repeat" => "R", "Mute" => "M", "Add to playlist" => "A", "Lyrics" => "L", "Queue" => "Q", "Equalizer" => "E", "Now playing" => "P", "Mini player" => "⇧⌘M",
+        "Play" | "Pause" => "Space", "Next" => "⌘→", "Previous" => "⌘←", "Shuffle" | "Shuffle is on" => "S", "Repeat" => "R", "Mute" => "M", "Add to playlist" => "A", "Lyrics" => "L", "Queue" => "Q", "Equalizer" => "E", "Now playing" => "P", "Mini player" => "⇧⌘M", "Song" => "P", "Words" => "L", "What comes next" => "Q", "Sound" => "E",
         "Visualizer" | "Back to the library" => "V", "DJ mode" | "Leave DJ mode" => "D", "Commands" => "⌘K", "New playlist" => "⌘N", "Find in this list" => "⌘F", "Back" => "⌘[", "Forward" => "⌘]", "Full screen" => "⌃⌘F", "Fill the window" => "F", "Sliders" => "O", "The next visual" => "N",
         "Delete" => "⌫", "Settings" => "⌘,", _ => "",
     }
@@ -300,7 +300,7 @@ fn pill(mut v: ui.View<Msg>, key: str, label: str, symbol_name: str, strong: boo
         corners: .Capsule
         bg: .Some(if strong { ink(BLOOD) } else { white(0.09) })
         hover_bg: .Some(if strong { ink(BRIGHT) } else { white(0.15) })
-        pressed_bg: .Some(if strong { ink(0xb80d24) } else { white(0.2) })
+        pressed_bg: .Some(if strong { ink(0x1c3bb5) } else { white(0.2) })
     })
     v.row(key, ui.Box { w: .Hug, h: px(36.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(18.0, 0.0), style: st }) { v =>
         v.on_click(msg)
@@ -312,7 +312,7 @@ fn pill(mut v: ui.View<Msg>, key: str, label: str, symbol_name: str, strong: boo
 /// A picture with round corners, or what stands for one that is missing or on its way.
 fn cover(mut v: ui.View<Msg>, look: Look, key: str, url: str, name: str, size: f32, radius: f32) {
     if url == LIKED {
-        v.stack(key, ui.Box { w: px(size), h: px(size), style: v.style(ui.Style { radius, gradient: .Some(ui.Gradient { from: ink(BRIGHT), to: ink(0x4a0612), vertical: true }) }) }) { v =>
+        v.stack(key, ui.Box { w: px(size), h: px(size), style: v.style(ui.Style { radius, bg: .Some(ink(BLUE)) }) }) { v =>
             v.decorative()
             sign(mut v, look, "h", "heart", size, size * 0.42, 0xffffff, true)
         }
@@ -328,17 +328,17 @@ fn cover(mut v: ui.View<Msg>, look: Look, key: str, url: str, name: str, size: f
         return
     }
     let c = if size > 260.0 { look.covers.get_large(url, size) } else { look.covers.get(url, size > 64.0) }
-    let st = v.style(ui.Style { radius, clip_children: true, bg: .Some(ink(0x1d1617)) })
+    let st = v.style(ui.Style { radius, clip_children: true, bg: .Some(ink(0x2b2f32)) })
     v.stack(key, ui.Box { w: px(size), h: px(size), style: st }) { v =>
         v.decorative()
         if !c.is_none() {
             v.image("i", ui.Size { w: size, h: size }, c)
         } else if url.is_empty() {
-            // Its own first letter on a red of its own.
+            // Its own first letter on a ground of its own.
             let n: u64 = 7
             for i in 0..name.len() { n = (n * 31 + name.byte(i).to_u64()) % 997 }
-            let deep = [0x5c0a18u32, 0x7a0d1f, 0x3d0a14, 0x8a1226, 0x4a1020, 0x2c0c12][n % 6]
-            let lit = [0xc1122fu32, 0xe0383f, 0x8a1230, 0xd9502f, 0xa3123f, 0x7a1a24][n / 6 % 6]
+            let deep = [0x14304fu32, 0x1d4a40, 0x3a2350, 0x4f2a17, 0x26303a, 0x4a1c2a][n % 6]
+            let lit = [0x2f5f94u32, 0x34806f, 0x6a478c, 0x97562f, 0x4d5d6c, 0x8c3d54][n / 6 % 6]
             v.rect("g", ui.Box { h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: ink(lit), to: ink(deep), vertical: true }) }) })
             if size >= 32.0 {
                 let end = name.floor_char_boundary(std.num.min(4, name.len()))

@@ -15,6 +15,8 @@ pub enum ToPlayer {
     /// The songs after the next one: they come to the disk once those before them are there, so that the music goes on for a
     /// while without a network.
     Ahead(Vec<str>)
+    /// The songs whose lines are wanted (`opus/lines.blood`).
+    Lines(Vec<str>)
     /// Whether every song is made as loud as the others.
     Even(bool)
     Opened { uri: str, song: librespot.Song }
@@ -123,6 +125,7 @@ const FAST: u64 = 700_000_000
 const CALM: u64 = 350_000_000
 
 pub linear struct Deck {
+    priv liner: Liner
     priv speaker: Option<sound.Speaker>
     /// Without a device: a test pulls the samples.
     priv silent: bool
@@ -177,7 +180,7 @@ pub fn Deck.new(silent: bool) -> Deck {
     let eq = sound.Eq.new()
     eq.settle()
     Deck {
-        speaker: .None, silent, pulled: [], eq, volume: 0.35, gain: 1.0, even: true, reel: .None, want: .None, next: .None, ahead: [], primed: .None, parked: [], asked: [], chosen_at: 0, calm_at: 0, piece: Vec.filled(16_384, 0), block: [], away: Away.new(), from_away: [], sent: 0,
+        liner: Liner.new(), speaker: .None, silent, pulled: [], eq, volume: 0.35, gain: 1.0, even: true, reel: .None, want: .None, next: .None, ahead: [], primed: .None, parked: [], asked: [], chosen_at: 0, calm_at: 0, piece: Vec.filled(16_384, 0), block: [], away: Away.new(), from_away: [], sent: 0,
         written: 0, began: 0, base: 0, heard_ticket: 0, follows: .None, playing: false, started: false, since: 0, thin: false, turn: 1, nth: 0, done: false, tend_at: 0, tend_next_at: 0, took_ms: 0, opening: 0, speaker_ms: 0,
     }
 }
@@ -200,7 +203,7 @@ priv fn Reel.put_file(mut r: Reel, move f: sound.File) needs { sound.Mac } {
     if move old is .Some(x) { sound.File.close(move x) }
 }
 
-priv fn Deck.put_reel(mut d: Deck, move r: Reel) needs { sound.Mac, librespot.Web, librespot.Disk } {
+fn Deck.put_reel(mut d: Deck, move r: Reel) needs { sound.Mac, librespot.Web, librespot.Disk } {
     let old = std.mem.replace(mut d.reel, .Some(move r))
     if move old is .Some(x) { Reel.close(move x) }
 }
@@ -293,6 +296,7 @@ pub fn Deck.take(mut d: Deck, move m: ToPlayer, ring: std.sync.Mutex<Ring>, erra
         }
         .Warm(uri) => if d.want is .None { d.ask(uri, errands) }
         .Ahead(uris) => d.ahead = uris
+        .Lines(uris) => d.liner.wants = uris
         .Even(on) => d.even = on
         .Away { gain, hz, slowly } => d.away.go(gain, hz, slowly)
         .Order { o, nth } => {
@@ -756,6 +760,7 @@ pub fn Deck.turn(mut d: Deck, ring: std.sync.Mutex<Ring>, errands: std.sync.Chan
         let _ = told.try_send(.Thin(thin))
     }
     d.tend(errands)
+    d.draws_lines(told)
     Now { ticket: d.heard_ticket, ms: (d.base + (if heard > d.began { heard - d.began } else { 0 })) * 10 / 441, playing: d.playing && d.started, heard, turn: d.turn, nth: d.nth, speaker_ms: d.speaker_ms, at_ns: std.sys.Clock.now() }
 }
 
@@ -763,7 +768,7 @@ pub fn Deck.turn(mut d: Deck, ring: std.sync.Mutex<Ring>, errands: std.sync.Chan
 pub fn Deck.nap(d: Deck) -> u64 needs { std.sys.Clock } {
     let t = std.sys.Clock.now()
     let tend = std.num.min(std.num.min(d.tend_at, d.tend_next_at), if d.calm_at > 0 { d.calm_at } else { std.u64.MAX })
-    std.num.min(d.rest(), if tend > t { tend - t } else { 1_000_000 })
+    std.num.min(std.num.min(d.rest(), d.liner.nap()), if tend > t { tend - t } else { 1_000_000 })
 }
 
 priv fn Deck.rest(d: Deck) -> u64 {

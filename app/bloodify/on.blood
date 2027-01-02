@@ -11,6 +11,7 @@ pub fn on(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
 
 /// Lines the library up anew when something of it has changed.
 pub fn State.shelve(mut s: State) {
+    s.op_shelve()
     let key = s.lib.rev * 1000 + s.browse_rev % 1000
     if s.shelf_of == key { return }
     s.shelf_of = key
@@ -18,7 +19,7 @@ pub fn State.shelve(mut s: State) {
     s.side_scroll = std.f32.clamp(s.side_scroll, 0.0, s.side_most())
 }
 
-priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
+fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
     // Behind the page that asks for a sign-in nothing opens, by key or menu.
     if (s.who is .Out | .Waiting) && (m is .Go(_) | .NewList | .Palette | .Stage(_) | .Show(_) | .Equalizer | .FilterOpen | .AddFolder | .Toggle | .Next | .Previous | .Mini) { return }
     if !(m is .Tick | .Nothing | .Moved | .Quiet | .Scroll(_) | .Roll { .. } | .SideScroll(_) | .RightScroll(_) | .WordsScroll { .. } | .WordsFollow(_) | .RollEnd(_) | .Hush(_) | .DragTo { .. } | .RowOver(_) | .DragRoll | .TipOver { .. } | .TipOut(_) | .TipNow(_) | .TipCold(_) | .EdgeOver(_)) {
@@ -41,8 +42,9 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
         s.solo_on_(m, mut cmds)
         return
     }
+    if s.op.on && s.op_takes(m, mut cmds) { return }
     match move m {
-        .Nothing | .Tick | .Dj(_) => {}
+        .Nothing | .Tick | .Dj(_) | .Op(_) => {}
         .Go(p) => if p is .Search { s.ask(mut cmds) } else { s.go(p) }
         .Back => {
             let p = (try s.back.pop()).ok() ?? return
@@ -102,7 +104,7 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .MenuOpen => {
             let at: Spot = if s.cursor is .Some(i) && s.row(i) is .Some(r) && s.sel.contains(r.mark) { .Row(i) } else { .Now }
-            if at is .Row(i) { s.right_click(at, s.side_w() + 60.0, s.page().top_of_row(i) - s.off() + 40.0) } else { s.right_click(at, 60.0, s.h - BAR_H) }
+            if at is .Row(i) { s.right_click(at, s.side_w() + 60.0, s.page().top_of_row(i) - s.off() + 40.0) } else { s.right_click(at, 60.0, s.h - s.bar_h()) }
         }
         .MenuKey(a, c) => {
             s.held = c
@@ -396,7 +398,7 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
         .FilterOpen => if s.open_list() is .Some(_) {
             s.filtering = true
             // Its field stands above the list: it comes into view, with as many rows as possible.
-            s.scroll_to(std.f32.min(s.off(), s.hero_h() - TOP_H - 104.0))
+            s.scroll_to(std.f32.min(s.off(), s.hero_h() - s.over_least() - 104.0))
             cmds.focus(ui.key("window").child("all").child("up").child("main").child(s.page_name()).child("page").child("head").child("on").child("hero").child("deeds").child("filter").child("f"))
         } else { s.happen(.Go(.Search), mut cmds) }
         .SortBy(col) => if s.place is .List(u) {
@@ -444,7 +446,7 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
         .Act(a) => s.act(a, mut cmds)
         .SubOpen(open) => if s.menu is .Some(had) && had.open != open { s.menu = .Some(Menu { open, ..had.clone() }) }
         .Adder { songs, x, y } => s.open_adder(songs, x, y, mut cmds)
-        .AdderNow => if s.play.song is .Some(n) { s.open_adder([n], if s.right_w() > 0.0 && (s.right is .Now) { s.w - s.right_w() } else { 300.0 }, s.h - BAR_H, mut cmds) }
+        .AdderNow => if s.play.song is .Some(n) { s.open_adder([n], if s.right_w() > 0.0 && (s.right is .Now) { s.w - s.right_w() } else { 300.0 }, s.h - s.bar_h(), mut cmds) }
         .AdderText(t) => if s.adder is .Some(a) { s.adder = .Some(Adder { text: t, ..a.clone() }) }
         .AdderTick(uri) => s.adder_tick(uri, mut cmds)
         .DialogText(t) => match s.dialog {
@@ -562,7 +564,7 @@ pub fn State.go(mut s: State, move p: Place) {
 }
 
 /// Name and picture of a list, from whatever names it on the window: the sidebar, a card, what was found.
-priv fn State.known_of(s: State, uri: str) -> Option<List> {
+fn State.known_of(s: State, uri: str) -> Option<List> {
     for x in s.lib.side { if x.uri == uri { return .Some(List { uri: uri.clone(), name: x.name.clone(), cover: x.cover.clone() }) } }
     for c in s.recent { if c.uri == uri { return .Some(List { uri: uri.clone(), name: c.name.clone(), cover: c.cover.clone() }) } }
     let all = s.home.clone()
@@ -645,7 +647,7 @@ priv fn State.roll_on(mut s: State, mut cmds: ui.Cmds<Msg>) {
     cmds.after(std.time.millis(140), .RollEnd(s.rolled))
 }
 
-priv fn State.scroll_to(mut s: State, y: f32) {
+fn State.scroll_to(mut s: State, y: f32) {
     let to = std.f32.clamp(y, 0.0, s.most())
     // Another row comes under the pointer; which one, its next move tells.
     if to != s.off() { s.lit = .None }
@@ -656,6 +658,7 @@ priv fn State.scroll_to(mut s: State, y: f32) {
 /// Works out which rows the page shows, and in which order: whenever its list has changed.
 pub fn State.sift(mut s: State) {
     s.order = if s.open_list() is .Some(l) { s.order_of(l) } else { [] }
+    s.op_order()
     s.pick_out()
 }
 
@@ -738,7 +741,11 @@ pub fn State.keep_found(mut s: State) {
 // Playing
 
 /// Puts an entry of the queue into the player.
-priv fn State.start(mut s: State, e: Entry, mut cmds: ui.Cmds<Msg>) {
+fn State.start(mut s: State, e: Entry, mut cmds: ui.Cmds<Msg>) {
+    if s.op.on && s.dj.on && !s.dj.opening {
+        s.dj_starts(mut cmds)
+        return
+    }
     let song = s.lib.songs.get(e.song)
     if !song.blocked.is_empty() {
         let why = "${song.name}: ${song.blocked}"
@@ -780,7 +787,7 @@ fn State.skip(mut s: State, asked: bool, mut cmds: ui.Cmds<Msg>) {
 }
 
 /// Goes back to the last song that can be played; where there is none, this one begins anew.
-priv fn State.back(mut s: State, mut cmds: ui.Cmds<Msg>) {
+fn State.back(mut s: State, mut cmds: ui.Cmds<Msg>) {
     let was = s.queue.clone()
     for _ in 0..s.queue.past.len() + s.queue.context.len() + 1 {
         let .Some(e) = s.queue.back() else { break }
@@ -810,6 +817,10 @@ priv fn State.look_further(mut s: State) {
 
 /// Loads what comes next, so that it can follow at once and without a gap.
 pub fn State.prepare(mut s: State) {
+    if s.op.on && s.dj.on {
+        s.dj_restage()
+        return
+    }
     if s.play.song is .None { return }
     s.queue.look_ahead()
     s.look_further()
@@ -870,7 +881,7 @@ pub fn State.restored(s: State) -> Option<(str, u64)> {
     .Some((x.uri.clone(), s.play.at_ms))
 }
 
-priv fn State.seek(mut s: State, ms: u64) {
+fn State.seek(mut s: State, ms: u64) {
     if s.play.song is .None { return }
     s.play.at_ms = ms
     if s.for_video() { s.video.seek = true } else if s.playing != 0 { s.orders.push(.Seek(ms)) }
@@ -910,7 +921,7 @@ pub fn State.tell_eq(mut s: State) { s.orders.push(.Eq(if s.eq_on { s.eq.clone()
 priv fn in_order(l: List, order: Vec<u32>) -> Vec<u32> { if order.is_empty() { [r.song for r in l.rows] } else { [l.rows[k.to_u64()].song for k in order] } }
 
 /// Plays a list in the order in which it shows; `at` is a row of the list itself.
-priv fn State.play_list(mut s: State, uri: str, at: Option<u64>, mixed: bool, mut cmds: ui.Cmds<Msg>) {
+fn State.play_list(mut s: State, uri: str, at: Option<u64>, mixed: bool, mut cmds: ui.Cmds<Msg>) {
     let songs: Vec<u32> = []
     let name = ""
     let from = at
@@ -1034,7 +1045,7 @@ priv fn State.edge_roll(s: State) -> f32 {
     // A card has nowhere to go on a page.
     if !d.live || (d.on is .Card(_)) { return 0.0 }
     let top = if d.x < s.side_w() { s.side_top() } else { s.over_h() }
-    let bottom = s.h - BAR_H
+    let bottom = s.h - s.bar_h()
     let reach: f32 = 44.0
     if d.y > top - 30.0 && d.y < top + reach { return 0.0 - 3.0 - (top + reach - d.y) * 0.28 }
     if d.y > bottom - reach && d.y < bottom { return 3.0 + (d.y - bottom + reach) * 0.28 }
@@ -1155,8 +1166,8 @@ priv fn State.step(mut s: State, down: bool, more: bool) {
     if s.row(to) is .Some(r) { s.sel.insert(r.mark.clone()) }
     s.cursor = .Some(to)
     let y = s.page().top_of_row(to)
-    let top = if s.place is .List(_) { TOP_H + NAME_H + HEAD } else { TOP_H }
-    if y - s.off() < top { s.scroll_to(y - top) } else if y + ROW - s.off() > s.main_h() { s.scroll_to(y + ROW - s.main_h() + 8.0) }
+    let top = if s.op.on { OP_TOP + OP_HEAD } else if s.place is .List(_) { TOP_H + NAME_H + HEAD } else { TOP_H }
+    if y - s.off() < top { s.scroll_to(y - top) } else if y + s.page().row - s.off() > s.main_h() { s.scroll_to(y + s.page().row - s.main_h() + 8.0) }
 }
 
 // Menus
@@ -1497,7 +1508,7 @@ priv fn State.add_at(mut s: State, uri: str, which: Vec<u32>, before: str, mut c
 }
 
 /// Likes songs, or takes the like back when the first of them has it.
-priv fn State.like(mut s: State, which: Vec<u32>, mut cmds: ui.Cmds<Msg>) {
+fn State.like(mut s: State, which: Vec<u32>, mut cmds: ui.Cmds<Msg>) {
     let real = [n for n in which if !s.lib.songs.get(n).is_local()]
     if real.is_empty() { return }
     if s.lib.list(LIKED) is .None { s.lib.fresh(List { uri: LIKED, name: "Liked Songs", can_edit: true }) }

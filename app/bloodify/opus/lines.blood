@@ -1,0 +1,265 @@
+/// A song's line: how loud it is from its beginning to its end. It stands for the song wherever that shows. The player's thread
+/// works it out from the song itself as soon as all of it is on the disk; until then it is flat, and drawn as it is heard.
+namespace bloodify
+
+/// So many places a line has, each as loud as a byte tells.
+pub const SHAPE: u64 = 240
+/// A piece of sound that is looked at in one go, in frames: an eighth of a second.
+const PIECE_F: u64 = 5512
+
+/// Quiet parts shall still be seen: the byte goes with the root of the loudness.
+fn loud_byte(square_mean: f64) -> u8 { (std.f64.clamp(std.f64.sqrt(std.f64.sqrt(square_mean) / 0.5), 0.0, 1.0) * 255.0).to_u8() }
+
+/// Works lines out beside the playing, a few ms at a time.
+pub struct Liner {
+    /// The songs whose lines the window wants.
+    pub wants: Vec<str> = []
+    priv uri: str = ""
+    priv decoder: vorbis.Decoder
+    priv at: u64 = 0
+    /// The sum of the squares in the piece that is being looked at, its frames, and the pieces before.
+    priv sum: f64 = 0.0
+    priv n: u64 = 0
+    priv pieces: Vec<u8> = []
+    priv block: Vec<f32> = []
+    priv bytes: Vec<u8> = []
+}
+pub fn Liner.new() -> Liner { Liner { decoder: vorbis.Decoder.new() } }
+
+priv fn Liner.anew(mut l: Liner, uri: str) {
+    if l.uri == uri { return }
+    l.uri = uri.clone()
+    l.decoder = vorbis.Decoder.new()
+    l.at = 0
+    l.sum = 0.0
+    l.n = 0
+    l.pieces = []
+    l.block = []
+    l.bytes = if uri.is_empty() { [] } else { Vec.filled(16_384, 0) }
+}
+priv fn Liner.add(mut l: Liner) {
+    let i: u64 = 0
+    while i + 1 < l.block.len() {
+        let (a, b) = (l.block[i].to_f64(), l.block[i + 1].to_f64())
+        l.sum += (a * a + b * b) * 0.5
+        l.n += 1
+        if l.n == PIECE_F {
+            l.pieces.push(loud_byte(l.sum / PIECE_F.to_f64()))
+            l.sum = 0.0
+            l.n = 0
+        }
+        i += 2
+    }
+    l.block.clear()
+}
+/// The line from what was heard of the song, and nothing left of the work.
+priv fn Liner.ends(mut l: Liner) -> Told {
+    let uri = l.uri.clone()
+    let line = spread(l.pieces)
+    l.wants.retain { x => x != uri }
+    l.anew("")
+    .Lined { uri, line }
+}
+/// The loudest in each of `SHAPE` even parts.
+fn spread(pieces: Vec<u8>) -> Vec<u8> {
+    let out: Vec<u8> = Vec.filled(SHAPE, 0)
+    let n = pieces.len()
+    if n == 0 { return out }
+    for i in 0..SHAPE {
+        let a = i * n / SHAPE
+        let b = std.num.max((i + 1) * n / SHAPE, a + 1)
+        let sum: u64 = 0
+        for k in a..std.num.min(b, n) { sum += pieces[k].to_u64() }
+        out[i] = (sum / (std.num.min(b, n) - a)).to_u8()
+    }
+    out
+}
+
+const LINER_NS: u64 = 5_000_000
+
+/// A song of Spotify's that is whole on the disk. It is given back where it stood.
+pub fn Liner.song(mut l: Liner, uri: str, mut g: librespot.Song, told: std.sync.Channel<Told>) needs { librespot.Web, librespot.Disk, librespot.Journal, std.sys.Clock } {
+    if !l.wants.contains(uri) || !g.is_whole() { return }
+    l.anew(uri)
+    let back = g.position()
+    g.seek(l.at)
+    let until = std.sys.Clock.now() + LINER_NS
+    while std.sys.Clock.now() < until {
+        let step = try { l.decoder.next(mut l.block)? } catch { _ => vorbis.Step.End }
+        match step {
+            .Started => {}
+            .Frames(_) => l.add()
+            .NeedMore => {
+                let read = try { g.read(mut l.bytes)? } catch { _ => break }
+                match read {
+                    .Bytes(n) => l.decoder.feed(l.bytes[0..n])
+                    .Waiting => break
+                    .End => l.decoder.finish()
+                }
+            }
+            .End => {
+                let _ = told.try_send(l.ends())
+                break
+            }
+        }
+    }
+    if !l.uri.is_empty() { l.at = g.position() }
+    g.seek(back)
+}
+
+/// A song of this Mac.
+pub fn Liner.file(mut l: Liner, told: std.sync.Channel<Told>) needs { sound.Mac, std.sys.Clock } {
+    let uri = l.wants.find({ x => x.starts_with("file:") }) ?? return
+    if !l.uri.is_empty() && !l.uri.starts_with("file:") { return }
+    l.anew(uri)
+    let f = try { sound.File.open(uri.replace("file:", ""))? } catch { _ => {
+        let _ = told.try_send(l.ends())
+        return
+    } }
+    defer sound.File.close(move f)
+    f.seek(l.at) ?? {}
+    let until = std.sys.Clock.now() + LINER_NS
+    while std.sys.Clock.now() < until {
+        l.block = Vec.filled(8192, 0.0)
+        let n = f.read(mut l.block) ?? 0
+        if n == 0 {
+            let _ = told.try_send(l.ends())
+            return
+        }
+        l.block.truncate(n * 2)
+        l.add()
+    }
+    l.at = f.position()
+}
+/// Whether it has something to do that doesn't wait for a song to be there.
+pub fn Liner.works(l: Liner) -> bool { l.wants.any({ x => x.starts_with("file:") }) }
+
+// On the window's side
+
+/// The line of the song that plays as far as it was heard.
+pub struct Live { pub uri: str = "", pub line: Vec<u8> = [], priv seen: u64 = 0, priv turn: u64 = 0 }
+
+/// Looks at what was heard since the last time.
+fn State.hear_line(mut s: State, n: Now, ring: std.sync.Mutex<Ring>) {
+    let .Some(song) = s.song_now() else { return }
+    let (uri, ms) = (song.uri.clone(), song.ms)
+    if s.op.live.uri != uri { s.op.live = Live { uri, line: Vec.filled(SHAPE, 0), seen: n.heard, turn: n.turn } }
+    if s.op.lines.contains(s.op.live.uri) || ms == 0 || !n.playing || s.play.loading || n.ticket != s.playing { return }
+    let live = std.mem.replace(mut s.op.live, Live {})
+    if live.turn != n.turn || n.heard < live.seen {
+        live.turn = n.turn
+        live.seen = n.heard
+    }
+    if n.heard > live.seen + 2048 {
+        let xs: Vec<f32> = []
+        let first = ring.with { mut r => r.part(live.seen, n.heard, mut xs) }
+        let sum: f64 = 0.0
+        for x in xs { sum += x.to_f64() * x.to_f64() }
+        if !xs.is_empty() {
+            let b = loud_byte(sum / xs.len().to_f64())
+            // Where in the song these samples stand.
+            let from = n.ms.to_f64() - (n.heard - first).to_f64() / 44.1
+            let to = std.f64.max(from + xs.len().to_f64() / 88.2, 0.0)
+            let a = std.num.min((std.f64.max(from, 0.0) / ms.to_f64() * SHAPE.to_f64()).to_u64(), SHAPE - 1)
+            let e = std.num.min((to / ms.to_f64() * SHAPE.to_f64()).to_u64(), SHAPE - 1)
+            for i in a..=e { live.line[i] = std.num.max(live.line[i], b) }
+        }
+        live.seen = n.heard
+    }
+    s.op.live = live
+}
+
+/// The line of a song; none while nobody has worked it out.
+fn State.shape(s: State, uri: str) -> Option<view Vec<u8>> from { s } {
+    if s.op.lines.get_view(uri) is .Some(x) { return .Some(x) }
+    if s.op.live.uri == uri && uri.len() > 0 { return .Some(s.op.live.line) }
+    .None
+}
+
+/// How high the line stands at a part of its length, 0 to 1. Its loudest place reaches the top.
+fn high_at(shape: Vec<u8>, top: u8, at: f32) -> f32 {
+    if shape.is_empty() { return 0.0 }
+    let i = std.num.min((at * shape.len().to_f32()).to_u64(), shape.len() - 1)
+    let x = shape[i].to_f32() / std.f32.max(top.to_f32(), 96.0)
+    x * x
+}
+fn top_of(shape: Vec<u8>) -> u8 {
+    let m: u8 = 0
+    for x in shape { m = std.num.max(m, x) }
+    m
+}
+
+/// How a line is drawn: its height, from one stroke to the next, how thick they are; the colours of what was heard, and of
+/// what comes. `low`: it hangs from its base instead of standing on it.
+@derive(Copy)
+struct Stroke { amp: f32, step: f32, width: f32, done: u32, rest: u32, low: bool = false }
+
+/// So many strokes the toolkit takes in one picture.
+const STROKES: u64 = 240
+
+/// The line in a box `w` wide and `h` high, standing on its lower edge. `from` and `to` are the parts of the song it shows.
+fn draw_shape(mut v: ui.View<Msg>, key: str, shape: Option<view Vec<u8>>, done: f32, w: f32, h: f32, k: Stroke, from: f32 = 0.0, to: f32 = 1.0) {
+    let n = (w / k.step).to_u64()
+    if n == 0 { return }
+    let pieces = (n + STROKES - 1) / STROKES
+    let line: Vec<u8> = if shape is .Some(x) { x.to_owned() } else { [] }
+    let top = top_of(line)
+    v.row(key, ui.Box { w: px(w), h: px(h) }) { v =>
+        v.decorative()
+        for p in 0..pieces {
+            let a = p * STROKES
+            let e = std.num.min(a + STROKES, n)
+            let wide = if p + 1 == pieces { w - a.to_f32() * k.step } else { STROKES.to_f32() * k.step }
+            v.canvas_static(["a", "b", "c", "d", "e", "f", "g", "h"][std.num.min(p, 7)], ui.Size { w: wide, h }) { mut c =>
+                for i in a..e {
+                    let part = from + (to - from) * (i.to_f32() + 0.5) / n.to_f32()
+                    // Without a line there is a dot at each place, as low as silence.
+                    let up = std.f32.max(high_at(line, top, part) * k.amp, std.f32.min(k.width, 1.5))
+                    let x = (i - a).to_f32() * k.step + k.width * 0.5
+                    let (y0, y1) = if k.low { (0.0f32, up) } else { (h, h - up) }
+                    c.line(ui.canvas.Pt.new(x, y0), ui.canvas.Pt.new(x, y1), ui.canvas.StrokeStyle { width: k.width, ink: ink(if part < done { k.done } else { k.rest }) })
+                }
+            }
+        }
+    }
+}
+
+// Kept from one time to the next: 64 steps are enough to see, and each is one letter.
+const LETTERS: str = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-_"
+fn line_words(x: Vec<u8>) -> str {
+    let out: str = ""
+    for b in x { out.push(LETTERS[(b / 4).to_u64()..(b / 4).to_u64() + 1]) }
+    out
+}
+fn line_from(x: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i in 0..x.len() {
+        let c = x.byte(i)
+        let k = if c >= '0' && c <= '9' { c - '0' } else if c >= 'a' && c <= 'z' { c - 'a' + 10 } else if c >= 'A' && c <= 'Z' { c - 'A' + 36 } else if c == '-' { 62 } else { 63 }
+        out.push(k * 4)
+    }
+    out
+}
+
+/// So often the player's thread looks after the lines while there is one to draw.
+pub fn Liner.nap(l: Liner) -> u64 { if !l.uri.is_empty() || l.works() { 12_000_000 } else { 3_600_000_000_000 } }
+
+/// The player's thread goes on with the lines that are wanted: of songs that are whole on the disk, and of files. What plays
+/// has gone first; this takes a few ms.
+fn Deck.draws_lines(mut d: Deck, told: std.sync.Channel<Told>) needs { DeckWorld } {
+    if d.liner.wants.is_empty() { return }
+    d.liner.file(told)
+    if d.liner.works() { return }
+    for i in 0..d.parked.len() {
+        let uri = d.parked[i].uri.clone()
+        if d.liner.wants.contains(uri) && d.parked[i].song.is_whole() {
+            d.liner.song(uri, mut d.parked[i].song, told)
+            return
+        }
+    }
+    let taken = std.mem.replace(mut d.reel, .None)
+    if move taken is .Some(r) {
+        if r.song.len() > 0 { d.liner.song(r.uri, mut r.song[0], told) }
+        d.put_reel(move r)
+    }
+}

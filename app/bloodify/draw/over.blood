@@ -5,7 +5,7 @@ const MENU_W: f32 = 262.0
 
 /// Behind anything that waits for an answer: a press there takes it away.
 fn draw_behind(mut v: ui.View<Msg>, dark: f32) {
-    v.col("behind", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, bg: .Some(ink(0x050304, dark)), fade_exit: true, transition: .Curve(OPENS.exit) }) }) { v =>
+    v.col("behind", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, bg: .Some(ink(0x0a0c0d, dark)), fade_exit: true, transition: .Curve(OPENS.exit) }) }) { v =>
         unseen(mut v, "b", "Close", ui.Style { bg: .Some(ui.Color.clear()) }, .Close)
         // The window's own keys rest behind this.
         v.key(.Escape, ui.Mods {}, .Close)
@@ -242,7 +242,7 @@ fn draw_credits(mut v: ui.View<Msg>, s: State, open: f32) {
                     let x = c.lines[i]
                     v.col_ix(i, ui.Box { h: px(credit_h(x)), gap: 0.0, justify: if x.head { .End } else { .Start }, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: if x.head { 8.0 } else { 0.0 } } }) { v =>
                         if x.head { line(mut v, "h", x.name, .Fill, type_of(16.5, HALF, TEXT)) } else {
-                            if x.uri.starts_with("spotify:artist:") { words_button(mut v, "n", x.name, type_of(15.0, MEDIUM, TEXT), .Go(.List(x.uri.clone()))) } else { line(mut v, "n", x.name, .Fill, type_of(15.0, REGULAR, 0xd9cfd0)) }
+                            if x.uri.starts_with("spotify:artist:") { words_button(mut v, "n", x.name, type_of(15.0, MEDIUM, TEXT), .Go(.List(x.uri.clone()))) } else { line(mut v, "n", x.name, .Fill, type_of(15.0, REGULAR, 0xd5d9db)) }
                             if !x.roles.is_empty() { line(mut v, "r", x.roles, .Fill, type_of(13.5, REGULAR, DIM)) }
                         }
                     }
@@ -271,7 +271,7 @@ fn draw_whole_life(mut v: ui.View<Msg>, s: State, open: f32) {
             }
             v.scroll("body", ui.Box { h: .Fill, gap: 12.0, pad: ui.Insets.xy(28.0, 0.0) }) { v =>
                 let parts = l.about.split("\n")
-                for i in 0..parts.len() { v.item_styled(i, parts[i], v.style(type_of(15.0, REGULAR, 0xd9cfd0))) }
+                for i in 0..parts.len() { v.item_styled(i, parts[i], v.style(type_of(15.0, REGULAR, 0xd5d9db))) }
             }
         }
     }
@@ -320,7 +320,7 @@ fn draw_halt(mut v: ui.View<Msg>, s: State, h: Halt, open: f32) {
     let st = type_of(15.0, REGULAR, DIM)
     let lines = std.f32.ceil(v.measure_text(text, st.font) / (w - 56.0) + 0.12)
     let high = 24.0 + 28.0 + 8.0 + lines * 22.0 + 20.0 + 36.0 + 14.0 + 20.0 + 18.0
-    float(mut v, "halt", open, (0.5, 1.0), (s.w - w) * 0.5, 14.0 * (1.0 - open) + s.h - (if s.stage { 40.0 } else { BAR_H + 20.0 }) - high, w, high) { v =>
+    float(mut v, "halt", open, (0.5, 1.0), (s.w - w) * 0.5, 14.0 * (1.0 - open) + s.h - (if s.stage { 40.0 } else { s.bar_h() + 20.0 }) - high, w, high) { v =>
         v.col("in", ui.Box { h: .Fill, pad: ui.Insets { left: 28.0, top: 24.0, right: 28.0, bottom: 18.0 } }) { v =>
             line(mut v, "t", title, .Fill, type_of(20.0, BOLD, TEXT))
             v.describe_heading()
@@ -350,7 +350,7 @@ fn draw_toasts(mut v: ui.View<Msg>, s: State, open: f32) {
     let t = s.toasts[s.toasts.len() - 1]
     let wide = v.measure_text(t.text, ui.Font.sized(14.5, MEDIUM))
     let w = std.f32.min(wide + (if t.undo { 116.0 } else { 44.0 }), 640.0)
-    float(mut v, "toast", open, (0.5, 1.0), (s.w - w) * 0.5, 14.0 * (1.0 - open) + s.h - (if s.stage { 90.0 } else { BAR_H + 62.0 }), w, 44.0) { v =>
+    float(mut v, "toast", open, (0.5, 1.0), (s.w - w) * 0.5, 14.0 * (1.0 - open) + s.h - (if s.stage { 90.0 } else { s.bar_h() + 62.0 }), w, 44.0) { v =>
         v.row("r", ui.Box { h: .Fill, gap: 12.0, align: .Center, pad: ui.Insets.xy(20.0, 0.0) }) { v =>
             line(mut v, "t", t.text, .Fill, type_of(14.5, MEDIUM, if t.grave { BRIGHT } else { TEXT }))
             v.describe(0, "")
@@ -376,7 +376,7 @@ fn draw_tip(mut v: ui.View<Msg>, s: State) {
     let y = s.way().snap(if s.tip.top > h + 40.0 { s.tip.top - h - 6.0 } else { s.tip.bottom + 6.0 })
     v.col("tip", ui.Box { w: px(x + w), h: px(y + h), pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 }, style: v.style(ui.Style { overlay: true, blocks_input: false, fade_enter: true, fade_exit: true }) }) { v =>
         v.decorative()
-        v.row("p", ui.Box { w: px(w), h: px(h), gap: 10.0, align: .Center, pad: ui.Insets.xy(11.0, 0.0), style: v.style(ui.Style { radius: 8.0, bg: .Some(ink(0x2b2224)), border_w: 1.0, border: .Some(white(0.12)), shadow_blur: 16.0, shadow_dy: 5.0, shadow_alpha: 0.5 }) }) { v =>
+        v.row("p", ui.Box { w: px(w), h: px(h), gap: 10.0, align: .Center, pad: ui.Insets.xy(11.0, 0.0), style: v.style(ui.Style { radius: 8.0, bg: .Some(ink(0x343a3e)), border_w: 1.0, border: .Some(white(0.12)), shadow_blur: 16.0, shadow_dy: 5.0, shadow_alpha: 0.5 }) }) { v =>
             word(mut v, "t", s.tip.label, st)
             if !keys.is_empty() { word(mut v, "k", keys, type_of(13.0, MEDIUM, DIM)) }
         }

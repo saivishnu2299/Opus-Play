@@ -1,0 +1,147 @@
+/// The whole window for what is heard: the visuals with the words large over them, and the video from edge to edge. The bar
+/// stays below while the pointer moves.
+namespace bloodify
+
+fn op_room(mut v: ui.View<Msg>, look: Look, s: State) {
+    let shown = v.spring("awake", if s.awake || s.stage_settings || !s.play.on { 1.0 } else { 0.0 }, ui.motion.SETTLE)
+    let g = between(0x000000, s.ground_now(look), 0.34)
+    let p = Pal.on(g)
+    v.stack("stage", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ink(g)), ..coming(TURN) }) }) { v =>
+        if !look.visual.is_none() { v.image("visual", ui.Size { w: s.w, h: s.h }, look.visual) }
+        unseen(mut v, "wake", "Visualizer", ui.Style { bg: .Some(ui.Color.clear()) }, .Moved)
+        let trouble = if !s.looks.trouble.is_empty() { s.looks.trouble.clone() } else if s.solo.now && s.solo.settled is .No { "Opus Play can't hear Soloist, so there is no picture. Settings has a way." } else { "" }
+        if s.stage_words {
+            // Deepest where the words stand; the picture stays what it is below them.
+            v.rect("shade", ui.Box { h: px(s.h * 0.72), style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: ink(g, 0.86), to: ink(g, 0.0), vertical: true }) }) })
+            placed(mut v, "words", 60.0, 84.0, s.w - 120.0, s.h * 0.56) { v => op_loud_words(mut v, p, s, s.w - 120.0, s.h * 0.56) }
+        }
+        if !trouble.is_empty() { placed(mut v, "bad", 64.0, s.h - 260.0, s.w - 128.0, 30.0) { v => say(mut v, "t", trouble, .Fill, 17.0, MEDIUM, p.ink) } }
+        if shown > 0.01 { v.stack("over", ui.Box { h: .Fill, style: v.style(ui.Style { opacity: shown }) }) { v =>
+            placed(mut v, "top", s.w - 420.0, 10.0, 396.0, 44.0) { v => v.row("r", ui.Box { h: .Fill, gap: 18.0, align: .Center, justify: .End }) { v =>
+                tab(mut v, p, "words", "Words", 16.0, 44.0, s.stage_words, .StageWords)
+                if s.may_have_video() { tab(mut v, p, "video", "Video", 16.0, 44.0, false, .Op(.Film)) }
+                v.row("signs", ui.Box { w: .Hug, gap: 2.0 }) { v =>
+                    mark(mut v, p, s.way(), "small", "pip", "Mini player", 38.0, 15.0, true, .Op(.Small))
+                    mark(mut v, p, s.way(), "full", "arrow.up.left.and.arrow.down.right", "Full screen", 38.0, 14.0, true, .Fullscreen)
+                    mark(mut v, p, s.way(), "x", "xmark", "Back to the library", 38.0, 14.0, true, .Stage(false))
+                }
+            } }
+            op_looks(mut v, p, s)
+            v.col("low", ui.Box { h: .Fill, justify: .End }) { v => op_bar(mut v, look, s) }
+        } }
+        let open = opens(mut v, "looks-open", s.stage_settings)
+        if s.stage_settings { draw_look_panel(mut v, s, open) }
+    }
+    v.on_input { move e => match e.kind { .Move => if s.awake && s.stirred { .Pass } else { .Send(.Moved) }, _ => .Pass } }
+}
+
+/// The names of the looks along the bar; the one that shows is underlined.
+priv fn op_looks(mut v: ui.View<Msg>, p: Pal, s: State) {
+    let n = s.looks.all.len()
+    if n == 0 { return }
+    placed(mut v, "looks", 0.0, s.main_h() - 52.0, s.w, 44.0) { v =>
+        v.row("r", ui.Box { h: .Fill, gap: 26.0, align: .Center, pad: ui.Insets.xy(64.0, 0.0) }) { v =>
+            // As many as there is room for, always with the one that shows.
+            let room = s.w - 128.0 - 330.0
+            let wide = [std.f32.ceil(v.measure_text(x.name, ui.Font.sized(15.0, MEDIUM))) + 28.0 for x in s.looks.all]
+            let first: u64 = 0
+            loop {
+                let sum: f32 = 0.0
+                for i in first..s.looks.at + 1 { if i < n { sum += wide[i] } }
+                if sum <= room || first >= s.looks.at { break }
+                first += 1
+            }
+            let used: f32 = 0.0
+            for i in first..n {
+                used += wide[i]
+                if used > room && i > first { break }
+                tab(mut v, p, "look$i", s.looks.all[i].name, 15.0, 40.0, i == s.looks.at, .Look(i))
+            }
+            v.spacer("s", .Fill, px(1.0))
+            deed(mut v, p, "set", "Sliders", 15.0, s.stage_settings, .StageSettings)
+            deed(mut v, p, "own", "Add your own", 15.0, false, .OwnVisuals)
+        }
+    }
+}
+
+/// The line that is sung, as large as it can be, the one before above it and the two after below.
+priv fn op_loud_words(mut v: ui.View<Msg>, p: Pal, s: State, w: f32, h: f32) {
+    let small = std.f32.clamp(s.w * 0.0335, 24.0, 64.0)
+    let .Timed(vs) = s.words else {
+        // Without words the song's name stands there.
+        let .Some(song) = s.song_now() else { return }
+        let size = fits(mut v, song.name, w, [s.w * 0.1, s.w * 0.08, s.w * 0.06, s.w * 0.045, 32.0])
+        v.col("name ${song.uri}", ui.Box { style: v.style(coming(TURN, 10.0)) }) { v =>
+            v.text_box("t", song.name, .Fill, px(std.f32.ceil(size * 1.26)), v.style(set_in(size, MEDIUM, p.ink)))
+            v.text_box("b", song.by, .Fill, px(std.f32.ceil(small * 1.3)), v.style(set_in(small, MEDIUM, p.dim)))
+        }
+        return
+    }
+    if vs.is_empty() { return }
+    let at = verse_at(vs, s.play.at_ms)
+    let now = at ?? 0
+    let text: str = if at is .None || vs[now].words.is_empty() { "♪" } else { vs[now].words.clone() }
+    let row = std.f32.ceil(small * 1.3)
+    // The largest that stands on two lines, or three.
+    let size = std.f32.min(s.w * 0.1, 190.0)
+    // Rather a little smaller than with its last word alone on a second line.
+    let long = v.measure_text(text, open_font(size, MEDIUM))
+    if long > w && long * 0.68 <= w { size *= w / long * 0.985 }
+    let lines = broken(mut v, text, open_font(size, MEDIUM), w)
+    while (lines.len().to_f32() * size * 1.12 > h - row * 3.4 || lines.any({ x => v.measure_text(x, open_font(size, MEDIUM)) > w })) && size > small {
+        size *= 0.88
+        lines = broken(mut v, text, open_font(size, MEDIUM), w)
+    }
+    v.col("all", ui.Box { h: .Fill }) { v =>
+        v.decorative()
+        v.text_box("before", if now > 0 && at is .Some(_) { vs[now - 1].words } else { "" }, .Fill, px(row), v.style(ui.Style { color: .Some(ink(p.ink, 0.5)), font: font_of(small, MEDIUM) }))
+        gap(mut v, "g", small * 0.3)
+        v.col_at("now", now, ui.Box { h: .Hug, style: v.style(coming(SUNG.enter, small * 0.6)) }) { v =>
+            for i in 0..lines.len() { v.text_box("l$i", lines[i], .Fill, px(std.f32.ceil(size * 1.12)), v.style(set_in(size, MEDIUM, p.ink))) }
+        }
+        gap(mut v, "g2", small * 0.4)
+        for k in 1u64..3 { let i = now + k; if i < vs.len() { v.col_at("next", i, ui.Box { h: px(row), style: v.style(coming(SUNG.enter, small * 0.4)) }) { v => v.text_box("t", vs[i].words, .Fill, px(row), v.style(ui.Style { color: .Some(ink(p.ink, 0.72)), font: font_of(small, MEDIUM) })) } } }
+    }
+}
+
+/// How high the video's own view is: whole, it ends where our bar begins.
+fn State.video_room(s: State) -> f32 { if s.op.on && s.video_big { s.main_h() } else { s.h } }
+
+/// The ground below the whole video, and what it waits for.
+fn op_theatre(mut v: ui.View<Msg>, look: Look, s: State) {
+    let dark = v.spring("theatre", if s.theatre() { 1.0 } else { 0.0 }, ui.motion.SETTLE)
+    if dark < 0.01 { return }
+    let p = Pal.on(s.ground_now(look))
+    v.stack("dark", ui.Box { h: .Fill, style: v.style(ui.Style { opacity: dark, bg: .Some(ink(p.ground)) }) }) { v =>
+        v.on_click(.Nothing)
+        if !s.theatre() || s.on_screen() { return }
+        let .Some(song) = s.song_now() else { return }
+        let size = fits(mut v, song.name, s.w - 128.0, [84.0, 64.0, 48.0, 32.0])
+        placed(mut v, "names", 64.0, s.main_h() - 230.0, s.w - 128.0, 180.0) { v => v.col("c", ui.Box { h: .Fill, justify: .End }) { v =>
+            title(mut v, "t", song.name, std.f32.ceil(size * 1.26), size, p.ink)
+            v.row("b", ui.Box { h: px(40.0), gap: 14.0, align: .Center }) { v =>
+                spinner(mut v, "wait", 22.0, ink(p.dim))
+                say(mut v, "w", "${song.by}. Its video is on its way", .Fill, 17.0, REGULAR, p.dim)
+            }
+        } }
+    }
+}
+
+/// Tells the small player and the video's page the record's colour and the song's line, when either is another.
+pub fn State.op_dresses(mut s: State, look: Look) needs { MacWindow } {
+    if !s.op.on { return }
+    let uri = if s.song_now() is .Some(x) { x.uri.clone() } else { "" }
+    let g = s.ground_now(look)
+    let line: Vec<u8> = []
+    let full: u64 = 0
+    if s.shape(uri) is .Some(x) {
+        full = x.len()
+        let n = std.num.min(full, 240)
+        for i in 0..n { line.push(x[i * full / n]) }
+    }
+    // A line that still grows is told anew in tenths.
+    let is: Option<(u32, str, u64)> = .Some((g, uri, full / 24 + (if full > 0 { 1 } else { 0 })))
+    if is == s.op.dressed { return }
+    s.op.dressed = is
+    MacWindow.op_look(1, g, line)
+}

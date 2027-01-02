@@ -1,0 +1,36 @@
+/// What people would lose something by, and what can't be seen from outside.
+namespace bloodify
+
+test "what was heard adds up by song, record and artist, and comes back from the disk" {
+    let o = Opus {}
+    let song = Song { uri: "spotify:track:a", name: "One", by: "Somebody", by_uris: ["spotify:artist:s"], album: "Record", album_uri: "spotify:album:r", ms: 200_000 }
+    let now: i64 = 1_798_800_000_000
+    o.heard.hears(song, 60_000, now - 9 * DAY_MS)
+    o.heard.hears(song, 30_000, now - DAY_MS)
+    o.heard.hears(song, 10_000, now)
+    // A line is kept in steps of four.
+    o.lines.insert("spotify:track:a", spread([0, 128, 252, 8]))
+    let back = Opus {}
+    back.recall(std.json.decode<OpKept>(std.json.encode(o.kept()))?)
+    assert back.lines.get_cloned("spotify:track:a") == o.lines.get_cloned("spotify:track:a")
+    for x in [o, back] {
+        assert x.heard.ms("spotify:track:a") == 100_000
+        assert x.heard.ms("spotify:album:r") == 100_000
+        assert x.heard.ms("spotify:artist:s") == 100_000
+        assert x.heard.last("spotify:album:r") == now
+        // Only the last seven days are this week.
+        let week = x.heard.week(now)
+        assert week.len() == 1 && week[0].ms == 40_000
+    }
+}
+
+test "a song's line has its loud and quiet parts where they are, however long it is" {
+    assert spread([]).len() == SHAPE
+    for n in [4u64, 239, 240, 241, 5000] {
+        let pieces: Vec<u8> = []
+        for i in 0..n { pieces.push(if i * 2 < n { 20 } else { 200 }) }
+        let line = spread(pieces)
+        assert line.len() == SHAPE
+        assert line[2] == 20 && line[SHAPE - 3] == 200
+    }
+}

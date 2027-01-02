@@ -4,28 +4,40 @@ A Spotify player for the Mac. It plays your Spotify library and the songs on you
 
 It is written in [Blood](https://blood-lang.org), including the Spotify connection and the Ogg Vorbis decoder. The parts only macOS offers (sound output, Keychain, media keys) are C and Objective-C.
 
-Opus Play is a fork of [Bloodify](https://github.com/awesamarth/bloodify) by Awesamarth. It adds music videos with lyrics, a mini player, and a DJ mode.
+Opus Play is a fork of [Bloodify](https://github.com/awesamarth/bloodify) by Awesamarth. It adds music videos with lyrics, a small player, a DJ mode, and [a window of its own](app/bloodify/opus/README.md).
 
 ![Home](docs/home.jpg)
 
 > **Unofficial.** Opus Play is not made by, for or with Spotify. It talks to Spotify the way its own apps do, not through a public interface for players. That may break Spotify's terms, it can stop working any day, and what Spotify does with an account that uses it is up to them. Use it at your own risk.
 
+## The window
+
+What you keep is light, what you hear is dark. The page is for your records; the panel at the right and the bar at the bottom take the colour of the record that plays. By night the page is dark too: as the Mac, or as you set it in Settings.
+
+![The library: every record as one line, in the order it came](docs/library.jpg)
+
+- **A song is its line**: how loud it is from beginning to end, drawn from the sound itself the first time all of it is here. Press anywhere in it to go there.
+- **Home** shows the records of your week, each as large as you heard it long, and where you stopped. Opus Play counts that on your Mac, from the first day you use it, and tells nobody.
+- **Library** is your records as one line, in the order they came to you. Pull them larger or smaller, down to names alone.
+- **New to you** brings one song at a time: **K** keeps it, **X** passes it on.
+- **Song, Words, Next and Sound** open the panel. Sound says how the song reaches your ears: what is sent, what changes it, and where it goes.
+
 ## Music videos
 
-**Song | Video** in Now Playing shows the official music video in the place of the cover, or over the whole window (**F**). It finds and lines up the video by itself, without an API key. The lyrics follow the video too: below it, or over it like subtitles. This is still an experiment: [how it works, and what it cannot do](app/bloodify/video/README.md).
+**Song | Video** in the panel shows the official music video in the place of the cover, or over the whole window (**F**). It finds and lines up the video by itself, without an API key. The lyrics follow the video too: below it, or over it like subtitles. This is still an experiment: [how it works, and what it cannot do](app/bloodify/video/README.md).
 
 ## DJ mode
 
-Press **D**, or the record in the bar at the bottom, and the whole window turns into two decks. What plays goes over to them without a gap, and goes on in the player when you leave. It is all inside Opus Play: no other DJ software is needed.
+Press **D**, or *DJ* in the bar, and the bar rises: two songs on one line, and where they meet. Press it again for the two decks. **Esc** goes one step down. What plays goes over to them without a gap, and goes on in the player when you leave. It is all inside Opus Play: no other DJ software is needed.
 
-![DJ mode: a mix by hand, a playlist sorted by BPM, and what comes next](docs/dj-mix.jpg)
+![The two decks, a playlist with what goes with the song that plays, and what comes next](docs/dj-mix.jpg)
 
 **Drag a song onto deck A or B**, from your playlists, liked songs, the queue, the search or your cuts. A is the left half of the window, B the right one. On a deck that plays, the new song takes over as soon as it is here. Of an album or playlist the first song goes on the deck and, in Mix, the others follow.
 
 - **Mix**, for a party. The next song of the queue lies ready on the other deck, unless you put one there. **N** mixes it in on the beat, with the bass swapped halfway, and at the same tempo if the two are close enough. With *Auto mix* that happens by itself near the end of each song.
 - **The crossfader.** Move it away from the deck that plays, and the other one comes in on the beat, at the same tempo. It goes only where your hand goes: stop halfway and both play, take it back and the first song is alone again. At the far end the old song stops and the queue goes on. You can also take it out of a mix that runs by itself. Three curves: smooth, straight, and sharp for cuts. *Fader start* off means that it starts nothing.
 - **Your songs, below.** Every list shows artist, album, BPM, key, date added and time. Press a column to sort by it. A BPM or key in white goes well with what plays. The playlists on the left can be sorted too, or dragged into your own order.
-- **Up next** is always in sight. Drag songs into it and within it, remove them, shuffle the rest, or clear it.
+- **Next** stands at the right, with the BPM and key of each song. Drag songs into it and within it, remove them, shuffle the rest, or clear it.
 - **Sample**, for listening closely. Pull over the wave to mark a piece, loop it, or chop it onto eight pads. Play it higher or lower without changing its speed, or faster and slower without changing its pitch. *Keep cut* remembers the song and the place, not the sound.
 - **Scratch.** The record can be held, turned and scratched, with the mouse or a controller.
 - **MIDI controllers** work when they are plugged in. The layout of Pioneer DJ's small ones (DDJ-200, 400, FLX4) is built in. Any other one learns: press a name, then move the part that should do it. So far this has been tried with a pretended controller only, not with a real one.
@@ -44,7 +56,7 @@ Press **D**, or the record in the bar at the bottom, and the whole window turns 
 | 1 to 8 | the pads |
 | K | keep the piece as a cut |
 | ↑ ↓ Return | choose a song below, and set it next or sample it |
-| D | leave |
+| D, Esc | one step up, one step down |
 
 ### Good to know
 
@@ -119,8 +131,10 @@ The library in these pictures is made up.
 | ⌘ L or / | search |
 | ⌘ F | find in this list |
 | V | the visualizer, and back |
-| D | the DJ mode, and back; it has [keys of its own](#dj-mode) |
-| L Q E P | lyrics, queue, equalizer, now playing |
+| D | raise the bar, then the decks; they have [keys of their own](#dj-mode) |
+| P L Q E | song, words, next, sound |
+| F | the video on the whole window |
+| K X | on New to you: keep, pass |
 | S R M | shuffle, repeat, mute |
 | ⇧ ⌘ M | the mini player, and back |
 | A | add the song to a playlist |

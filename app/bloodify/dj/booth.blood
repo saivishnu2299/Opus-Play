@@ -1190,6 +1190,7 @@ fn State.dj_told(mut s: State, x: Told, t: u64, mut cmds: ui.Cmds<Msg>) {
             s.say("Another device has taken Spotify over. Press a song or Play to have it back.", .Plain, mut cmds)
         }
         .Ended(_) | .Followed(_) | .Thin(_) | .Primed => {}
+        .Lined { uri, line } => s.lined(uri, line)
     }
 }
 
@@ -1585,7 +1586,7 @@ priv fn State.dj_opens(mut s: State, side: dj.Side) {
 }
 
 /// Goes to a frame. Where nothing is in memory the stream goes there first, and the deck plays on until it is here.
-priv fn State.dj_reach(mut s: State, side: dj.Side, to: f64) {
+fn State.dj_reach(mut s: State, side: dj.Side, to: f64) {
     if !s.dj.has(side) { return }
     let i = side.index()
     let d = s.dj.look[i]
@@ -1742,6 +1743,7 @@ priv fn State.dj_move(mut s: State, by: i64) {
 
 /// The app's own messages that mean something else here. Answers whether it was one.
 fn State.dj_takes(mut s: State, m: Msg, t: u64, mut cmds: ui.Cmds<Msg>) -> bool {
+    if s.op.on && s.op_lets(m, t, mut cmds) is .Some(x) { return x }
     match m {
         .DragTo { x, y } => s.dj_drag_to(x, y, t, mut cmds)
         .LetGo { x, y } => s.dj_let_go(x, y, t, mut cmds)

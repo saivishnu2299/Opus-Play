@@ -1,0 +1,214 @@
+/// Opus Play's own window in the real app: real clicks and keys on its side, its page and its panel, the bar that rises with
+/// two songs and the two decks, a song dragged onto one, a piece cut out and kept, and the player again after it.
+namespace bloodify.real
+
+priv fn twice(x: f64, y: f64) needs { Hand } {
+    click(x, y)
+    Hand.mouse(1, x, y, 2, 0)
+    Hand.mouse(2, x, y, 2, 0)
+}
+priv fn shot(name: str) needs { Hand } { Hand.save("/tmp/bloodify-tests/ours-$name.png") }
+
+fn Run.ours(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand, std.sys.Stdio } {
+    if Hand.ready() == 0 { return true }
+    Hand.keep_picture()
+    if ms < r.due { return true }
+    r.due = ms + 700
+    r.step += 1
+    let f = s.dj.front
+    let x = (s.side_w() + 180.0).to_f64()
+    match r.step {
+        1 => {
+            r.says("the window is ours", s.ours() && s.bar_h() == 96.0, "${s.bar_h()}")
+            click(60.0, 118.0)
+        }
+        2 => {
+            r.says("a click opens the library", s.place.key() == "ours:library", s.place.key())
+            shot("library")
+            click(60.0, 162.0)
+        }
+        3 => {
+            r.says("and what is new", s.place.key() == "ours:new", s.place.key())
+            shot("new")
+            click(100.0, line_of(s, bloodify.LIKED))
+            r.due = ms + 1500
+        }
+        4 => {
+            r.says("a click in the side opens a list", s.place.key() == bloodify.LIKED && s.row_count() > 2, "${s.place.key()} ${s.row_count()}")
+            twice(x, row_y(s, 1))
+            r.due = ms + 3000
+        }
+        5 => {
+            r.says("two clicks play a song", s.play.on && s.play.at_ms > 1000, "${s.play.on} ${s.play.at_ms} ${s.play.trouble}")
+            shot("list")
+            Hand.key("l", 37, 0)
+        }
+        6 => {
+            r.says("L shows its words", s.right is .Lyrics, "")
+            shot("words")
+            Hand.key("e", 14, 0)
+        }
+        7 => {
+            r.says("E shows the way of the sound", s.op.sound && (s.right is .Now), "")
+            shot("sound")
+            Hand.key("q", 12, 0)
+        }
+        8 => {
+            r.says("Q shows what comes next", (s.right is .Queue) && !s.op.sound, "")
+            shot("next")
+            // The song's line: a press half way goes there.
+            click((s.w * 0.5).to_f64(), (s.h - 96.0 + 20.0).to_f64())
+            r.due = ms + 1500
+        }
+        9 => {
+            let half = s.total() / 2
+            r.says("a press on the line goes there", s.play.at_ms >= half && s.play.at_ms < half + 3000, "${s.play.at_ms} of ${s.total()}")
+            click((s.w * 0.5).to_f64(), (s.h - 30.0).to_f64())
+        }
+        10 => {
+            r.says("the disc stops it", !s.play.on, "")
+            Hand.key(" ", 49, 0)
+        }
+        11 => {
+            r.says("and Space plays on", s.play.on, "")
+            r.goal = s.play.at_ms
+            r.at = ms
+            Hand.key("d", 2, 0)
+            r.due = ms + 2500
+        }
+        12 => {
+            r.says("D raises the bar", s.dj.on && !s.dj.opening && s.bar_h() == 232.0, "${s.dj.on} ${s.dj.opening} ${s.bar_h()}")
+            r.says("the song goes on", s.dj.deck(.A).playing && close_to(at(s.dj.deck(.A)).to_f64(), (r.goal + ms - r.at).to_f64(), 500.0), "${s.dj.deck(.A).playing} at ${at(s.dj.deck(.A))}, not ${r.goal + ms - r.at}")
+            r.says("and the page stays", s.place.key() == bloodify.LIKED, s.place.key())
+            shot("join")
+            r.due = ms + 5000
+        }
+        13 => {
+            r.says("the next song lies on the other deck", s.dj.has(.B) && !s.dj.deck(.B).playing, "${s.dj.has(.B)} ${s.dj.of(.B).trouble}")
+            click(60.0, 118.0)
+        }
+        14 => {
+            r.says("the library opens beside it, and the song plays on", s.place.key() == "ours:library" && s.dj.deck(.A).playing, s.place.key())
+            Hand.key("n", 45, 0)
+            r.due = ms + 3000
+        }
+        15 => {
+            r.says("N mixes the next one in", s.dj.is_mixing() || (s.dj.front is .B), "${s.dj.is_mixing()}")
+            shot("mixing")
+            r.due = ms + 9000
+        }
+        16 => {
+            r.says("until it is the one that is heard", (s.dj.front is .B) && s.dj.deck(.B).playing && !s.dj.is_mixing(), "${s.dj.front is .B} ${s.dj.deck(.B).playing} ${s.dj.is_mixing()} ${s.dj.mix.cross}")
+            Hand.key("d", 2, 0)
+            click(100.0, line_of(s, bloodify.LIKED))
+            r.due = ms + 1200
+        }
+        17 => {
+            r.says("D again raises the decks", s.dj.on && s.bar_h() == 476.0, "${s.bar_h()}")
+            r.says("with the list above them", s.place.key() == bloodify.LIKED, s.place.key())
+            shot("decks")
+            // A song is pulled onto the deck that is free.
+            let to = (s.w * 0.22).to_f64()
+            r.note = s.lib.songs.get(if s.row(2) is .Some(w) { w.song } else { 0 }).uri.clone()
+            press(0, x, row_y(s, 2), 0)
+            press(1, x, row_y(s, 2), 0)
+            for i in 1u64..9 { press(3, x + (to - x) * i.to_f64() / 8.0, row_y(s, 2) + (s.h.to_f64() - 200.0 - row_y(s, 2)) * i.to_f64() / 8.0, 0) }
+        }
+        18 => {
+            r.says("what is dragged shows where it can go", s.drag is .Some(d) && d.live, "")
+            shot("drag")
+            press(2, (s.w * 0.22).to_f64(), (s.h - 200.0).to_f64(), 0)
+            r.due = ms + 2500
+        }
+        19 => {
+            r.says("it lies where it was let go", s.dj_song(.A) is .Some(w) && w.uri == r.note, if s.dj_song(.A) is .Some(w) { w.name.clone() } else { "nothing" })
+            r.says("and the other one plays on", s.dj.deck(.B).playing, "")
+            Hand.key("s", 1, 0)
+        }
+        20 => {
+            r.says("S opens the samples", s.dj.tab is .Sample, "")
+            Hand.key("l", 37, 0)
+        }
+        21 => {
+            r.says("L marks a piece and goes round in it", s.dj.deck(s.dj.at).looping, "")
+            Hand.key("c", 8, 0)
+        }
+        22 => {
+            r.says("C lays it on the pads", s.dj.of(s.dj.at).pads[0] is .Some(_), "")
+            shot("sample")
+            Hand.key("k", 40, 0)
+        }
+        23 => {
+            r.says("K keeps it", s.dj.cuts.len() == 1, "${s.dj.cuts.len()}")
+            click(60.0, 206.0)
+        }
+        24 => {
+            r.says("and it stands among the cuts", s.place.key() == "ours:cuts", s.place.key())
+            shot("cuts")
+            Hand.key("l", 37, 0)
+            Hand.key("s", 1, 0)
+        }
+        25 => {
+            r.says("S goes back to the mix", s.dj.tab is .Mix, "")
+            r.goal = at(s.dj.deck(f))
+            Hand.key("\u{1b}", 53, 0)
+        }
+        26 => {
+            r.says("Escape lowers the decks", s.dj.on && s.bar_h() == 232.0, "${s.bar_h()}")
+            Hand.key("\u{1b}", 53, 0)
+            r.due = ms + 2500
+        }
+        27 => {
+            r.says("and once more the bar", !s.dj.on && s.bar_h() == 96.0, "${s.dj.on} ${s.bar_h()}")
+            r.says("the song plays on in the player", s.play.on && !s.play.loading && s.play.at_ms > r.goal, "${s.play.on} ${s.play.loading} ${s.play.at_ms} after ${r.goal} ${s.play.trouble}")
+            click((s.side_w() + 250.0).to_f64(), 32.0)
+        }
+        28 => {
+            r.says("a click goes into the search", s.place is .Search || s.asking, "")
+            for c in ["m", "a", "n", "y"] { Hand.key(c, 0, 0) }
+            r.due = ms + 2500
+        }
+        29 => {
+            r.says("and it finds", s.place is .Search && s.query == "many", s.query)
+            shot("search")
+            Hand.key("\u{1b}", 53, 0)
+        }
+        30 => Hand.key("v", 9, 0)
+        31 => {
+            r.says("V fills the window with the music", s.stage, "")
+            shot("room")
+            Hand.key("v", 9, 0)
+        }
+        32 => {
+            r.says("and gives it back", !s.stage && s.ours(), "")
+            Hand.key("m", 46, CMD | SHIFT)
+            r.due = ms + 1500
+        }
+        33 => {
+            let is = [0.0f64; 8].to_vec()
+            r.says("the small player opens upright", Hand.mini(mut is) != 0 && s.mini && is[1] > is[0], "${is[0]} ${is[1]}")
+            Hand.mini_save("/tmp/bloodify-tests/ours-small.png")
+            Hand.mini_point(is[0] * 0.5, is[1] * 0.5)
+        }
+        34 => {
+            Hand.mini_save("/tmp/bloodify-tests/ours-small-hot.png")
+            Hand.mini_pull(260.0, -80.0)
+            r.due = ms + 1400
+        }
+        35 => {
+            Hand.mini_save("/tmp/bloodify-tests/ours-small-wide.png")
+            Hand.mini_pull(-900.0, -900.0)
+            r.due = ms + 1400
+        }
+        36 => {
+            Hand.mini_save("/tmp/bloodify-tests/ours-small-least.png")
+            Hand.key("m", 46, CMD | SHIFT)
+        }
+        37 => {
+            r.says("the same keys close it", !s.mini, "")
+            click((s.w - 64.0).to_f64(), 32.0)
+        }
+        _ => return false
+    }
+    true
+}

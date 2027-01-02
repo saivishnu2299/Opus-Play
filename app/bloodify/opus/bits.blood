@@ -1,0 +1,459 @@
+/// The pieces that pages are made of besides their songs: what was heard, covers, years, what is new, what was found.
+namespace bloodify
+
+priv fn heading(mut v: ui.View<Msg>, p: Pal, text: str, h: f32 = 48.0) { v.col("heading", ui.Box { h: px(h), pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } }) { v => title(mut v, "t", text, 30.0, 20.0, p.ink) } }
+
+fn op_bit(mut v: ui.View<Msg>, p: Pal, look: Look, s: State, b: Bit, w: f32, h: f32) {
+    match b {
+        .Cut(i) => if i < s.dj.cuts.len() { op_cut(mut v, p, look, s, i, w) }
+        .Week => op_week(mut v, p, look, s)
+        .Stopped => op_stopped(mut v, p, look, s, w)
+        .Long => {
+            let back = std.num.max(s.today_ms - 90 * DAY_MS, 0)
+            heading(mut v, p, "Not heard since ${MONTHS[std.time.civil_from_days(back / DAY_MS).month.to_u64() - 1]}")
+            card_line(mut v, p, look, s, s.long_ago(), 0, w)
+        }
+        .Cards(i) => {
+            let x = match s.place { .Home => s.home[i].clone(), .Search => s.found.shelves[i].clone(), _ => if s.open_list() is .Some(l) { l.shelves[i].clone() } else { return } }
+            let lower: f32 = if s.place is .Home { 48.0 } else if s.place is .Search { 48.0 } else { 72.0 }
+            v.row("top", ui.Box { h: px(lower), align: if lower > 50.0 { .End } else { .Start }, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: if lower > 50.0 { 12.0 } else { 0.0 } } }) { v =>
+                title(mut v, "t", if s.place is .Search { "${x.name} on Spotify" } else { x.name }, 30.0, 20.0, p.ink)
+                if x.cards.len() > op_cells(w).0 && !(s.place is .Home) {
+                    let all: Msg = match s.place { .List(u) => .Go(.Shelf { of: u.clone(), name: x.name.clone() }), _ => .FindOnly(x.name.clone()) }
+                    deed(mut v, p, "all", "Show all", 14.0, false, all)
+                }
+            }
+            card_line(mut v, p, look, s, x.cards, 0, w)
+        }
+        .Line(i) => {
+            let x: Option<view Shelf> = if s.place is .Search { s.found_shelf() } else { s.open_shelf() }
+            if x is .Some(y) { card_line(mut v, p, look, s, y.cards, i, w) }
+        }
+        .Year { year, from, to } => op_year(mut v, p, s, year, from, to, w)
+        .Covers(from, to) => {
+            let (_, size) = s.library_cells()
+            v.row("covers", ui.Box { h: .Fill, gap: 16.0 }) { v => for j in from..to {
+                let x = s.lib.side[s.op.made.shelf[j]]
+                card_of_ours(mut v, p, look, s, j, Card { uri: x.uri.clone(), name: x.name.clone(), by: if x.by.is_empty() { s.list_note(x) } else { x.by.clone() }, cover: x.cover.clone() }, size)
+            } }
+        }
+        .Titles => name_row(mut v, p, ["Name", if s.op.kind is .Albums { "Artist" } else { "By" }, "Came to you", "Hours", "Last heard"], w, 29.0, true)
+        .Name(j) => op_name(mut v, p, s, s.op.made.shelf[j], w)
+        .Big => op_big(mut v, p, look, s, w)
+        .Fresh(i) => op_fresh(mut v, p, look, s, i, w)
+        .None(words) => if !words.is_empty() { v.col("none", ui.Box { h: .Fill, pad: ui.Insets { left: 0.0, top: 20.0, right: 0.0, bottom: 0.0 } }) { v =>
+            v.text_box("t", words, .Fill, px(54.0), v.style(set_in(18.0, REGULAR, p.dim)))
+            if (s.place is .Home) && (s.who is .Guest) { v.row("in", ui.Box { h: px(40.0) }) { v => block(mut v, p, "b", "Sign in with Spotify", "", true, 40.0, .SignIn) } }
+        } }
+        .Sung(i) => if i < s.op.made.sung.len() { own_row(mut v, p, look, s, s.op.made.sung[i], i, w) }
+        .More => v.row("more", ui.Box { h: .Fill, align: .Center }) { v => deed(mut v, p, "b", if s.popular_all { "See less" } else { "See more" }, 15.0, false, .Popular) }
+        .Liked => if s.open_list() is .Some(l) {
+            heading(mut v, p, "You liked")
+            v.row("r", ui.Box { h: px(56.0), gap: 12.0, align: .Center }) { v =>
+                v.on_click(.Go(.List("$LIKED_BY${l.uri}")))
+                v.stack("c", ui.Box { w: px(48.0), h: px(48.0) }) { v => list_face(mut v, p, look, s, Side { uri: LIKED.clone() }, 48.0) }
+                v.col("w", ui.Box {}) { v =>
+                    say(mut v, "t", songs(s.liked_here), .Fill, 15.0, MEDIUM, p.ink)
+                    say(mut v, "b", "By ${l.name}", .Fill, 13.0, REGULAR, p.dim)
+                }
+            }
+        }
+        .Life => if s.open_list() is .Some(l) {
+            heading(mut v, p, "About", 60.0)
+            let wide_ = std.f32.min(w, 820.0)
+            let text = l.about.replace("\n", " ")
+            let most = (wide_ / 7.6 * 3.6).to_u64()
+            let short = text.len() > most
+            if short {
+                text = text[0..text.floor_char_boundary(most)].clone()
+                text = "${text[0..text.rfind(" ") ?? text.len()]}…"
+            }
+            v.col("life", ui.Box { w: px(wide_), h: px(96.0) }) { v =>
+                if short { v.on_click(.Life) }
+                v.text_box("t", text, .Fill, px(96.0), v.style(ui.Style { color: .Some(ink(p.dim)), font: ui.Font { line_height: 23.0, ..ui.Font.sized(15.0, REGULAR) } }))
+            }
+        }
+        .Makers => {}
+    }
+    let _ = h
+}
+
+// Covers
+
+/// One line of covers from a card on.
+priv fn card_line(mut v: ui.View<Msg>, p: Pal, look: Look, s: State, cards: Vec<Card>, from: u64, w: f32) {
+    let (n, size) = op_cells(w)
+    v.row("covers", ui.Box { h: .Fill, gap: 16.0 }) { v => for j in from..std.num.min(from + n, cards.len()) { card_of_ours(mut v, p, look, s, j, cards[j], size) } }
+}
+/// A cover, and under it what it is. Nothing lies on it: under the pointer the blue disc comes beside its name.
+fn card_of_ours(mut v: ui.View<Msg>, p: Pal, look: Look, s: State, j: u64, c: Card, size: f32) {
+    let hot = !s.rolling && v.hover_within(v.scope_id().index(j))
+    let plays = s.queue.from == c.uri && s.play.song is .Some(_)
+    v.col_ix(j, ui.Box { w: px(size), h: .Fill }) { v =>
+        v.stack("art", ui.Box { w: px(size), h: px(size) }) { v =>
+            whole_cover(mut v, p, look, s, "c", c.uri, c.cover, c.name, size)
+            unseen(mut v, "b", c.name, ui.Style { bg: .Some(ui.Color.clear()) }, .Open(.Card(c.uri.clone())))
+        }
+        v.row("under", ui.Box { h: px(50.0), gap: 6.0, align: .Start, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } }) { v =>
+            v.col("w", ui.Box {}) { v =>
+                v.row("t", ui.Box { gap: 7.0, align: .Center }) { v =>
+                    found_in(mut v, p, s, "t", c.name, 15.0, size - (if hot { 40.0 } else if plays { 16.0 } else { 0.0 }))
+                    if plays && !hot { v.rect("dot", ui.Box { w: px(8.0), h: px(8.0), style: v.style(ui.Style { corners: .Circle, bg: .Some(ink(BLUE)) }) }) }
+                }
+                let under = if sort_of(c.uri) is .Artist { "Artist" } else if c.by.is_empty() { c.note.clone() } else if c.note.is_empty() { c.by.clone() } else { "${c.by}, ${c.note}" }
+                v.text_box("b", under, .Fill, px(18.0), v.style(set_in(13.0, REGULAR, p.dim)))
+            }
+            if hot { list_disc(mut v, look, s, c.uri, 34.0) }
+        }
+        if s.place is .Search && !s.lib.side.any({ x => x.uri == c.uri }) {
+            deed(mut v, p, "keep", if sort_of(c.uri) is .Artist { "Follow" } else { "Keep" }, 14.0, true, .Op(.KeepCard(c.clone())))
+        }
+    }
+    v.on_input { move e => spot_input(e, .Card(c.uri.clone()), .Scroll(wheel_of(e)), s.drag is .Some(_)) }
+}
+
+/// Words with a blue line under the letters that were searched.
+fn found_in(mut v: ui.View<Msg>, p: Pal, s: State, key: str, text: str, size: f32, w: f32) {
+    let st = set_in(size, MEDIUM, p.ink)
+    let h = std.f32.ceil(size * 1.36)
+    let q = if s.place is .Search { std.text.lower(s.query.trim()) } else { "" }
+    v.stack(key, ui.Box { w: px(w), h: px(h), style: v.style(ui.Style { clip_children: true }) }) { v =>
+        v.text_box("t", text, .Fill, px(h), v.style(st))
+        if q.is_empty() { return }
+        let low = std.text.lower(text)
+        // A letter that is longer small than large would put the line elsewhere.
+        if low.len() != text.len() { return }
+        if (try low.find(q)).ok() is .Some(at) {
+            let x = v.measure_text(text[0..at], st.font)
+            let long = v.measure_text(text[at..at + q.len()], st.font)
+            if x + long <= w { placed(mut v, "l", x, h - 2.0, long, 2.0) { v => v.rect("r", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ink(BLUE)) }) }) } }
+        }
+    }
+}
+
+// Home
+
+/// This week's records, each as large as it was heard long.
+priv fn op_week(mut v: ui.View<Msg>, p: Pal, look: Look, s: State) {
+    heading(mut v, p, if s.op.made.recent { "Heard last" } else { "This week, by how long" })
+    let k = s.week_scale()
+    let all = s.big_covers()
+    let sizes: [f32; 5] = [232.0, 176.0, 120.0, 96.0, 72.0]
+    v.row("covers", ui.Box { h: px(232.0 * k), gap: 10.0, align: .End }) { v => for i in 0..all.len() {
+        let size = std.f32.floor(sizes[i] * k)
+        v.stack_ix(i, ui.Box { w: px(size), h: px(size) }) { v => opens_card(mut v, p, look, s, Card { uri: all[i].album.clone(), name: all[i].name.clone(), cover: all[i].cover.clone() }, size) }
+    } }
+    v.row("names", ui.Box { h: px(48.0), gap: 10.0, pad: ui.Insets { left: 0.0, top: 9.0, right: 0.0, bottom: 0.0 } }) { v => for i in 0..all.len() {
+        v.col_ix(i, ui.Box { w: px(std.f32.floor(sizes[i] * k)) }) { v =>
+            say(mut v, "t", all[i].name, .Fill, 14.0, MEDIUM, p.ink)
+            say(mut v, "b", if all[i].ms > 0 { long_of(all[i].ms) } else { all[i].artist }, .Fill, 14.0, REGULAR, p.dim)
+        }
+    } }
+}
+
+/// The lists that weren't heard to their end. Each song is a small group of strokes: dark when it was heard, grey when it is left.
+priv fn op_stopped(mut v: ui.View<Msg>, p: Pal, look: Look, s: State, w: f32) {
+    heading(mut v, p, "Where you stopped")
+    let all = s.stops_here()
+    for i in 0..all.len() {
+        let x = all[i]
+        let (name, art) = if s.lib.list(x.list) is .Some(l) { (l.name.clone(), l.cover.clone()) } else if s.known_of(x.list) is .Some(l) { (l.name.clone(), l.cover.clone()) } else if s.lib.songs.find(x.song) is .Some(n) { (s.lib.songs.get(n).album.clone(), s.lib.songs.get(n).cover.clone()) } else { ("A list", "") }
+        v.col_ix(i, ui.Box { h: px(64.0) }) { v =>
+            rule(mut v, "l", p.rule)
+            v.row("r", ui.Box { h: px(63.0), gap: 16.0, align: .Center }) { v =>
+                v.stack("c", ui.Box { w: px(48.0), h: px(48.0) }) { v => opens_card(mut v, p, look, s, Card { uri: x.list.clone(), name: name.clone(), cover: art.clone() }, 48.0) }
+                v.col("w", ui.Box { w: px(std.f32.min(210.0, w * 0.4)) }) { v =>
+                    say(mut v, "t", name, .Fill, 16.0, MEDIUM, p.ink)
+                    say(mut v, "b", "${number_word(x.left)} ${if x.left == 1 { "song" } else { "songs" }} left, ${long_of(x.left_ms)}", .Fill, 14.0, REGULAR, p.dim)
+                }
+                v.row("songs", ui.Box { h: px(24.0), justify: .End, align: .End }) { v =>
+                    let room = w - 48.0 - std.f32.min(210.0, w * 0.4) - 120.0
+                    let n = x.gone + x.left
+                    if room > 120.0 && n > 0 { op_groups(mut v, p, s, x, n, room) }
+                }
+                deed(mut v, p, "go", "Resume", 15.0, true, .Op(.Resume(x.list.clone())))
+            }
+        }
+    }
+}
+priv fn op_groups(mut v: ui.View<Msg>, p: Pal, s: State, x: Stop, n: u64, room: f32) {
+    let shown = std.num.min(n, std.num.min((room / 40.0).to_u64(), 26))
+    let rows: Vec<u32> = if s.lib.list(x.list) is .Some(l) { [r.song for r in l.rows] } else { [] }
+    v.canvas_static("g", ui.Size { w: shown.to_f32() * 40.0, h: 24.0 }) { mut c => for i in 0..shown {
+        let at = i * n / shown
+        let shape: Vec<u8> = if at < rows.len() && s.shape(s.lib.songs.get(rows[at]).uri) is .Some(y) { y.to_owned() } else { [] }
+        let top = top_of(shape)
+        for j in 0u64..9 {
+            let up = std.f32.max(high_at(shape, top, (j.to_f32() + 0.5) / 9.0) * 22.0, 2.0)
+            let left = i.to_f32() * 40.0 + j.to_f32() * 4.0 + 1.0
+            c.line(ui.canvas.Pt.new(left, 24.0), ui.canvas.Pt.new(left, 24.0 - up), ui.canvas.StrokeStyle { width: 2.0, ink: ink(if at < x.gone { p.ink } else { p.line }) })
+        }
+    } }
+}
+
+// The library
+
+/// The colour of a record in the line, if it is known.
+priv fn State.colour_of(s: State, x: Side) -> Option<u32> { if s.op.colours.get_view(first_of(x.cover)) is .Some(cs) && !cs.is_empty() { .Some(worn(cs[0], x.name.len())) } else { .None } }
+
+/// All records as one line, in the order they came. The year that the page shows stands on a ground; a press goes to a year.
+fn op_years(mut v: ui.View<Msg>, p: Pal, look: Look, s: State, w: f32) {
+    if !s.by_years() || s.op.made.shelf.is_empty() { return }
+    let m = s.op.made
+    let n = m.shelf.len()
+    v.stack("h", ui.Box { h: .Fill }) { v =>
+        placed(mut v, "says", OP_AIR, 79.0, w, 26.0) { v => say(mut v, "t", "${many(n, "record", "records")}, in the order they came to you.", .Fill, 16.0, MEDIUM, p.ink) }
+        // Which year stands at the top of the page.
+        let now = year_at(s)
+        let each = w / n.to_f32()
+        // The oldest at the left: the page goes the other way, the newest first.
+        for (y, from, to) in m.years { if y == now {
+            let x = (n - to).to_f32() * each
+            let long = std.f32.max((to - from).to_f32() * each, 3.0)
+            placed(mut v, "here", OP_AIR + x, 130.0, long, 96.0) { v => v.col("c", ui.Box { h: .Fill }) { v =>
+                v.rect("g", ui.Box { h: px(92.0), style: v.style(ui.Style { bg: .Some(ink(p.soft)) }) })
+                v.rect("u", ui.Box { h: px(4.0), style: v.style(ui.Style { bg: .Some(ink(BLUE)) }) })
+            } }
+        } }
+        let most: u64 = 1
+        for i in m.shelf { most = std.num.max(most, s.op.heard.ms(s.lib.side[i].uri)) }
+        placed(mut v, "line", OP_AIR, 130.0, w, 92.0) { v => v.row("r", ui.Box { h: .Fill }) { v =>
+            let step = std.f32.max(each, 1.0)
+            let shown = std.num.min(n, (w / step).to_u64())
+            for k in 0..(shown + 239) / 240 {
+                let a = k * 240
+                let e = std.num.min(a + 240, shown)
+                v.canvas_static(["a", "b", "c", "d", "e", "f", "g", "h"][std.num.min(k, 7)], ui.Size { w: (e - a).to_f32() * step, h: 92.0 }) { mut c => for i in a..e {
+                    let r = s.lib.side[m.shelf[n - 1 - i * n / shown]]
+                    let ms = s.op.heard.ms(r.uri)
+                    let high = 34.0 + (if ms > 0 { 54.0 * std.f32.sqrt((ms.to_f64() / most.to_f64()).to_f32()) } else { (r.name.len() % 5).to_f32() * 3.0 })
+                    let wide_ = std.f32.clamp(step * 0.62, 1.0, 14.0)
+                    let x = (i - a).to_f32() * step + wide_ * 0.5
+                    c.line(ui.canvas.Pt.new(x, 92.0), ui.canvas.Pt.new(x, 92.0 - high), ui.canvas.StrokeStyle { width: wide_, ink: ink(s.colour_of(r) ?? p.line) })
+                } }
+            }
+        } }
+        placed(mut v, "base", OP_AIR, 222.0, w, 1.0) { v => rule(mut v, "l", p.ink) }
+        // Pictures tell their colours; a few more are asked for each time.
+        if !s.rolling {
+            let asks: u64 = 0
+            for i in m.shelf { if asks < 24 && s.colour_of(s.lib.side[i]) is .None {
+                let _ = look.covers.get(first_of(s.lib.side[i].cover), false)
+                asks += 1
+            } }
+        }
+        let free: f32 = 1.0e9
+        for (y, _, to) in m.years {
+            let x = (n - to).to_f32() * each
+            if free - x < 52.0 { continue }
+            // From the right to the left, those that fit.
+            free = x
+            if x > w - 40.0 { continue }
+            placed(mut v, "y$y", OP_AIR + x, 228.0, 44.0, 22.0) { v => deed(mut v, if y == now { Pal { dim: p.ink, ..p } } else { p }, "b", "$y", 14.0, y == now, .Op(.Year(y))) }
+        }
+        placed(mut v, "hand", OP_AIR, 130.0, w, 96.0) { v =>
+            v.rect("r", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) })
+            v.on_input { move e => {
+                let i = std.num.min((std.f32.clamp(e.x / w, 0.0, 1.0) * n.to_f32()).to_u64(), n - 1)
+                let at = n - 1 - i
+                match e.kind {
+                    .Move => if s.op.over == .Some(at) { .Pass } else { .Send(.Op(.Over(.Some(at)))) }
+                    .Leave => .Send(.Op(.Over(.None)))
+                    .Down { button: .Left, .. } => .Send(.Go(.List(s.lib.side[m.shelf[at]].uri.clone())))
+                    .Wheel { dy, .. } => .Send(.Scroll(dy))
+                    _ => .Pass
+                }
+            } }
+        }
+        if s.op.over is .Some(at) && at < n && !s.rolling {
+            let r = s.lib.side[m.shelf[at]]
+            let x = std.f32.clamp((n - 1 - at).to_f32() * each - 60.0, 0.0, w - 122.0)
+            placed(mut v, "card", OP_AIR + x, 86.0, 122.0, 172.0) { v => v.col("c", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ink(p.ground)), border_w: 1.0, border: .Some(ink(p.rule)), shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.25, clip_children: true }) }) { v =>
+                v.decorative()
+                cover(mut v, look, "c", r.cover, r.name, 122.0, 0.0)
+                v.col("w", ui.Box { h: .Fill, pad: ui.Insets.xy(9.0, 6.0) }) { v =>
+                    say(mut v, "t", r.name, .Fill, 13.0, MEDIUM, p.ink)
+                    say(mut v, "b", if s.op.heard.ms(r.uri) > 60_000 { hours_of(s.op.heard.ms(r.uri)) } else { r.by }, .Fill, 13.0, REGULAR, p.dim)
+                }
+            } }
+        }
+    }
+}
+/// The year at the top of the page.
+priv fn year_at(s: State) -> i64 {
+    let y = s.library_hero() - s.off()
+    let now: i64 = 0
+    for (b, h) in s.bits_of() {
+        if b is .Year { year, .. } { if y < 260.0 || now == 0 { now = year } }
+        y += h
+    }
+    now
+}
+
+priv fn op_year(mut v: ui.View<Msg>, p: Pal, s: State, year: i64, from: u64, to: u64, w: f32) {
+    let first = from == 0
+    let ms: u64 = 0
+    for i in from..to { ms += s.op.heard.ms(s.lib.side[s.op.made.shelf[i]].uri) }
+    let what = match s.op.kind { .Albums => many(to - from, "record", "records"), .Playlists => many(to - from, "playlist", "playlists"), .Artists => many(to - from, "artist", "artists"), .Podcasts => many(to - from, "podcast", "podcasts"), .All => "" }
+    v.row("r", ui.Box { h: .Fill, gap: 22.0, align: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 20.0 } }) { v =>
+        let name = if year > 0 { "$year" } else if s.op.kind is .Albums { if s.by_years() { "Earlier" } else { "Records" } } else { s.op.kind.name() }
+        let wide_ = std.f32.ceil(v.measure_text(name, open_font(64.0, MEDIUM))) + 2.0
+        v.text_box("t", name, px(wide_), px(72.0), v.style(set_in(64.0, MEDIUM, p.ink)))
+        v.describe_heading()
+        v.col("says", ui.Box { h: px(40.0), justify: .Center }) { v => say(mut v, "t", if ms > 3_600_000 { "$what, ${hours_of(ms)}" } else { what }, .Fill, 16.0, REGULAR, p.dim) }
+        if first && w > 520.0 { v.row("how", ui.Box { w: .Hug, h: px(48.0), gap: 12.0, align: .Center }) { v =>
+            deed(mut v, p, "names", "Names", 15.0, s.by_names(), .Op(.Size(0.0)))
+            op_slider(mut v, p, s.way(), "size", "How large the covers are", s.op.size, 110.0) { x, _ => .Op(.Size(x)) }
+            deed(mut v, p, "covers", "Covers", 15.0, false, .Op(.Size(0.64)))
+            v.spacer("g", px(10.0), px(1.0))
+            opener(mut v, p, s.way(), "by", s.op.by.name(), 15.0, false, .Op(.Open(.Records, s.w - s.right_w() - OP_AIR - 220.0, s.library_hero() + 92.0 - s.off())))
+        } }
+    }
+}
+
+priv fn name_row(mut v: ui.View<Msg>, p: Pal, words: Vec<str>, w: f32, h: f32, head: bool) {
+    let parts: [f32; 5] = if w > 640.0 { [0.34, 0.27, 0.17, 0.11, 0.11] } else { [0.5, 0.35, 0.0, 0.15, 0.0] }
+    v.col("c", ui.Box { h: .Fill }) { v =>
+        v.row("r", ui.Box { h: px(h - 1.0), align: .Center }) { v => for i in 0u64..5 { if parts[i] > 0.0 {
+            v.row_ix(i, ui.Box { w: px(w * parts[i]), pad: ui.Insets { left: 0.0, top: 0.0, right: 14.0, bottom: 0.0 } }) { v => say(mut v, "t", words[i], .Fill, if head { 13.0 } else { 14.0 }, if i == 0 && !head { MEDIUM } else { REGULAR }, if i == 0 && !head { p.ink } else { p.dim }) }
+        } } }
+        rule(mut v, "l", p.rule)
+    }
+}
+priv fn op_name(mut v: ui.View<Msg>, p: Pal, s: State, i: u64, w: f32) {
+    let x = s.lib.side[i]
+    let last = s.heard_last(x)
+    let ms = s.op.heard.ms(x.uri)
+    let hot = !s.rolling && v.hover_within(v.scope_id().child("o"))
+    v.stack("o", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ink(p.soft, if hot { 1.0 } else { 0.0 })) }) }) { v =>
+        unseen(mut v, "b", x.name, ui.Style { bg: .Some(ui.Color.clear()) }, .Open(.Card(x.uri.clone())))
+        name_row(mut v, p, [x.name.clone(), if x.by.is_empty() { kind_word(x) } else { x.by.clone() }, if x.added_ms > 0 { month_of(x.added_ms) } else { "" }, if ms > 60_000 { long_of(ms) } else { "" }, if last > 0 { ago(last, s.today_ms) } else { "" }], w, 28.0, false)
+    }
+    v.on_input { move e => spot_input(e, .Card(x.uri.clone()), .Scroll(wheel_of(e)), s.drag is .Some(_)) }
+}
+
+// New to you
+
+/// The song that stands large: the one that is heard, or the first.
+fn State.fresh_now(s: State) -> u64 { let all = s.fresh_all(); if s.play.song is .Some(n) { all.find_index({ x => x.song == n }) ?? 0 } else { 0 } }
+
+priv fn op_big(mut v: ui.View<Msg>, p: Pal, look: Look, s: State, w: f32) {
+    let all = s.fresh_all()
+    if all.is_empty() { return }
+    let x = all[s.fresh_now()]
+    let n = s.lib.songs.get(x.song)
+    let mine = s.play.song == .Some(x.song)
+    let art = std.f32.min(264.0, w * 0.38)
+    v.stack("big", ui.Box { h: .Fill }) { v =>
+        placed(mut v, "art", 0.0, 16.0, art, art) { v =>
+            cover(mut v, look, "c", n.cover, n.album, art, 0.0)
+            unseen(mut v, "b", n.album, ui.Style { bg: .Some(ui.Color.clear()) }, .Go(.List(n.album_uri.clone())))
+        }
+        let left = art + 32.0
+        let room = w - left
+        placed(mut v, "why", left, 14.0, room, 24.0) { v => say(mut v, "t", x.why, .Fill, 15.0, REGULAR, p.dim) }
+        let size = fits(mut v, n.name, room, [44.0, 36.0, 28.0, 22.0])
+        placed(mut v, "name", left - 1.0, 38.0, room, 56.0) { v => v.col("c", ui.Box { h: .Fill, justify: .Center }) { v => title(mut v, "t", n.name, std.f32.ceil(size * 1.24), size, p.ink) } }
+        placed(mut v, "by", left, 93.0, room, 24.0) { v => say(mut v, "t", if n.album.is_empty() || n.album == n.name { n.by } else { "${n.by}, from ${n.album}" }, .Fill, 16.0, REGULAR, p.ink) }
+        placed(mut v, "line", left, 148.0, room, 40.0) { v => draw_shape(mut v, "s", s.shape(n.uri), if mine { s.done() } else { 0.0 }, room, 40.0, Stroke { amp: 37.0, step: 4.0, width: 2.4, done: BLUE, rest: p.line }) }
+        placed(mut v, "deeds", left, 232.0, room, 48.0) { v => v.row("r", ui.Box { h: .Fill, gap: 22.0, align: .Center }) { v =>
+            disc(mut v, look, "play", 48.0, mine && s.play.on, mine && s.play.loading, if mine { s.done() } else { 0.0 }, if mine && s.play.on { "Pause" } else { "Play" }, s.way(), if mine { .Toggle } else { .Op(.PlayFresh(x.song)) })
+            block(mut v, p, "keep", "Keep", "K", true, 44.0, .Op(.Keep(x.song)))
+            deed(mut v, p, "pass", "Not for me  X", 15.0, true, .Op(.Pass(x.song)))
+            if room > 380.0 { deed(mut v, p, "add", "Add to…", 15.0, true, .Adder { songs: [x.song], x: s.side_w() + OP_AIR + left + 250.0, y: 224.0 + 270.0 - s.off() }) }
+        } }
+    }
+}
+priv fn op_fresh(mut v: ui.View<Msg>, p: Pal, look: Look, s: State, i: u64, w: f32) {
+    let all = s.fresh_all()
+    // The large one is left out here, whichever it is.
+    let big = s.fresh_now()
+    let k = if i <= big { i - 1 } else { i }
+    if k >= all.len() { return }
+    let x = all[k]
+    let n = s.lib.songs.get(x.song)
+    let hot = !s.rolling && v.hover_within(v.scope_id().child("o"))
+    v.stack("o", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ink(p.soft, if hot { 1.0 } else { 0.0 })) }) }) { v =>
+        unseen(mut v, "b", "Play ${n.name}, ${n.by}", ui.Style { bg: .Some(ui.Color.clear()) }, .Op(.PlayFresh(x.song)))
+        v.col("c", ui.Box { h: .Fill }) { v =>
+            rule(mut v, "l", p.rule)
+            v.row("r", ui.Box { h: .Fill, gap: 16.0, align: .Center }) { v =>
+                cover(mut v, look, "c", n.cover, n.album, 40.0, 0.0)
+                v.col("w", ui.Box { w: px(std.f32.min(200.0, w * 0.34)) }) { v =>
+                    v.text_box("t", n.name, .Fill, px(20.0), v.style(set_in(15.0, MEDIUM, p.ink)))
+                    v.text_box("b", n.by, .Fill, px(18.0), v.style(set_in(13.0, REGULAR, p.dim)))
+                }
+                say(mut v, "why", x.why, .Fill, 15.0, REGULAR, p.dim)
+                if hot { deed(mut v, p, "pass", "Not for me", 15.0, false, .Op(.Pass(x.song))) }
+                deed(mut v, p, "keep", "Keep", 15.0, true, .Op(.Keep(x.song)))
+            }
+        }
+    }
+}
+
+// What was found
+
+fn op_search_head(mut v: ui.View<Msg>, p: Pal, look: Look, s: State, w: f32) {
+    v.stack("h", ui.Box { h: .Fill }) { v =>
+        if s.own_h() > 0.0 { placed(mut v, "own", OP_AIR, 124.0, w, s.own_h()) { v => v.col("c", ui.Box { h: .Fill }) { v => op_own(mut v, p, look, s, w) } } }
+        if !s.found.trouble.is_empty() {
+            placed(mut v, "bad", OP_AIR, 100.0, w, 60.0) { v => v.text_box("t", s.found.trouble, .Fill, px(60.0), v.style(set_in(20.0, REGULAR, p.dim))) }
+            return
+        }
+        if s.query.trim().is_empty() { return }
+        placed(mut v, "kinds", OP_AIR, 74.0, w, 42.0) { v => v.row("r", ui.Box { h: .Fill, gap: 24.0, style: v.style(ui.Style { clip_children: true }) }) { v =>
+            tab(mut v, p, "all", "Everything", 15.0, 42.0, s.find_only.is_empty(), .FindOnly(""))
+            if !s.found.songs.is_empty() { tab(mut v, p, "songs", "Songs", 15.0, 42.0, s.find_only == "Songs", .FindOnly("Songs")) }
+            for x in s.found.shelves { tab(mut v, p, x.name, x.name, 15.0, 42.0, s.find_only == x.name, .FindOnly(x.name.clone())) }
+            tab(mut v, p, "Words", "Words", 15.0, 42.0, s.find_only == "Words", .FindOnly("Words"))
+        } }
+    }
+}
+
+priv fn own_msg(h: OwnHit) -> Msg { if h.song is .Some(n) { .Op(.GoTo(n, h.at_ms ?? 0)) } else { .Open(.Card(h.uri.clone())) } }
+priv fn State.own_note(s: State, h: OwnHit) -> str {
+    if h.at_ms is .Some(_) { return h.by.clone() }
+    if h.song is .Some(n) {
+        let x = s.lib.songs.get(n)
+        let ms = s.op.heard.ms(x.uri)
+        return if ms > 600_000 { "${x.by}, ${long_of(ms)} heard" } else { x.by.clone() }
+    }
+    for x in s.lib.side { if x.uri == h.uri { return if x.mine { "Your playlist, ${songs(s.length_of(x))}" } else { s.list_note(x) } } }
+    h.by.clone()
+}
+priv fn op_own(mut v: ui.View<Msg>, p: Pal, look: Look, s: State, w: f32) {
+    heading(mut v, p, "Yours", 52.0)
+    let all = s.own_found()
+    if all.is_empty() { return }
+    let h = all[0]
+    v.row("r", ui.Box { h: px(356.0), gap: 32.0 }) { v =>
+        let art = std.f32.min(232.0, w * 0.36)
+        v.col("big", ui.Box { w: px(art) }) { v =>
+            v.stack("art", ui.Box { w: px(art), h: px(art) }) { v =>
+                if h.song is .Some(_) { cover(mut v, look, "c", h.cover, h.name, art, 0.0) } else { whole_cover(mut v, p, look, s, "c", h.uri, h.cover, h.name, art) }
+                unseen(mut v, "b", h.name, ui.Style { bg: .Some(ui.Color.clear()) }, own_msg(h))
+            }
+            v.row("under", ui.Box { h: px(90.0), gap: 8.0, align: .Start, pad: ui.Insets { left: 0.0, top: 10.0, right: 0.0, bottom: 0.0 } }) { v =>
+                v.col("w", ui.Box {}) { v =>
+                    found_in(mut v, p, s, "t", h.name, 20.0, art - 52.0)
+                    say(mut v, "b", if h.song is .Some(n) { s.lib.songs.get(n).album.clone() } else { s.own_note(h) }, .Fill, 15.0, REGULAR, p.dim)
+                    if h.song is .Some(_) { say(mut v, "c", s.own_note(h), .Fill, 15.0, REGULAR, p.dim) }
+                }
+                if h.song is .Some(n) { disc(mut v, look, "play", 44.0, s.play.song == .Some(n) && s.play.on, false, if s.play.song == .Some(n) { s.done() } else { 0.0 }, "Play", s.way(), if s.play.song == .Some(n) { .Toggle } else { own_msg(h) }) } else { list_disc(mut v, look, s, h.uri, 44.0) }
+            }
+        }
+        v.col("rest", ui.Box {}) { v => for i in 1..std.num.min(all.len(), 5) { v.col_ix(i, ui.Box { h: px(71.0) }) { v => own_row(mut v, p, look, s, all[i], i, w - art - 32.0) } } }
+    }
+}
+fn own_row(mut v: ui.View<Msg>, p: Pal, look: Look, s: State, h: OwnHit, i: u64, w: f32) {
+    rule(mut v, "l", p.rule)
+    v.row_at("hit", i, ui.Box { h: px(70.0), gap: 14.0, align: .Center, style: v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(ink(p.soft)) }) }) { v =>
+        v.on_click(own_msg(h))
+        if h.song is .Some(_) { cover(mut v, look, "c", h.cover, h.name, 48.0, 0.0) } else { for x in s.lib.side { if x.uri == h.uri { v.stack("c", ui.Box { w: px(48.0), h: px(48.0) }) { v => list_face(mut v, p, look, s, x, 48.0) } } } }
+        v.col("w", ui.Box {}) { v =>
+            found_in(mut v, p, s, "t", h.name, 15.0, std.f32.max(w - 150.0, 60.0))
+            say(mut v, "b", s.own_note(h), .Fill, 14.0, REGULAR, p.dim)
+        }
+        if h.at_ms is .Some(_) { word(mut v, "go", "Go there", set_in(14.0, MEDIUM, p.ink)) } else if h.song is .Some(n) { word(mut v, "l", clock(s.lib.songs.get(n).ms), ui.Style { color: .Some(ink(p.dim)), font: ui.Font.sized(14.0, DIGITS) }) }
+    }
+}

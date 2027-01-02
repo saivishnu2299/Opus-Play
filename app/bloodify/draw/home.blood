@@ -148,7 +148,7 @@ fn draw_settings(mut v: ui.View<Msg>, look: Look, s: State) {
             v.rect("l7", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
             v.row("even", ui.Box { h: px(68.0), align: .Center }) { v =>
                 setting(mut v, "s", "Normalize volume", "Every song about as loud as the others")
-                ui.kit.switch(mut v, "on", "", s.even, Msg.Even, .Dark)
+                if s.op.on { op_switch(mut v, "on", "Normalize volume", s.even, .Even) } else { ui.kit.switch(mut v, "on", "", s.even, Msg.Even, .Dark) }
             }
         }
         v.rect("l4", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
@@ -202,7 +202,7 @@ fn draw_settings(mut v: ui.View<Msg>, look: Look, s: State) {
 
 /// Every key and what it does, as Settings and the sheet of keys write them.
 fn all_keys(s: State) -> Vec<(str, str)> {
-    let all = if s.dj.on { dj_mode_keys() } else { usual_keys() }
+    let all = if s.op.on { s.op_key_list() } else if s.dj.on { dj_mode_keys() } else { usual_keys() }
     [(s.key_here(k), t.clone()) for (k, t) in all if !s.key_here(k).is_empty()]
 }
 priv fn usual_keys() -> Vec<(str, str)> { [("V", "The visualizer, and back"), ("D", "The DJ mode, and back"), ("⌘ +  ⌘ −  ⌘ 0", "Larger, smaller, as it was"), ("Space", "Play and pause"), ("⌘ ←  ⌘ →", "The song before, the next song"), ("← →", "5 seconds back, 5 on"), ("⌘ ↑  ⌘ ↓", "Louder, quieter"), ("⌘ K", "Every command, every playlist"), ("⌘ L", "Search"), ("⌘ [  ⌘ ]", "Back, forward"), ("⌘ F", "Find in this list, or search"), ("⇧ ⌘ M", "The mini player, and back"), ("L  Q  E", "Lyrics, queue, equalizer"), ("S  R  M", "Shuffle, repeat, mute"), ("A", "Add the song to a playlist"), ("↑  ↓", "Choose a song in the list"), ("⌥ J", "Open its menu"), ("⌘ Z", "Undo"), ("?", "All keys")] }

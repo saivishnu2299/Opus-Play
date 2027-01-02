@@ -1,0 +1,602 @@
+/// The bar when it has risen: two songs on one line, and over more room the two decks. What they do is Bloodify's; here it is
+/// drawn, the left half on the ground of deck A's record and the right half on that of deck B's.
+namespace bloodify
+
+/// From the bar's upper edge: the line with both songs, and the decks' parts.
+const WAVE_JOIN: f32 = 112.0
+const WAVE_DECKS: f32 = 124.0
+const STRIP: f32 = 44.0
+/// Air at the decks' ends.
+const DECK_AIR: f32 = 32.0
+
+/// The colours of a deck: those of the record that lies on it.
+fn State.deck_pal(s: State, look: Look, side: dj.Side) -> Pal {
+    let url = if s.dj_song(side) is .Some(x) { x.cover.clone() } else { "" }
+    let g = s.ground(look, url)
+    if side is .A { return Pal.on(g) }
+    let other = s.ground(look, if s.dj_song(.A) is .Some(x) { x.cover.clone() } else { "" })
+    // Two songs of one record still are two halves.
+    Pal.on(if g == other { between(g, 0x000000, 0.34) } else { g })
+}
+
+fn op_decks(mut v: ui.View<Msg>, look: Look, s: State, goal: bool) {
+    let (a, b) = (s.deck_pal(look, .A), s.deck_pal(look, .B))
+    let decks = s.risen() is .Decks
+    let sample = decks && (s.dj.tab is .Sample)
+    let h = s.bar_h()
+    let half = s.w * 0.5
+    let top: f32 = if decks { STRIP } else { 0.0 }
+    let tall: f32 = if decks { WAVE_DECKS } else { WAVE_JOIN }
+    let front = if sample { if s.dj.at is .A { a } else { b } } else if s.dj.front is .A { a } else { b }
+    v.stack("risen", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ink(front.ground)), transition: .Curve(SUNG.enter) }) }) { v =>
+        if sample { op_sample(mut v, look, s, front) } else {
+            v.col("grounds", ui.Box { h: .Fill }) { v =>
+                v.decorative()
+                v.rect("over", ui.Box { h: px(top + tall * 0.5), style: v.style(ui.Style { bg: .Some(ink(if decks { front.ground } else { a.ground })) }) })
+                v.row("low", ui.Box { h: .Fill }) { v =>
+                    v.rect("a", ui.Box { w: px(half), h: .Fill, style: v.style(ui.Style { bg: .Some(ink(a.ground)) }) })
+                    v.rect("b", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ink(b.ground)) }) })
+                }
+            }
+            placed(mut v, "waves", 0.0, top, s.w, tall) { v => op_waves(mut v, s, a, b, s.w, tall) }
+            if decks { op_both(mut v, look, s, a, b) } else { op_join(mut v, look, s, a, b) }
+        }
+        if decks { deck_strip(mut v, s, front) }
+        if s.drag is .Some(d) && d.live { op_places(mut v, s, d, a, b, h) }
+    }
+    let _ = goal
+}
+
+// The line with both songs
+
+/// How many seconds from now the next song comes in by itself.
+fn State.mixes_in(s: State) -> Option<f64> {
+    if !s.dj.auto || s.dj.is_mixing() || !s.dj.deck(s.dj.front).playing || s.dj.deck(s.dj.front).looping || s.dj.of(s.dj.next()).ticket == 0 { return .None }
+    let f = s.dj.front
+    if s.dj.of(f).total == 0 { return .None }
+    .Some(std.f64.max(s.dj.left(f) - s.dj_fade_s(), 0.0))
+}
+/// Where in the song that plays that is.
+fn State.mixes_at(s: State) -> Option<f64> {
+    let f = s.dj.front
+    if s.mixes_in() is .Some(_) { .Some(std.f64.max(s.dj.of(f).total.to_f64() - s.dj_fade_s() * dj.RATE * s.dj.deck(f).tempo, 0.0)) } else { .None }
+}
+
+/// A goes by above the line and B below it, both under the same mark. What hasn't begun yet stands where it will.
+fn op_waves(mut v: ui.View<Msg>, s: State, a: Pal, b: Pal, w: f32, h: f32) {
+    let per = WAVE_S * dj.RATE / w.to_f64()
+    let mid = h * 0.5
+    let f = s.dj.front
+    let in_ = s.mixes_in()
+    let comes: Option<f32> = if in_ is .Some(x) && x < WAVE_S * 0.5 { .Some(w * 0.5 + (x * dj.RATE * s.dj.deck(f).tempo / per).to_f32()) } else { .None }
+    let both = s.dj.deck(.A).playing && s.dj.deck(.B).playing
+    let hold = per / s.zoom.to_f64()
+    v.stack("line", ui.Box { w: px(w), h: px(h), style: v.style(ui.Style { clip_children: true }) }) { v =>
+        v.canvas("under", ui.Size { w, h }) { mut c, _ =>
+            if both { c.line(pt(0.0, mid), pt(w, mid), ui.canvas.StrokeStyle { width: h, ink: ink(PAPER, 0.1) }) } else if comes is .Some(x) { c.line(pt(x, mid), pt(w, mid), ui.canvas.StrokeStyle { width: h, ink: ink(PAPER, 0.12) }) }
+            for side in [dj.Side.A, dj.Side.B] {
+                let d = s.dj.deck(side)
+                let from = s.dj.seen[side.index()] - WAVE_S * 0.5 * dj.RATE
+                if s.dj.has(side) && d.end > d.start {
+                    let (x0, x1) = (std.f32.clamp(spot_x(d.start, from, per), 0.0, w), std.f32.clamp(spot_x(d.end, from, per), 0.0, w))
+                    let y = if side is .A { mid * 0.5 } else { mid * 1.5 }
+                    if x1 > x0 { c.line(pt(x0, y), pt(x1, y), ui.canvas.StrokeStyle { width: mid, ink: ink(BLUE, if d.looping { 0.6 } else { 0.25 }) }) }
+                }
+            }
+            let d = s.dj.deck(f)
+            if s.dj.has(f) && d.period > 0.0 {
+                let left = s.dj.seen[f.index()] - WAVE_S * 0.5 * dj.RATE
+                let k = std.f64.ceil((left - d.anchor) / d.period)
+                let zero = spot_x(0.0, left, per)
+                for n in 0u64..40 {
+                    let at = d.anchor + (k + n.to_f64()) * d.period
+                    let x = spot_x(at, left, per)
+                    if x > w { break }
+                    if x < zero { continue }
+                    let (nth, bar) = s.dj_count(f, at)
+                    let one = if bar > 0 { nth == 1 } else { let b = k + n.to_f64(); b - std.f64.floor(b / 4.0) * 4.0 < 0.5 }
+                    c.line(pt(x, if one { 0.0 } else { mid }), pt(x, if one { h } else { mid + 9.0 }), ui.canvas.StrokeStyle { width: 1.0, ink: ink(PAPER, if one { 0.34 } else { 0.5 }) })
+                }
+            }
+        }
+        for side in [dj.Side.A, dj.Side.B] {
+            let p = if side is .A { a } else { b }
+            let bars = s.dj.waves[side.index()]
+            let step = WAVE_S * dj.RATE / BARS.to_f64()
+            let left = s.dj.seen[side.index()] - WAVE_S * 0.5 * dj.RATE
+            let shift = ((std.f64.floor(left / step) * step - left) / per).to_f32()
+            let wide_ = w / BARS.to_f32()
+            let d = s.dj.deck(side)
+            // The next one stands where it will come in.
+            let waits = !d.playing && side != f
+            let away = if waits && comes is .Some(x) { x - w * 0.5 } else { 0.0 }
+            let quiet = waits && comes is .None
+            v.canvas(if side is .A { "a" } else { "b" }, ui.Size { w, h }) { mut c, _ =>
+                for k in 0..bars.len() / 2 {
+                    let loud = bars[k * 2]
+                    if loud == 0 { continue }
+                    let x = shift + (k.to_f32() + 0.5) * wide_ + away
+                    if x > w || away > 0.0 && x < w * 0.5 + away { continue }
+                    let y = std.f32.max(loud.to_f32() / 255.0 * (mid - 8.0), 1.0)
+                    c.line(pt(x, mid), pt(x, if side is .A { mid - y } else { mid + y }), ui.canvas.StrokeStyle { width: std.f32.max(wide_ * 0.5, 1.0), ink: ink(if quiet { between(p.ground, PAPER, 0.3) } else if x < w * 0.5 { between(p.ground, PAPER, 0.5) } else { PAPER }) })
+                }
+            }
+        }
+        v.canvas("marks", ui.Size { w, h }) { mut c, _ =>
+            c.line(pt(0.0, mid), pt(w, mid), ui.canvas.StrokeStyle { width: 1.0, ink: ink(PAPER, 0.55) })
+            if comes is .Some(x) && !both {
+                c.line(pt(x, 0.0), pt(x, h), ui.canvas.StrokeStyle { width: 2.0, ink: ink(PAPER) })
+                for i in 0u64..10 { c.line(pt(x, i.to_f32() + 0.5), pt(x + 11.0 - i.to_f32() * 1.1, i.to_f32() + 0.5), ui.canvas.StrokeStyle { width: 1.0, ink: ink(PAPER) }) }
+            }
+            if s.dj.has(f) {
+                c.line(pt(w * 0.5, 0.0), pt(w * 0.5, h), ui.canvas.StrokeStyle { width: 2.0, ink: ink(PAPER) })
+                c.arc(pt(w * 0.5, mid), 4.5, 0.0, 6.2832, ui.canvas.StrokeStyle { width: 9.0, ink: ink(PAPER) })
+                c.arc(pt(w * 0.5, mid), 3.5, 0.0, 6.2832, ui.canvas.StrokeStyle { width: 7.0, ink: ink(BLUE) })
+            }
+        }
+        v.col("hands", ui.Box { h: .Fill }) { v => for side in [dj.Side.A, dj.Side.B] {
+            let has = s.dj.has(side)
+            v.stack(if side is .A { "a" } else { "b" }, ui.Box { h: px(mid) }) { v =>
+                v.rect("r", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) })
+                let says = s.deck_says(side)
+                if !says.is_empty() { v.row("says", ui.Box { h: .Fill, align: .Center, justify: .Center }) { v =>
+                    v.decorative()
+                    word(mut v, "t", says, set_in(14.0, REGULAR, PAPER))
+                } }
+            }
+            v.on_input { move e => if e.kind is .Down { button: .Left, .. } { if has { .Send(.Dj(.Hold(side, hold))) } else { .Pass } } else { .Pass } }
+        } }
+    }
+}
+
+/// What a deck without a wave waits for.
+fn State.deck_says(s: State, side: dj.Side) -> str {
+    let (d, l) = (s.dj.deck(side), s.dj.of(side))
+    if l.ticket == 0 { return if s.dj.opening { "" } else { "Drag a song here" } }
+    if !l.trouble.is_empty() { return l.trouble.clone() }
+    if s.dj.is_coming(side) { return if d.playing { "On its way. Until then the last song goes on" } else { "On its way from Spotify…" } }
+    if s.dj.waits(side) { return if s.solo.on { "Ready. Its sound comes when you mix it in" } else { "Ready" } }
+    if d.thirsty { return "Waits for more of the song" }
+    ""
+}
+
+// What goes over to the other song
+
+/// The one button for it, and what it does next.
+fn State.mix_word(s: State) -> str {
+    let to = s.dj.next()
+    if s.dj.by_hand() is .Some(_) { return "Let it finish" }
+    let name = if s.dj_song(if s.dj.is_mixing() { to } else { to }) is .Some(x) && !s.dj.of(to).spent { x.name.clone() } else if s.queue.peek(true) is .Some(e) { s.lib.songs.get(e.song).name.clone() } else { "" }
+    if s.dj.is_mixing() { return if s.dj.mix.fading { "Going over" } else if name.is_empty() { "Getting ready" } else { "$name is getting ready" } }
+    if name.is_empty() { "Choose what comes next" } else if !s.dj.deck(s.dj.front).playing && s.dj.of(s.dj.front).ticket == 0 { "Play $name" } else { "Mix in $name" }
+}
+fn op_mix(mut v: ui.View<Msg>, s: State, w: f32) {
+    let hot = v.hover_within(v.scope_id().child("mix"))
+    v.stack("mix", ui.Box { w: px(w), h: px(54.0), style: v.style(ui.Style { bg: .Some(ink(if hot { 0xffffff } else { PAPER })), transition: .Curve(TOUCH) }) }) { v =>
+        unseen(mut v, "b", s.mix_word(), ui.Style { bg: .Some(ui.Color.clear()), pressed_bg: .Some(ink(0x000000, 0.12)) }, .Dj(.Mix))
+        v.row("c", ui.Box { h: .Fill, align: .Center, pad: ui.Insets.xy(20.0, 0.0) }) { v =>
+            v.decorative()
+            say(mut v, "t", s.mix_word(), .Fill, if w < 340.0 { 17.0 } else { 20.0 }, MEDIUM, 0x1e2022)
+            word(mut v, "k", "N", set_in(15.0, MEDIUM, 0x1e2022))
+        }
+    }
+}
+/// What happens if nobody does anything.
+fn State.mix_says(s: State, join: bool) -> str {
+    let (says, lit) = cross_words(s)
+    if lit { return if s.dj.by_hand() is .Some(_) && says == "Mixing by hand" { "You have the fader" } else { says } }
+    if s.mixes_at() is .Some(x) { return if join { "Or by itself, at ${clock(x.to_u64() * 10 / 441)} over ${s.dj.beats_long} beats" } else { "Left alone, at ${clock(x.to_u64() * 10 / 441)}" } }
+    if !s.dj.auto && s.dj.deck(s.dj.front).playing { "Over ${s.dj.beats_long} beats, when you say so" } else { "" }
+}
+
+// Two songs on one line
+
+fn op_join(mut v: ui.View<Msg>, look: Look, s: State, a: Pal, b: Pal) {
+    let mid: f32 = std.f32.min(360.0, s.w * 0.3)
+    let left = (s.w - mid) * 0.5
+    for side in [dj.Side.A, dj.Side.B] {
+        let p = if side is .A { a } else { b }
+        let right = side is .B
+        let edge: f32 = if right { 132.0 } else { 90.0 }
+        let room = left - edge - 56.0 - 14.0 - 20.0
+        let x = if right { s.w - edge - 56.0 } else { edge }
+        if s.dj_song(side) is .Some(song) {
+            placed(mut v, if right { "art-b" } else { "art-a" }, x, 140.0, 56.0, 56.0) { v => cover(mut v, look, "c", song.cover, song.name, 56.0, 0.0) }
+            placed(mut v, if right { "song-b" } else { "song-a" }, if right { x - 14.0 - room } else { x + 70.0 }, 146.0, room, 44.0) { v => v.col("w", ui.Box {}) { v =>
+                let t = set_in(17.0, MEDIUM, p.ink, if right { .Right } else { .Left })
+                v.text_box("t", song.name, .Fill, px(23.0), v.style(t))
+                v.text_box("b", s.deck_facts(side, room), .Fill, px(20.0), v.style(set_in(14.0, REGULAR, p.dim, if right { .Right } else { .Left })))
+            } }
+        }
+    }
+    let f = s.dj.front
+    let on = s.dj.deck(f).playing || s.dj.of(f).play
+    placed(mut v, "disc", 24.0, 142.0, 52.0, 52.0) { v => disc(mut v, look, "play", 52.0, on, s.dj.is_coming(f) && !s.dj.has(f), s.deck_part(f), if on { "Pause" } else { "Play" }, s.way(), .Dj(.Play(f))) }
+    placed(mut v, "mix", left, 141.0, mid, 54.0) { v => op_mix(mut v, s, mid) }
+    placed(mut v, "says", left, 199.0, mid, 20.0) { v => v.text_box("t", s.mix_says(true), .Fill, px(20.0), v.style(set_in(14.0, REGULAR, a.dim, .Center))) }
+    placed(mut v, "ways", s.w - 106.0, 138.0, 98.0, 60.0) { v => v.col("c", ui.Box {}) { v =>
+        way_word(mut v, s, b, "up", "DJ", "chevron.up", s.w >= DECKS_LEAST && s.h >= DECKS_TALL, .Op(.To(.Decks)))
+        way_word(mut v, s, b, "down", "Put down", "chevron.down", true, .Op(.Down))
+    } }
+}
+/// Up to the decks, and down again.
+fn way_word(mut v: ui.View<Msg>, s: State, p: Pal, key: str, label: str, sign_: str, may: bool, move msg: Msg) {
+    let hot = !s.rolling && v.hover_within(v.scope_id().child(key))
+    v.stack(key, ui.Box { w: px(98.0), h: px(32.0), style: v.style(ui.Style { opacity: if may { 1.0 } else { 0.45 } }) }) { v =>
+        unseen(mut v, "b", label, ui.Style { bg: .Some(ui.Color.clear()) }, msg)
+        v.row("c", ui.Box { h: .Fill, gap: 8.0, align: .Center }) { v =>
+            v.decorative()
+            word(mut v, "t", label, set_in(15.0, MEDIUM, if hot { 0xffffff } else { p.ink }))
+            symbol(mut v, s.way(), "i", sign_, 14.0, 9.0, 2, ink(p.ink))
+        }
+    }
+}
+/// "Doechii, 118 bpm, 8A"
+fn State.deck_facts(s: State, side: dj.Side, room: f32) -> str {
+    let .Some(x) = s.dj_song(side) else { return "" }
+    let bpm = s.deck_bpm(side)
+    let out = x.by.clone()
+    if bpm > 0.0 && room > 150.0 { out = "$out, ${std.f64.round(bpm).to_u64()} bpm" }
+    let key = s.deck_key(side)
+    if !key.is_empty() && room > 150.0 { out = "$out, $key" }
+    out
+}
+fn State.deck_bpm(s: State, side: dj.Side) -> f64 {
+    let l = s.dj.of(side)
+    if l.ticket == 0 { return 0.0 }
+    if s.dj.bpm(side) > 0.0 { s.dj.bpm(side) } else { s.dj_bpm_of(l.song) * s.dj.deck(side).tempo }
+}
+fn State.deck_key(s: State, side: dj.Side) -> str {
+    let (d, l) = (s.dj.deck(side), s.dj.of(side))
+    let key = if l.ticket != 0 { s.dj_key_of(l.song) } else { "" }
+    if d.key == 0.0 { key } else if key.is_empty() { "key ${signed(d.key)}" } else { "$key ${signed(d.key)}" }
+}
+fn State.deck_part(s: State, side: dj.Side) -> f32 { let l = s.dj.of(side); if l.total == 0 { 0.0 } else { std.f32.clamp((s.dj.seen[side.index()] / l.total.to_f64()).to_f32(), 0.0, 1.0) } }
+
+// The two decks
+
+/// The names of both views, and what belongs to both decks.
+fn deck_strip(mut v: ui.View<Msg>, s: State, p: Pal) {
+    v.row("strip", ui.Box { h: px(STRIP), gap: 20.0, align: .Center, pad: ui.Insets { left: 24.0, top: 0.0, right: 16.0, bottom: 0.0 } }) { v =>
+        tab(mut v, p, "mix", "Mix", 16.0, STRIP, s.dj.tab is .Mix, .Dj(.Tab(.Mix)))
+        tab(mut v, p, "sample", "Sample", 16.0, STRIP, s.dj.tab is .Sample, .Dj(.Tab(.Sample)))
+        v.space()
+        op_loud(mut v, p, s, 62.0)
+        let plugged = !s.dj.controllers.is_empty()
+        sign_word(mut v, s, p, "phones", "headphones", "Headphones", !s.dj.phones.0.is_empty() || s.dj.split, .Dj(.Setup))
+        sign_word(mut v, s, p, "controller", "slider.horizontal.3", if plugged { s.dj.controllers[0].clone() } else { "Controller" }, plugged, .Dj(.Setup))
+        way_word(mut v, s, p, "down", "Put down", "chevron.down", true, .Op(.Down))
+    }
+}
+fn sign_word(mut v: ui.View<Msg>, s: State, p: Pal, key: str, sign_: str, label: str, on: bool, move msg: Msg) {
+    let w = std.f32.ceil(v.measure_text(label, ui.Font.sized(15.0, REGULAR))) + 28.0
+    let hot = !s.rolling && v.hover_within(v.scope_id().child(key))
+    v.stack(key, ui.Box { w: px(w), h: px(32.0) }) { v =>
+        unseen(mut v, "b", label, ui.Style { bg: .Some(ui.Color.clear()) }, msg)
+        v.row("c", ui.Box { h: .Fill, gap: 8.0, align: .Center }) { v =>
+            v.decorative()
+            symbol(mut v, s.way(), "i", sign_, 18.0, 14.0, 2, ink(p.ink))
+            word(mut v, "t", label, set_in(15.0, if on { MEDIUM } else { REGULAR }, if on || hot { p.ink } else { between(p.ground, p.ink, 0.86) }))
+        }
+    }
+}
+
+fn op_both(mut v: ui.View<Msg>, look: Look, s: State, a: Pal, b: Pal) {
+    let mid: f32 = if s.w >= 1280.0 { 360.0 } else { 280.0 }
+    let left = (s.w - mid) * 0.5
+    op_deck(mut v, look, s, .A, a, DECK_AIR, left - DECK_AIR - 40.0)
+    op_deck(mut v, look, s, .B, b, left + mid + 40.0, left - DECK_AIR - 40.0)
+    placed(mut v, "how", left, 220.0, mid, 32.0) { v => v.row("r", ui.Box { h: .Fill, align: .Center, gap: 10.0 }) { v =>
+        box_word(mut v, s, a, "auto", "Mix by itself", s.dj.auto, .Dj(.Auto))
+        v.space()
+        for n in [8u64, 16, 32] { tab(mut v, b, "n$n", "$n", 14.0, 32.0, s.dj.beats_long == n, .Dj(.BeatsLong(n))) }
+        if mid > 300.0 { word(mut v, "beats", "beats", set_in(14.0, REGULAR, b.dim)) }
+    } }
+    placed(mut v, "mix", left, 264.0, mid, 54.0) { v => op_mix(mut v, s, mid) }
+    placed(mut v, "says", left, 325.0, mid, 20.0) { v => v.text_box("t", s.mix_says(false), .Fill, px(20.0), v.style(set_in(14.0, REGULAR, a.dim, .Center))) }
+    placed(mut v, "bends", left, 368.0, mid, 36.0) { v => v.row("r", ui.Box { h: .Fill, gap: 2.0, align: .Center }) { v =>
+        op_bend(mut v, s, a, "smooth", .Smooth, "Smooth: always as loud as one song")
+        op_bend(mut v, s, a, "full", .Full, "Both full in the middle")
+        op_bend(mut v, s, a, "cut", .Cut, "Cut, for scratching")
+        v.space()
+        box_word(mut v, s, b, "start", if mid > 300.0 { "The fader starts the song" } else { "Fader starts" }, s.dj.start, .Dj(.FaderStart))
+    } }
+    placed(mut v, "cross", left - 30.0, 414.0, mid + 60.0, 48.0) { v => v.row("r", ui.Box { h: .Fill, align: .Center }) { v =>
+        side_word(mut v, a, "a", "A", s.dj.mix.heard < 0.5, .Dj(.Turn(.A, .Cross, 0.0)))
+        op_cross(mut v, s, mid)
+        side_word(mut v, b, "b", "B", s.dj.mix.heard > 0.5, .Dj(.Turn(.A, .Cross, 1.0)))
+    } }
+}
+priv fn side_word(mut v: ui.View<Msg>, p: Pal, key: str, label: str, on: bool, move msg: Msg) {
+    v.stack(key, ui.Box { w: px(30.0), h: px(32.0) }) { v =>
+        unseen(mut v, "b", "Over to $label", ui.Style { bg: .Some(ui.Color.clear()) }, msg)
+        v.col("c", ui.Box { h: .Fill, align: .Center, justify: .Center }) { v =>
+            v.decorative()
+            word(mut v, "t", label, set_in(17.0, MEDIUM, if on { p.ink } else { p.dim }))
+        }
+    }
+}
+
+/// A word with a small square before it, full while it holds.
+fn box_word(mut v: ui.View<Msg>, s: State, p: Pal, key: str, label: str, on: bool, move msg: Msg) {
+    let w = std.f32.ceil(v.measure_text(label, ui.Font.sized(14.0, REGULAR))) + 24.0
+    let hot = !s.rolling && v.hover_within(v.scope_id().child(key))
+    v.stack(key, ui.Box { w: px(w), h: px(32.0) }) { v =>
+        unseen(mut v, "b", if on { "$label, on" } else { "$label, off" }, ui.Style { bg: .Some(ui.Color.clear()) }, msg)
+        v.row("c", ui.Box { h: .Fill, gap: 9.0, align: .Center }) { v =>
+            v.decorative()
+            v.rect("box", ui.Box { w: px(12.0), h: px(12.0), style: v.style(ui.Style { bg: .Some(ink(PAPER, if on { 1.0 } else { 0.0 })), border_w: 1.5, border: .Some(ink(if on || hot { p.ink } else { p.dim })), transition: .Curve(TOUCH) }) })
+            word(mut v, "t", label, set_in(14.0, REGULAR, if on || hot { p.ink } else { p.dim }))
+        }
+    }
+}
+
+/// A deck from `x` on, `w` wide. B's is the other way round.
+fn op_deck(mut v: ui.View<Msg>, look: Look, s: State, side: dj.Side, p: Pal, x: f32, w: f32) {
+    let key = side_name(side)
+    let b = side is .B
+    let (d, l) = (s.dj.deck(side), s.dj.of(side))
+    let size: f32 = if w >= 420.0 { 138.0 } else { 104.0 }
+    let out = size * 0.58
+    let long = std.f32.min(s.w * 0.5 - DECK_AIR * 2.0, 656.0)
+    let q = Pal { dim: between(p.ground, p.ink, 0.84), ..p }
+    placed(mut v, "line$key", if b { s.w - DECK_AIR - long } else { DECK_AIR }, 170.0, long, 34.0) { v => op_outline(mut v, s, side, p, long, .None) }
+    placed(mut v, "art$key", if b { x + w - size - out } else { x }, 218.0, size + out, size) { v => op_record(mut v, look, s, side, p, size, out) }
+    let words_w = w - size - out - 22.0 - 32.0
+    placed(mut v, "words$key", if b { x + 32.0 } else { x + size + out + 22.0 }, 214.0, words_w, 146.0) { v => deck_words(mut v, s, side, p, words_w) }
+    placed(mut v, "pitch$key", if b { x } else { x + w - 24.0 }, 222.0, 24.0, 130.0) { v => draw_pitch(mut v, s, side) }
+    placed(mut v, "deeds$key", x, 370.0, w, 36.0) { v => v.row("r", ui.Box { h: .Fill, gap: if w >= 420.0 { 20.0 } else { 11.0 }, align: .Center, justify: if b { .End } else { .Start }, style: v.style(ui.Style { opacity: if l.ticket != 0 { 1.0 } else { 0.45 } }) }) { v =>
+        let on = d.playing || l.play
+        tab(mut v, q, "play", if on { "Pause" } else { "Play" }, 15.0, 36.0, false, .Dj(.Play(side)))
+        op_cue(mut v, q, side)
+        tab(mut v, q, "loop", if d.looping && d.period > 0.0 { "Loop ${beats_word((d.end - d.start) / d.period)}" } else { "Loop" }, 15.0, 36.0, d.looping, if d.looping { .Dj(.Do(side, .LoopOn(false))) } else { .Dj(.Do(side, .LoopBeats(4.0))) })
+        if d.looping { v.row("long", ui.Box { w: .Hug, h: px(32.0), align: .Center }) { v =>
+            mark(mut v, q, s.way(), "half", "minus", "Half as long", 20.0, 10.0, false, .Dj(.Do(side, .LoopTimes(0.5))))
+            mark(mut v, q, s.way(), "twice", "plus", "Twice as long", 20.0, 10.0, false, .Dj(.Do(side, .LoopTimes(2.0))))
+        } }
+        tab(mut v, q, "sync", "Sync", 15.0, 36.0, d.sync, .Dj(.Do(side, .SyncToggle)))
+        tab(mut v, q, "pads", "Pads", 15.0, 36.0, false, .Dj(.SampleOf(side)))
+        mark_on(mut v, q, s.way(), "phones", "headphones", "Deck $key in the headphones", 32.0, 15.0, d.phones, .Dj(.Turn(side, .Phones, if d.phones { 0.0 } else { 1.0 })))
+    } }
+    placed(mut v, "knobs$key", x, 414.0, w, 48.0) { v => op_knobs(mut v, s, side, p, w) }
+}
+
+/// The cover, whole, and behind it the record, which comes out when it plays. It turns with the song, and the hand turns it.
+fn op_record(mut v: ui.View<Msg>, look: Look, s: State, side: dj.Side, p: Pal, size: f32, out: f32) {
+    let b = side is .B
+    let has = s.dj.has(side)
+    let plays = s.dj.deck(side).playing
+    let go = v.spring("out", if plays || s.dj.deck(side).touched { 1.0 } else { 0.2 }, ui.motion.SNAP)
+    let disc_ = size * 0.92
+    // The middle of the record, from the cover's outer edge.
+    let at = size - disc_ * 0.5 + out * go - 2.0
+    let m = if b { size + out - at } else { at }
+    let zoom = s.zoom.to_f64()
+    let turn = s.dj.seen[side.index()] / (dj.RATE * 1.8) * 6.283185307
+    v.stack("record", ui.Box { w: px(size + out), h: px(size), style: v.style(ui.Style { clip_children: true }) }) { v =>
+        v.canvas("disc", ui.Size { w: size + out, h: size }) { mut c, _ =>
+            let o = pt(m, size * 0.5)
+            let blue = if s.dj.of(side).ticket != 0 { ink(BLUE) } else { ink(between(p.ground, PAPER, 0.16)) }
+            c.arc(o, disc_ * 0.25, 0.0, 6.2832, ui.canvas.StrokeStyle { width: disc_ * 0.5, ink: blue })
+            for i in 1u64..4 { c.arc(o, disc_ * (0.14 + i.to_f32() * 0.08), 0.0, 6.2832, ui.canvas.StrokeStyle { width: 1.0, ink: ink(PAPER, 0.24) }) }
+            if has {
+                let a = turn - std.f64.floor(turn / 6.283185307) * 6.283185307 - 1.5707963
+                let (x, y) = (a.cos().to_f32(), a.sin().to_f32())
+                c.line(pt(o.x + x * disc_ * 0.32, o.y + y * disc_ * 0.32), pt(o.x + x * disc_ * 0.44, o.y + y * disc_ * 0.44), ui.canvas.StrokeStyle { width: 5.0, ink: ink(PAPER) })
+            }
+            c.arc(o, 1.5, 0.0, 6.2832, ui.canvas.StrokeStyle { width: 3.0, ink: ink(PAPER) })
+        }
+        v.row("cover", ui.Box { h: .Fill, justify: if b { .End } else { .Start } }) { v =>
+            v.decorative()
+            if s.dj_song(side) is .Some(x) { cover(mut v, look, "c", x.cover, x.name, size, 0.0) } else { v.col("none", ui.Box { w: px(size), h: px(size), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(ink(p.soft)) }) }) { v => word(mut v, "n", side_name(side), set_in(44.0, MEDIUM, p.line)) } }
+        }
+        if s.dj.is_coming(side) { v.row("wait", ui.Box { h: .Fill, justify: if b { .End } else { .Start } }) { v => v.col("w", ui.Box { w: px(size), h: .Fill, align: .Center, justify: .Center }) { v => spinner(mut v, "s", 44.0, ink(PAPER)) } } }
+    }
+    v.on_input { move e => match e.kind {
+        .Down { button: .Left, .. } => if has { .Send(.Dj(.Spin { side, x: (e.rect.x + m).to_f64() * zoom, y: (e.rect.y + size * 0.5).to_f64() * zoom, per: dj.RATE * 1.8 })) } else { .Pass }
+        _ => .Pass
+    } }
+}
+
+/// How a deck stands to the music.
+fn State.deck_state(s: State, side: dj.Side) -> str {
+    let (d, l, front) = (s.dj.deck(side), s.dj.of(side), s.dj.front == side)
+    let n = side_name(side)
+    if l.ticket == 0 { return "Deck $n" }
+    if s.dj.goes_out(side) { return "Deck $n, going out" }
+    if d.playing && !s.dj.has(side) || !d.playing && !front && s.dj.is_mixing() || s.dj.by_hand() == .Some(side) { return "Deck $n, coming in" }
+    if d.playing { return if front { "Deck $n, playing" } else { "Deck $n, playing too" } }
+    if l.spent { return "Deck $n, played" }
+    if front { "Deck $n, stands still" } else if s.dj.is_coming(side) { "Deck $n, on its way" } else { "Deck $n, ready" }
+}
+
+fn deck_words(mut v: ui.View<Msg>, s: State, side: dj.Side, p: Pal, w: f32) {
+    let b = side is .B
+    let to: ui.TextAlign = if b { .Right } else { .Left }
+    let (d, l) = (s.dj.deck(side), s.dj.of(side))
+    v.col("w", ui.Box {}) { v =>
+        v.text_box("s", s.deck_state(side), .Fill, px(20.0), v.style(set_in(14.0, REGULAR, p.dim, to)))
+        gap(mut v, "g", 4.0)
+        if s.dj_song(side) is .Some(x) {
+            v.text_box("t", x.name, .Fill, px(32.0), v.style(set_in(fits(mut v, x.name, w, [26.0f32, 23.0, 20.0, 18.0]), MEDIUM, p.ink, to)))
+            v.text_box("b", x.by, .Fill, px(20.0), v.style(set_in(14.0, REGULAR, p.dim, to)))
+            gap(mut v, "g1", 8.0)
+            let bpm = s.deck_bpm(side)
+            let of = side.other()
+            let fit = s.dj.of(of).ticket != 0 && d.key == 0.0 && s.dj.deck(of).key == 0.0 && keys_go(s.deck_key(side), s.deck_key(of))
+            let big: f32 = if w >= 190.0 { 32.0 } else { 24.0 }
+            v.row("n", ui.Box { h: px(40.0), align: .Center, gap: 6.0, justify: if b { .End } else { .Start } }) { v =>
+                word(mut v, "n", if bpm > 0.0 { one_place(bpm) } else { "–" }, set_in(big, MEDIUM, p.ink))
+                v.col("u", ui.Box { w: .Hug, h: px(big * 0.5 + 15.0), justify: .End }) { v => word(mut v, "t", "bpm", set_in(14.0, REGULAR, p.dim)) }
+                v.spacer("s", px(8.0), px(1.0))
+                let key = s.deck_key(side)
+                // A line under it: the keys of both go together.
+                v.stack("key", ui.Box { w: px(std.f32.ceil(v.measure_text(key, open_font(big, MEDIUM))) + 2.0), h: px(40.0) }) { v =>
+                    v.col("k", ui.Box { h: .Fill, justify: .Center }) { v => say(mut v, "k", key, .Fill, big, MEDIUM, p.ink) }
+                    v.col("f", ui.Box { h: .Fill, justify: .End }) { v => v.rect("fit", ui.Box { h: px(2.0), style: v.style(ui.Style { bg: .Some(ink(PAPER, if fit { 1.0 } else { 0.0 })) }) }) }
+                }
+            }
+            gap(mut v, "g2", 4.0)
+            let left = l.total * 10 / 441
+            let at = std.f64.max(d.pos, 0.0).to_u64() * 10 / 441
+            let time = "−${clock(if left > at { left - at } else { 0 })}"
+            let how = if std.f64.abs(d.tempo - 1.0) < 0.0005 { "" } else if d.tempo < 1.0 { ", ${one_place((1.0 - d.tempo) * 100.0)}% slower" } else { ", ${one_place((d.tempo - 1.0) * 100.0)}% faster" }
+            v.text_box("r", "$time$how", .Fill, px(18.0), v.style(set_in(14.0, DIGITS, p.dim, to)))
+        } else {
+            v.text_box("t", "Drag a song here", .Fill, px(32.0), v.style(set_in(22.0, MEDIUM, p.ink, to)))
+            v.text_box("b", "or an album, or a cut you kept", .Fill, px(20.0), v.style(set_in(14.0, REGULAR, p.dim, to)))
+        }
+    }
+}
+
+/// The whole song: what was heard is bright, what is in memory has its line underneath, and a press goes there.
+fn op_outline(mut v: ui.View<Msg>, s: State, side: dj.Side, p: Pal, w: f32, view_: Option<(f64, f64)>) {
+    let l = s.dj.of(side)
+    let d = s.dj.deck(side)
+    let total = std.f64.max(l.total.to_f64(), 1.0)
+    let here = s.deck_part(side) * w
+    let has = s.dj.has(side)
+    let base: f32 = 25.0
+    let uri = if s.dj_song(side) is .Some(x) { x.uri.clone() } else { "" }
+    let flag: Option<f64> = if side == s.dj.front { s.mixes_at() } else { .None }
+    v.stack("outline", ui.Box { w: px(w), h: px(34.0) }) { v =>
+        // As it was kept when the song was heard, or as far as it is here.
+        let kept: Vec<u8> = if s.shape(uri) is .Some(x) { x.to_owned() } else { [] }
+        let shape: Vec<u8> = if !kept.is_empty() { kept } else { [l.outline[k * 2] for k in 0..l.outline.len() / 2] }
+        placed(mut v, "shape", 0.0, 4.0, w, base - 4.0) { v => draw_shape(mut v, "s", if l.ticket != 0 { .Some(shape) } else { .None }, s.deck_part(side), w, base - 4.0, Stroke { amp: 20.0, step: 3.0, width: 2.0, done: p.ink, rest: between(p.ground, p.ink, 0.42) }) }
+        v.canvas("c", ui.Size { w, h: 34.0 }) { mut c, _ =>
+            if view_ is .Some((a, b)) { c.line(pt((a / total).to_f32() * w, base * 0.5), pt(std.f32.min((b / total).to_f32(), 1.0) * w, base * 0.5), ui.canvas.StrokeStyle { width: base, ink: ink(PAPER, 0.16) }) }
+            c.line(pt(0.0, base + 0.5), pt(w, base + 0.5), ui.canvas.StrokeStyle { width: 1.0, ink: ink(p.line) })
+            if has { c.line(pt((d.lo / total).to_f32() * w, base + 1.0), pt(std.f32.min((d.hi / total).to_f32(), 1.0) * w, base + 1.0), ui.canvas.StrokeStyle { width: 2.0, ink: ink(p.ink) }) }
+            for i in 0u64..13 { let x = 0.5 + i.to_f32() / 12.0 * (w - 1.0); c.line(pt(x, base + 3.0), pt(x, base + 7.0), ui.canvas.StrokeStyle { width: 1.0, ink: ink(p.dim) }) }
+            for at in [flag, if d.cue > 0.0 || side != s.dj.front && l.ticket != 0 && !d.playing { .Some(d.cue) } else { .None }] { if at is .Some(f) {
+                let x = std.f32.clamp((f / total).to_f32() * w, 1.0, w - 1.0)
+                c.line(pt(x, 0.0), pt(x, base), ui.canvas.StrokeStyle { width: 1.5, ink: ink(PAPER) })
+                let to: f32 = if x > w - 14.0 { -1.0 } else { 1.0 }
+                for i in 0u64..10 { let y = i.to_f32() + 0.5; c.line(pt(x, y), pt(x + to * (10.0 - 3.0 * (1.0 - std.f32.abs(y - 5.0) / 5.0)), y), ui.canvas.StrokeStyle { width: 1.2, ink: ink(PAPER) }) }
+            } }
+            if l.ticket != 0 {
+                c.arc(pt(std.f32.clamp(here, 6.0, w - 6.0), base), 3.2, 0.0, 6.2832, ui.canvas.StrokeStyle { width: 6.4, ink: ink(PAPER) })
+                c.arc(pt(std.f32.clamp(here, 6.0, w - 6.0), base), 2.5, 0.0, 6.2832, ui.canvas.StrokeStyle { width: 5.0, ink: ink(BLUE) })
+            }
+        }
+        v.decorative()
+    }
+    v.on_drag { e => if e.kind is .End { .Some(.Dj(.Reach(side, e.ratio_x().to_f64()))) } else { .None } }
+}
+
+/// Cue works as long as it is held.
+fn op_cue(mut v: ui.View<Msg>, p: Pal, side: dj.Side) {
+    let hot = v.hover_within(v.scope_id().child("cue"))
+    v.stack("cue", ui.Box { w: px(std.f32.ceil(v.measure_text("Cue", ui.Font.sized(15.0, MEDIUM))) + 2.0), h: px(36.0) }) { v =>
+        v.rect("r", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) })
+        v.col("c", ui.Box { h: .Fill, justify: .Center }) { v =>
+            v.decorative()
+            say(mut v, "t", "Cue", .Fill, 15.0, REGULAR, if hot { p.ink } else { p.dim })
+        }
+    }
+    v.on_input { move e => match e.kind {
+        .Down { button: .Left, .. } => .Send(.Dj(.Do(side, .CueDown)))
+        .Up { button: .Left } | .Cancel => .Send(.Dj(.Do(side, .CueUp)))
+        _ => .Pass
+    } }
+}
+
+/// The tones and the level. A name puts its own back.
+fn op_knobs(mut v: ui.View<Msg>, s: State, side: dj.Side, p: Pal, w: f32) {
+    let d = s.dj.deck(side)
+    let n = (w - 4.0 * 17.0) / 5.0
+    v.row("r", ui.Box { h: .Fill, gap: 17.0 }) { v =>
+        for (name, knob, at) in [("Low", dj.Knob.Low, d.low), ("Mid", .Mid, d.mid), ("High", .High, d.high), ("Filter", .Filter, d.filter), ("Level", .Volume, d.volume)] {
+            let rest: f64 = if knob is .Volume { 1.0 } else { 0.5 }
+            let off = std.f64.abs(at.to_f64() - rest) > 0.01
+            let from: f32 = if knob is .Volume { 0.0 } else { 0.5 }
+            let loud = if knob is .Volume && d.playing { std.f32.clamp(std.f32.sqrt(std.f32.max(d.level * d.volume * d.volume, 0.0)), 0.0, 1.0) } else { 0.0 }
+            v.col(name, ui.Box { w: px(n), h: .Fill, align: .Center }) { v =>
+                v.button_box("n", "$name back", .Fill, px(20.0), v.style(ui.Style { color: .Some(ink(if off { p.ink } else { p.dim })), hover_color: .Some(ink(p.ink)), bg: .Some(ui.Color.clear()), pad: ui.Insets.zero(), font: ui.Font.sized(0.0, 0) }), .Dj(.Turn(side, knob, rest)))
+                v.stack("s", ui.Box { w: px(n), h: px(28.0) }) { v =>
+                    fader_hand(mut v, "$name, deck ${side_name(side)}", at, n, 3.0) { x => .Dj(.Turn(side, knob, if std.f32.abs(x - 0.5) < 0.03 && rest == 0.5 { 0.5 } else { x.to_f64() })) }
+                    v.canvas("c", ui.Size { w: n, h: 28.0 }) { mut c, _ =>
+                        let x = 3.0 + std.f32.clamp(at, 0.0, 1.0) * (n - 6.0)
+                        let r = 3.0 + from * (n - 6.0)
+                        c.line(pt(0.0, 14.0), pt(n, 14.0), ui.canvas.StrokeStyle { width: 2.0, ink: ink(p.line) })
+                        if knob is .Volume == false { c.line(pt(r, 10.0), pt(r, 18.0), ui.canvas.StrokeStyle { width: 1.0, ink: ink(p.dim) }) }
+                        if std.f32.abs(x - r) > 0.5 { c.line(pt(std.f32.min(x, r), 14.0), pt(std.f32.max(x, r), 14.0), ui.canvas.StrokeStyle { width: 2.0, ink: ink(p.ink) }) }
+                        // How loud it comes out.
+                        if loud > 0.01 { c.line(pt(0.0, 21.0), pt(loud * n, 21.0), ui.canvas.StrokeStyle { width: 2.0, ink: ink(if loud > 0.92 { PAPER } else { p.dim }) }) }
+                        c.line(pt(x, 5.0), pt(x, 23.0), ui.canvas.StrokeStyle { width: 6.0, ink: ink(PAPER) })
+                    }
+                }
+            }
+        }
+    }
+    // The names stand over their buttons.
+    v.row("names", ui.Box { h: px(20.0), gap: 17.0 }) { v =>
+        v.decorative()
+        for name in ["Low", "Mid", "High", "Filter", "Level"] { v.text_box(name, name, px(n), px(18.0), v.style(set_in(13.0, REGULAR, p.dim, .Center))) }
+    }
+}
+
+/// Where the hand has the crossfader, and how far the music has gone over.
+fn op_cross(mut v: ui.View<Msg>, s: State, w: f32) {
+    let (at, heard) = (s.dj.mix.cross, s.dj.mix.heard)
+    let knob: f32 = 9.0
+    let room = w - 2.0 * knob
+    let from_a = s.dj.by_hand() is .Some(.B) || (s.dj.by_hand() is .None) && (if s.dj.is_mixing() { s.dj.front is .B } else { s.dj.front is .A })
+    v.stack("x", ui.Box { w: px(w), h: px(48.0) }) { v =>
+        fader_hand(mut v, "Crossfader", at, w, knob) { x => .Dj(.Turn(.A, .Cross, x.to_f64())) }
+        v.canvas("c", ui.Size { w, h: 48.0 }) { mut c, _ =>
+            for i in 0u64..9 { let x = knob + i.to_f32() / 8.0 * room; let y: f32 = if i % 4 == 0 { 9.0 } else { 5.0 }; c.line(pt(x, 24.0 - y), pt(x, 24.0 + y), ui.canvas.StrokeStyle { width: 1.0, ink: ink(PAPER, 0.6) }) }
+            c.line(pt(knob, 24.0), pt(w - knob, 24.0), ui.canvas.StrokeStyle { width: 2.0, ink: ink(PAPER, 0.4) })
+            let x = knob + heard * room
+            if from_a { if heard > 0.005 { c.line(pt(knob, 24.0), pt(x, 24.0), ui.canvas.StrokeStyle { width: 3.0, ink: ink(PAPER) }) } } else if heard < 0.995 { c.line(pt(x, 24.0), pt(w - knob, 24.0), ui.canvas.StrokeStyle { width: 3.0, ink: ink(PAPER) }) }
+            let x = knob + at * room
+            c.line(pt(x, 2.0), pt(x, 46.0), ui.canvas.StrokeStyle { width: 18.0, ink: ink(PAPER) })
+            c.line(pt(x, 8.0), pt(x, 40.0), ui.canvas.StrokeStyle { width: 2.5, ink: ink(BLUE) })
+        }
+    }
+}
+
+/// The shape of a curve, as a button.
+fn op_bend(mut v: ui.View<Msg>, s: State, p: Pal, key: str, c_: dj.Curve, label: str) {
+    let on = s.dj.curve == c_
+    let hot = v.hover_within(v.scope_id().child(key))
+    v.stack(key, ui.Box { w: px(40.0), h: px(36.0) }) { v =>
+        unseen(mut v, "b", label, ui.Style { bg: .Some(ui.Color.clear()) }, .Dj(.Curve(c_)))
+        v.canvas("c", ui.Size { w: 40.0, h: 36.0 }) { mut c, _ =>
+            let st = ui.canvas.StrokeStyle { width: 1.6, ink: ink(if on || hot { p.ink } else { p.dim }) }
+            let (a, b): (Vec<(f32, f32)>, Vec<(f32, f32)>) = match c_ {
+                .Smooth => ([(0.0, 1.0), (0.3, 0.89), (0.5, 0.71), (0.7, 0.45), (1.0, 0.0)], [(0.0, 0.0), (0.3, 0.45), (0.5, 0.71), (0.7, 0.89), (1.0, 1.0)])
+                .Full => ([(0.0, 1.0), (0.5, 1.0), (1.0, 0.0)], [(0.0, 0.0), (0.5, 1.0), (1.0, 1.0)])
+                .Cut => ([(0.0, 1.0), (0.9, 1.0), (0.9, 0.0)], [(0.1, 0.0), (0.1, 1.0), (1.0, 1.0)])
+            }
+            for xs in [a, b] { for i in 1..xs.len() { c.line(pt(8.0 + xs[i - 1].0 * 24.0, 22.0 - xs[i - 1].1 * 11.0), pt(8.0 + xs[i].0 * 24.0, 22.0 - xs[i].1 * 11.0), st) } }
+            if on { c.line(pt(0.0, 35.0), pt(40.0, 35.0), ui.canvas.StrokeStyle { width: 2.0, ink: ink(p.ink) }) }
+        }
+        v.decorative()
+    }
+    tip(mut v, s.way(), label, hot)
+}
+
+// Where things that are dragged go
+
+/// Over the bar there are the two decks; everywhere else the window is as it always is.
+fn State.op_place(s: State, d: Drag) -> DjPlace { if d.y < s.h - s.bar_h() || d.y > s.h || d.x < 0.0 || d.x > s.w { .Nowhere } else if s.risen() is .Decks && (s.dj.tab is .Sample) { .Deck(s.dj.at) } else { .Deck(if d.x < s.w * 0.5 { .A } else { .B }) } }
+
+fn op_places(mut v: ui.View<Msg>, s: State, d: Drag, a: Pal, b: Pal, h: f32) {
+    let over = s.op_place(d)
+    let whole = s.risen() is .Decks && (s.dj.tab is .Sample)
+    v.row("places", ui.Box { h: px(h), style: v.style(ui.Style { blocks_input: false, fade_enter: true }) }) { v =>
+        v.decorative()
+        for side in [dj.Side.A, dj.Side.B] {
+            if whole && side != s.dj.at { continue }
+            let on = over == .Deck(side)
+            let g = if side is .A { a.ground } else { b.ground }
+            v.col(side_name(side), ui.Box { w: px(if whole { s.w } else { s.w * 0.5 }), h: .Fill, align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(ink(if on { BLUE } else { g }, 0.96)), transition: .Curve(TOUCH) }) }) { v =>
+                let (what, more) = place_words(s, side)
+                v.text_box("w", what, .Fill, px(32.0), v.style(set_in(if h > 300.0 { 26.0 } else { 20.0 }, MEDIUM, PAPER, .Center)))
+                v.text_box("m", more, .Fill, px(22.0), v.style(set_in(14.0, REGULAR, between(if on { BLUE } else { g }, PAPER, 0.75), .Center)))
+            }
+        }
+    }
+}

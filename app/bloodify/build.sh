@@ -19,7 +19,7 @@ cp app/bloodify/fonts/*.ttf app/bloodify/fonts/*.txt "$new/Contents/Resources/fo
 { cat NOTICE; for f in LICENSE librespot/NOTICE vorbis/NOTICE app/bloodify/NOTICE app/bloodify/fonts/*-OFL.txt licenses/*; do printf '\n\n======== %s ========\n\n' "$f"; cat "$f"; done; } > "$new/Contents/Resources/NOTICES.txt"
 cp app/bloodify/mac/Credits.rtf "$new/Contents/Resources/"
 mkdir -p "$new/Contents/Resources/Video"
-cp app/bloodify/video/{match.js,player.js,player.html} "$new/Contents/Resources/Video/"
+cp app/bloodify/video/{match.js,player.js,player.html} app/bloodify/opus/film.js "$new/Contents/Resources/Video/"
 
 # The icon is drawn once and kept; delete it to draw it again.
 icon=app/bloodify/icon.icns

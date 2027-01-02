@@ -1,0 +1,261 @@
+/// What happens in Opus Play's own parts.
+namespace bloodify
+
+/// Looks at every message before Bloodify does, while the window is ours. Answers whether it was for us alone.
+fn State.op_takes(mut s: State, m: Msg, mut cmds: ui.Cmds<Msg>) -> bool {
+    if s.op.first && (s.who is .In { .. }) && (m is .Go(_) | .Enter | .Close | .Toggle | .Stage(_) | .Show(_) | .PlayList { .. }) {
+        s.op.first = false
+        if m is .Enter | .Close { return true }
+    }
+    match m {
+        .Op(x) => {
+            s.op_do(x, mut cmds)
+            return true
+        }
+        // The equalizer stands in the panel, with the way the sound takes.
+        .Equalizer if !s.stage => {
+            s.op_do(.Sound, mut cmds)
+            return true
+        }
+        .Show(r) => {
+            // Over the whole window the words come and go; the rest is in the panel, beside the page.
+            if s.stage && r is .Lyrics {
+                s.happen(.StageWords, mut cmds)
+                return true
+            }
+            if s.stage { s.happen(.Stage(false), mut cmds) }
+            if s.theatre() {
+                s.video_big = false
+                if s.right_shows() == r { return true }
+            }
+            let was = s.op.sound && (s.right_shows() is .Now)
+            s.op.sound = false
+            s.op.rev += 1
+            if was && r is .Now {
+                s.want_words()
+                return true
+            }
+        }
+        .WatchVideo(_) | .LargeVideo | .Mini => s.op.sound = false
+        .EqPreset(_) => {
+            if s.preset >= 12 { s.op.own = .Some(s.eq.clone()) }
+            s.op.menu = .None
+        }
+        .Close => if !(s.op.menu is .None) {
+            s.op.menu = .None
+            return true
+        }
+        .LetGo { .. } => if s.op.cut_held is .Some(i) && s.drag is .Some(d) && !d.live {
+            s.op.cut_held = .None
+            s.drag = .None
+            s.dj.drag_cut = .None
+            s.op_do(.Cut(i), mut cmds)
+            return true
+        } else { s.op.cut_held = .None }
+        .Go(_) | .Back | .Ahead | .RightClick { .. } | .Adder { .. } | .Palette | .SideKind(_) | .SideBy(_) | .SideFind(_) => s.op.menu = .None
+        _ => {}
+    }
+    false
+}
+
+priv fn State.op_do(mut s: State, x: OpMsg, mut cmds: ui.Cmds<Msg>) {
+    s.op.rev += 1
+    match x {
+        .Day(n) => s.op.day = n % 3
+        .Open(which, x, y) => {
+            s.op.menu = if s.op.menu == which { .None } else { which }
+            s.op.menu_x = x
+            s.op.menu_y = y
+            s.tip = Tip {}
+        }
+        .Kind(k) => {
+            s.op.kind = k
+            s.op.menu = .None
+            s.go(.Ours(.Library))
+            s.scroll_to(0.0)
+        }
+        .By(b) => {
+            s.op.by = b
+            s.op.menu = .None
+            s.scroll_to(0.0)
+        }
+        .Size(x) => {
+            s.op.size = std.f32.clamp(x, 0.0, 1.0)
+            s.scroll_to(s.off())
+        }
+        .Year(y) => {
+            let at = s.page().hero
+            for (b, h) in s.bits_of() {
+                if b is .Year { year, .. } && year == y {
+                    s.scroll_to(at - OP_TOP - 16.0)
+                    return
+                }
+                at += h
+            }
+        }
+        .Over(i) => s.op.over = i
+        .Column(i) => { let c = COLUMNS[i].clone(); if !s.op.hidden.remove(c) { let _ = s.op.hidden.insert(c) } }
+        .Resume(list) => s.goes_on(list, mut cmds)
+        .Tab(i) => {
+            s.op.tab = i
+            s.ask_fresh()
+            s.scroll_to(0.0)
+        }
+        .Keep(n) => {
+            if !s.lib.liked.contains(n) { s.like([n], mut cmds) }
+            s.op.passed.insert(s.lib.songs.get(n).uri.clone())
+            s.op.dirty = true
+        }
+        .Pass(n) => {
+            s.op.passed.insert(s.lib.songs.get(n).uri.clone())
+            s.op.dirty = true
+            if s.play.song == .Some(n) { s.skip(true, mut cmds) }
+        }
+        .PlayFresh(n) => {
+            // The songs after it follow; then it goes on where it was.
+            let all = [f.song for f in s.fresh_all()]
+            let at = all.find_index({ x => x == n }) ?? return
+            if s.queue.from != Ours.Fresh.key() { s.queue.shuffle = false }
+            s.queue.start(Ours.Fresh.key(), "New to you", all, .Some(at))
+            if s.queue.now is .Some(e) { s.start(e, mut cmds) }
+        }
+        .Sound => {
+            if s.stage { s.happen(.Stage(false), mut cmds) }
+            if s.op.sound && (s.right_shows() is .Now) { s.op.sound = false } else {
+                s.op.sound = true
+                s.right = .Now
+                s.panel = true
+                s.now_alone = true
+                if !s.right_alone() { s.now_alone = false }
+            }
+            s.scroll_to(s.off())
+        }
+        .OwnCurve => if s.op.own.clone() is .Some(c) && s.preset < 12 {
+            s.eq = c
+            s.preset = 99
+            s.eq_on = true
+            s.tell_eq()
+        }
+        .GoTo(n, ms) => {
+            let uri = "song"
+            s.queue.start(uri, "", [n], .Some(0))
+            if s.queue.now is .Some(e) { s.start_at(e, ms, mut cmds) }
+            if !(s.right_shows() is .Lyrics) { s.happen(.Show(.Lyrics), mut cmds) }
+        }
+        .KeepCard(c) => s.change(.Enter { side: Side { uri: c.uri.clone(), name: c.name.clone(), by: c.by.clone(), cover: c.cover.clone() }, at: 0 }, "Added to your library", mut cmds)
+        .PlayNext(n) => {
+            s.queue.play_next([n])
+            s.prepare()
+            s.say("Plays next", .Plain, mut cmds)
+        }
+        .Untouched => {
+            let clean = s.untouched()
+            if clean {
+                s.eq_on = true
+            } else {
+                s.eq_on = false
+                if s.even { s.happen(.Even, mut cmds) }
+            }
+            s.tell_eq()
+        }
+        .SignIn => {
+            s.op.first = true
+            s.happen(.SignIn, mut cmds)
+        }
+        .Enter => s.op.first = false
+        .PlayLiked => {
+            s.op.first = false
+            s.go(.List(LIKED))
+            s.happen(.PlayList { uri: LIKED, mixed: false }, mut cmds)
+        }
+        .Film => {
+            s.happen(.Stage(false), mut cmds)
+            if !(s.right_shows() is .Now) { s.happen(.Show(.Now), mut cmds) }
+            if !s.wants_video() && s.video.step == .Off { s.ask_video(false, mut cmds) }
+            s.video_big = s.watches
+        }
+        .Small => {
+            s.happen(.Stage(false), mut cmds)
+            s.happen(.Mini, mut cmds)
+        }
+        .Goes => {
+            s.op.menu = .None
+            s.op.goes = !s.op.goes
+        }
+        .Cut(i) => if s.dj.on && !s.dj.opening { s.happen(.Dj(.CutPlay(i)), mut cmds) } else {
+            s.op.cut_due = .Some(i)
+            s.op_do(.To(.Decks), mut cmds)
+        }
+        .HoldCut(i, x, y) => if i < s.dj.cuts.len() && s.lib.songs.find(s.dj.cuts[i].uri) is .Some(n) {
+            s.op.cut_held = .Some(i)
+            s.dj.drag_cut = .Some(s.dj.cuts[i].clone())
+            s.drag = .Some(Drag { songs: [n], label: s.dj.cuts[i].name.clone(), x, y, x0: x, y0: y, clicks: 0 })
+        }
+        .Sort(c) => {
+            s.op.menu = .None
+            s.op.goes = false
+            if s.place is .List(u) {
+                let uri = u.clone()
+                if c is .Some(by) { s.sorts.insert(uri, Sorted { by, down: by is .Added }) } else { let _ = s.sorts.remove(uri) }
+                s.sift()
+            }
+        }
+        .ShuffleRest => {
+            s.queue.shuffle_rest()
+            s.prepare()
+        }
+        .Up => if s.stage { s.happen(.Stage(false), mut cmds); s.op_do(.Up, mut cmds) } else if !s.dj.on { s.op_do(.To(.Join), mut cmds) } else if (s.risen() is .Join) && s.w >= DECKS_LEAST && s.h >= DECKS_TALL { s.op_do(.To(.Decks), mut cmds) } else { s.op_do(.To(.Low), mut cmds) }
+        .Down => if s.dj.on { s.op_do(.To(if s.risen() is .Decks { Rise.Join } else { Rise.Low }), mut cmds) }
+        .To(r) => match r {
+            .Low => if s.dj.on { s.happen(.Dj(.Toggle), mut cmds) }
+            .Join => {
+                s.op.rise = .Join
+                if !s.dj.on { s.happen(.Dj(.Toggle), mut cmds) }
+            }
+            .Decks => {
+                if s.w < DECKS_LEAST || s.h < DECKS_TALL {
+                    s.say("The decks need a larger window", .Plain, mut cmds)
+                    return
+                }
+                s.op.rise = .Decks
+                if !s.dj.on { s.happen(.Dj(.Toggle), mut cmds) }
+            }
+        }
+    }
+}
+
+/// Whether the song comes to the speaker as Spotify sends it, but for how loud it is.
+fn State.untouched(s: State) -> bool {
+    let flat = s.eq.preamp == 0.0
+    for b in s.eq.bands { if b != 0.0 { flat = false } }
+    !s.even && (!s.eq_on || flat)
+}
+
+/// Goes on with a list where it was left.
+priv fn State.goes_on(mut s: State, list: str, mut cmds: ui.Cmds<Msg>) {
+    let .Some(x) = s.op.heard.stops.find({ x => x.list == list }) else { return }
+    let at: Option<u64> = .None
+    if s.lib.list(list) is .Some(l) { at = l.rows.find_index({ r => s.lib.songs.get(r.song).uri == x.song }) }
+    s.play_list(list, at, false, mut cmds)
+    if at is .None || s.dj.on { return }
+    s.play.at_ms = x.at_ms
+    for i in 0..s.orders.len() { if s.orders[i] is .Play { ticket, uri, .. } { s.orders[i] = .Play { ticket, uri: uri.clone(), from_ms: x.at_ms, paused: false } } }
+}
+
+/// At the first start of our window: what the folder of the app remembers, and measures of our own.
+pub fn State.op_started(mut s: State, dir: str, dark: bool) needs { std.sys.Fs } {
+    s.op.on = true
+    s.op.dark = dark
+    if (try std.sys.Fs.read_text("$dir/opus.json")).ok() is .Some(t) {
+        if (try std.json.decode<OpKept>(t)).ok() is .Some(k) { s.op.recall(k) }
+    } else {
+        s.side_wide = 264.0
+        s.right_wide = 360.0
+        s.browse.kind = .Playlists
+        s.browse.shape = .List
+        s.browse_rev += 1
+        s.op.dirty = true
+    }
+    s.shelve()
+}
+pub fn State.op_ended(s: State, dir: str) needs { std.sys.Fs } { if s.op.on { std.sys.Fs.write_atomic("$dir/opus.json", std.json.encode(s.op.kept())) ?? {} } }

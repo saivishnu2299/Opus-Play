@@ -20,7 +20,7 @@ fn State.light_here(s: State, look: Look) -> ui.Color {
 fn State.light_before(s: State, look: Look) -> ui.Color {
     let url: str = match s.place {
         .List(u) => if u == LIKED { return ink(0x8a0a1e) } else { s.page_cover(look) }
-        .Search | .Settings | .Equalizer => return ink(0x1a1012)
+        .Search | .Settings | .Equalizer | .Ours(_) => return ink(0x1a1012)
         .Shelf { of, .. } => if s.lib.list(of) is .Some(l) { l.cover.clone() } else { "" }
         .Home => if s.song_now() is .Some(n) { n.cover.clone() } else { "" }
     }
@@ -62,6 +62,7 @@ fn draw_main(mut v: ui.View<Msg>, look: Look, s: State) {
                             .Equalizer => draw_eq_page(mut v, look, s)
                             .List(_) => v.stack("on", ui.Box { h: .Fill }) { v => draw_hero(mut v, look, s, w) }
                             .Shelf { of, name } => draw_shelf_head(mut v, look, s, of, name)
+                            .Ours(_) => {}
                         }
                     }
                 } else if b == 1 {
@@ -91,7 +92,7 @@ fn draw_main(mut v: ui.View<Msg>, look: Look, s: State) {
                                 } else if k < all { draw_liked(mut v, look, s, l) } else if k - all < l.shelves.len() { draw_shelf(mut v, look, s, l.shelves[k - all], true) } else { draw_life(mut v, s, l) }
                             }
                             .Shelf { .. } => if s.open_shelf() is .Some(x) { draw_cards(mut v, look, s, x, k * cards(s.inner_w()).0) }
-                            .Settings | .Equalizer => {}
+                            .Settings | .Equalizer | .Ours(_) => {}
                         }
                     }
                 } else {

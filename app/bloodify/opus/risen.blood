@@ -1,0 +1,101 @@
+/// While the bar is risen the side, the page and what comes next stay as they are: what is pressed, dragged and typed there
+/// means what it always does, and only the bar belongs to the decks.
+namespace bloodify
+
+/// Looks at a message before the decks do. `.Some(false)`: the window goes on with it as without decks; `.None`: it is theirs.
+fn State.op_lets(mut s: State, m: Msg, t: u64, mut cmds: ui.Cmds<Msg>) -> Option<bool> {
+    match m {
+        .Go(_) | .SearchFor(_) | .Show(_) | .Back | .Ahead | .DragTo { .. } | .Equalizer => .Some(false)
+        .WordsAt(i) => {
+            if s.words is .Timed(vs) && i < vs.len() { s.dj_reach(s.dj.front, vs[i].ms.to_f64() * dj.RATE / 1000.0) }
+            .Some(true)
+        }
+        .LetGo { x, y } => {
+            let held = s.dj.drag_cut.clone()
+            s.dj.drag_cut = .None
+            let .Some(was) = s.drag.clone() else { return .Some(false) }
+            let d = Drag { x, y, ..was }
+            if !d.live { return .Some(false) }
+            s.op.cut_held = .None
+            let .Deck(side) = s.op_place(d) else { return .Some(false) }
+            s.drag = .None
+            s.op_lays(side, d, held, t, mut cmds)
+            .Some(true)
+        }
+        .Close => {
+            if s.menu is .Some(_) || s.palette is .Some(_) || s.dialog is .Some(_) || s.adder is .Some(_) || s.solo.open || (s.halt is .Some(_)) || s.side_menu || s.side_find || !(s.op.menu is .None) || s.asking || s.filtering || (s.place is .Search) { return .Some(false) }
+            if s.drag is .Some(_) { s.drag = .None } else if s.dj.setup { s.dj_on_(.Setup, t, mut cmds) } else if !s.sel.is_empty() { return .Some(false) } else { s.happen(.Op(.Down), mut cmds) }
+            .Some(true)
+        }
+        _ => .None
+    }
+}
+
+/// What was let go over a deck lies on it; what came with it follows.
+priv fn State.op_lays(mut s: State, side: dj.Side, d: Drag, cut: Option<Cut>, t: u64, mut cmds: ui.Cmds<Msg>) {
+    if !d.list.is_empty() {
+        s.dj_give_list(d.list.clone(), .Deck(side), t, mut cmds)
+        return
+    }
+    let songs = [n for n in d.songs if s.lib.songs.get(n).blocked.is_empty()]
+    if songs.is_empty() {
+        if d.songs.len() > 0 { s.dj_give(side, d.songs[0], .None, mut cmds) }
+        return
+    }
+    // From the queue it goes there, and isn't left behind to come once more.
+    if !d.keys.is_empty() { s.queue.remove(d.keys) }
+    if cut is .Some(c) && s.dj_cut_here(side, songs[0], c) { return }
+    if songs.len() > 1 && (s.dj.tab is .Mix) { s.queue.play_next(songs[1..songs.len()].to_vec()) }
+    s.dj_give(side, songs[0], cut, mut cmds)
+}
+
+/// The keys while the decks are on: theirs, and those of the page beside them.
+fn op_dj_keys(mut v: ui.View<Msg>, s: State) {
+    let none = ui.Mods {}
+    let cmd = ui.Mods { cmd: true }
+    let f = if s.risen() is .Decks && (s.dj.tab is .Sample) { s.dj.at } else { s.dj.front }
+    v.key(ch('d'), none, .Op(.Up))
+    v.key(.Space, none, .Dj(.Play(f)))
+    v.key(.Left, none, .SeekBy(-5))
+    v.key(.Right, none, .SeekBy(5))
+    v.key(.Right, cmd, .Next)
+    v.key(.Left, cmd, .Previous)
+    v.key(.Up, cmd, .VolumeBy(LOUDER))
+    v.key(.Down, cmd, .VolumeBy(0.0 - LOUDER))
+    for i in 0..dj.PADS { v.key(ch('1' + i.to_u8()), none, .Dj(.Pad(i))) }
+    v.key(ch('l'), none, .Dj(.Do(f, if s.dj.deck(f).looping { .LoopOn(false) } else if s.dj.deck(f).end > s.dj.deck(f).start && (s.dj.tab is .Sample) { .LoopOn(true) } else { .LoopBeats(4.0) })))
+    v.key(ch('['), none, .Dj(.Do(f, .LoopTimes(0.5))))
+    v.key(ch(']'), none, .Dj(.Do(f, .LoopTimes(2.0))))
+    v.key(ch('i'), none, .Dj(.MarkIn(f)))
+    v.key(ch('o'), none, .Dj(.MarkOut(f)))
+    v.key(ch('c'), none, .Dj(.Chop))
+    v.key(ch('k'), none, .Dj(.KeepCut))
+    v.key(ch('n'), none, .Dj(.Mix))
+    v.key(ch(','), none, .Dj(.CrossBy(-0.05)))
+    v.key(ch('.'), none, .Dj(.CrossBy(0.05)))
+    if s.risen() is .Decks { v.key(ch('s'), none, .Dj(.Tab(if s.dj.tab is .Mix { .Sample } else { .Mix }))) }
+    v.key(ch('m'), none, .Mute)
+    v.key(ch('q'), none, .Show(.Queue))
+    v.key(ch('p'), none, .Show(.Now))
+    v.key(ch('e'), none, .Op(.Sound))
+    v.key(ch('a'), none, .AdderNow)
+    v.key(ch('f'), ui.Mods { cmd: true, ctrl: true }, .Fullscreen)
+    v.key(ch('f'), cmd, .FilterOpen)
+    v.key(ch('/'), none, .Go(.Search))
+    v.key(ch('l'), cmd, .Go(.Search))
+    v.key(ch(','), cmd, .Go(.Settings))
+    v.key(ch('['), cmd, .Back)
+    v.key(ch(']'), cmd, .Ahead)
+    v.key(ch('1'), cmd, .Go(.Home))
+    v.key(ch('2'), cmd, .Go(.Search))
+    v.key(ch('3'), cmd, .Go(.List(LIKED)))
+    v.key(ch('4'), cmd, .Go(.List(LOCAL)))
+    v.key(ch('a'), cmd, .SelectAll)
+    v.key(.Up, none, .Select(false, false))
+    v.key(.Down, none, .Select(true, false))
+    v.key(.Up, ui.Mods { shift: true }, .Select(false, true))
+    v.key(.Down, ui.Mods { shift: true }, .Select(true, true))
+    v.key(.Enter, none, .Enter)
+    v.key(.Backspace, none, .Delete)
+    v.key(.Delete, none, .Delete)
+}

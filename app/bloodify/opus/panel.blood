@@ -1,0 +1,395 @@
+/// The dark panel on the right, in the colour of the record: the song, its words, what comes next, and how the sound goes.
+namespace bloodify
+
+fn op_right(mut v: ui.View<Msg>, look: Look, s: State) {
+    let w = s.right_w()
+    if w == 0.0 { return }
+    let g = s.ground_now(look)
+    let p = Pal.on(g)
+    let h = s.main_h()
+    let which = match s.right { .Queue => "queue", .Lyrics => "lyrics", _ => if s.op.sound { "sound" } else { "now" } }
+    v.stack("right", ui.Box { w: px(w), h: .Fill, style: v.style(ui.Style { clip_children: true, bg: .Some(ink(g)), transition: .Curve(SUNG.enter) }) }) { v =>
+        v.stack(which, ui.Box { h: .Fill, style: v.style(coming(TURN)) }) { v => match s.right {
+            .Queue => op_next(mut v, p, look, s, w, h)
+            .Lyrics => op_sung(mut v, p, look, s, w, h)
+            .Now => if s.op.sound { op_sound(mut v, p, s, w, h) } else { op_now(mut v, p, look, s, w, h) }
+            .None => {}
+        } }
+    }
+}
+
+/// The upper row of the panel: its words at the left, what else there is at the right.
+priv fn panel_head(mut v: ui.View<Msg>, w: f32, left: (mut ui.View<Msg>) -> (), right: (mut ui.View<Msg>) -> ()) {
+    v.stack("head", ui.Box { h: px(OP_ART) }) { v =>
+        v.row("l", ui.Box { h: .Fill, gap: 18.0, align: .Center, pad: ui.Insets { left: 24.0, top: 2.0, right: 0.0, bottom: 2.0 } }) { v => left(mut v) }
+        v.row("r", ui.Box { h: .Fill, gap: 2.0, align: .Center, justify: .End, pad: ui.Insets { left: w * 0.4, top: 2.0, right: 12.0, bottom: 2.0 } }) { v => right(mut v) }
+    }
+}
+
+/// Whether the video has the panel: it is there, or on its way.
+fn State.video_here(s: State) -> bool { !s.mini && s.may_have_video() && (s.on_screen() || s.video.step != .Off || s.wants_video()) }
+
+priv fn video_signs(mut v: ui.View<Msg>, p: Pal, s: State) {
+    if s.on_screen() && (s.words is .Timed(_)) { deed(mut v, p, "up", if s.lining { "Cancel" } else { "Line up" }, 14.0, true, .LineUp) ; v.spacer("g", px(8.0), px(1.0)) }
+    mark(mut v, p, s.way(), "small", "pip", "Mini player", 38.0, 15.0, true, .Mini)
+    if s.on_screen() { mark(mut v, p, s.way(), "large", "arrow.up.left.and.arrow.down.right", "Fill the window", 38.0, 14.0, true, .LargeVideo) } else { mark(mut v, p, s.way(), "room", "arrow.up.left.and.arrow.down.right", "Visualizer", 38.0, 14.0, true, .Stage(true)) }
+}
+
+fn op_now(mut v: ui.View<Msg>, p: Pal, look: Look, s: State, w: f32, h: f32) {
+    let .Some(song) = s.song_now() else { return }
+    let n = s.play.song ?? 0
+    let video = s.video_here()
+    let c = std.f32.max(std.f32.min(w - 48.0, h - 372.0), 120.0)
+    let below = if video { OP_ART + s.video_h() + 16.0 } else { 68.0 + c + 14.0 }
+    panel_head(mut v, w, { v =>
+        tab(mut v, p, "song", "Song", 16.0, 44.0, !video, if video { .WatchVideo(false) } else { .Nothing })
+        if s.may_have_video() { tab(mut v, p, "video", "Video", 16.0, 44.0, video, if video { .Nothing } else { .WatchVideo(false) }) }
+        if s.video.step is .Request | .Looking | .Pausing { spinner(mut v, "wait", 22.0, ink(p.dim)) }
+    }, { v =>
+        video_signs(mut v, p, s)
+        mark(mut v, p, s.way(), "x", "xmark", "Close the panel", 38.0, 13.0, true, .Show(.Now))
+    })
+    if video { op_video(mut v, p, look, s, song, w) } else {
+        placed(mut v, "art", (w - c) * 0.5, 68.0, c, c) { v =>
+            turning_cover(mut v, look, song, c, 0.0)
+            unseen(mut v, "b", song.album, ui.Style { bg: .Some(ui.Color.clear()) }, .Act(.Album))
+        }
+    }
+    placed(mut v, "names", 24.0, below, w - 48.0, 68.0) { v => v.row("song ${song.uri}", ui.Box { h: .Fill, style: v.style(coming(TURN, if s.step < 0 { -6.0 } else { 6.0 })) }) { v =>
+        let room = w - 48.0 - 92.0
+        v.col("w", ui.Box { w: px(room) }) { v =>
+            let size = fits(mut v, song.name, room, [30.0, 26.0, 22.0])
+            v.text_box("t", song.name, .Fill, px(40.0), v.style(set_in(size, MEDIUM, p.ink)))
+            artists(mut v, "b", song, set_in(16.0, REGULAR, p.dim), room)
+        }
+        v.row("deeds", ui.Box { w: px(92.0), h: px(44.0), gap: 4.0, justify: .End, align: .Center }) { v =>
+            heart_on(mut v, p, look, s, "like", s.lib.liked.contains(n), 42.0, 17.0, .LikeNow)
+            mark(mut v, p, s.way(), "add", "plus", "Add to playlist", 42.0, 16.0, true, .Adder { songs: [n], x: s.w - w, y: s.h * 0.5 })
+        }
+    } }
+    let y = below + 86.0
+    if video {
+        let room = h - y
+        if room > 120.0 { placed(mut v, "sung", 0.0, y, w, room) { v => op_words(mut v, p, s, w, room, 30.0) } }
+        return
+    }
+    if s.playing != 0 && s.no_video == s.playing && s.may_have_video() && !(s.words is .Timed(_)) {
+        placed(mut v, "glimpse", 24.0, y, w - 48.0, 104.0) { v => v.col("c", ui.Box { h: .Fill }) { v =>
+            say(mut v, "t", "No video found", .Fill, 20.0, MEDIUM, p.ink)
+            say(mut v, "b", "Opus Play looked for the official one.", .Fill, 15.0, REGULAR, p.dim)
+            gap(mut v, "g", 8.0)
+            deed(mut v, p, "link", "Paste a link", 15.0, true, .WatchVideo(true))
+        } }
+    } else { placed(mut v, "glimpse", 24.0, y, w - 48.0, 104.0) { v => op_glimpse(mut v, p, s, w - 48.0) } }
+    let next = h - y - 127.0
+    if next < 90.0 { return }
+    placed(mut v, "after", 24.0, y + 127.0, w - 48.0, next) { v => op_after(mut v, p, look, s, w - 48.0, next) }
+}
+
+/// The video's place: it lies over our picture there, from edge to edge.
+priv fn op_video(mut v: ui.View<Msg>, p: Pal, look: Look, s: State, song: Song, w: f32) {
+    let wide_ = s.art_w()
+    placed(mut v, "place", (w - wide_) * 0.5, OP_ART, wide_, s.video_h()) { v => v.stack("in", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ink(0x000000)), clip_children: true }) }) { v =>
+        if s.on_screen() { return }
+        v.col("c", ui.Box { h: .Fill, align: .Center, justify: .Center, style: v.style(ui.Style { opacity: 0.3 }) }) { v => cover(mut v, look, "c", song.cover, song.album, wide_, 0.0) }
+        v.col("wait", ui.Box { h: .Fill, align: .Center, justify: .Center }) { v => if s.video.step != .Off || s.play.loading { spinner(mut v, "s", 40.0, ink(p.ink)) } else { say_mid(mut v, "t", if s.play.on { "Its video comes with the next start of the song" } else { "Its video comes as the song plays" }, 15.0, p.ink) } }
+    } }
+}
+fn say_mid(mut v: ui.View<Msg>, key: str, text: str, size: f32, rgb: u32) { v.text_box(key, text, .Fill, px(std.f32.ceil(size * 1.42)), v.style(set_in(size, REGULAR, rgb, .Center))) }
+
+/// Three lines of the words with the one that is heard in the middle. A press shows them all.
+priv fn op_glimpse(mut v: ui.View<Msg>, p: Pal, s: State, w: f32) {
+    let quiet: str = match s.words {
+        .Missing => "No words for this one."
+        .Timed(vs) => {
+            let at = verse_at(vs, s.play.at_ms)
+            v.stack("three", ui.Box { h: px(99.0), style: v.style(ui.Style { clip_children: true }) }) { v =>
+                unseen(mut v, "b", "Words", ui.Style { bg: .Some(ui.Color.clear()) }, .Show(.Lyrics))
+                v.col("in", ui.Box { h: .Fill }) { v =>
+                    v.decorative()
+                    for k in 0u64..3 {
+                        // Before the first line is sung it waits below an empty one.
+                        let i = (if at is .Some(a) { a + k } else { k }).to_i64() - 1
+                        if i < 0 || i.to_u64() >= vs.len() { v.spacer("none$k", .Fill, px(33.0)) } else {
+                            let j = i.to_u64()
+                            v.col_at("verse", j, ui.Box { h: px(33.0), style: v.style(ui.Style { opacity: if at == .Some(j) { 1.0 } else { 0.5 }, ..coming(NUDGE, 33.0) }) }) { v =>
+                                v.text_box("t", if vs[j].words.is_empty() { "♪" } else { vs[j].words }, px(w), px(33.0), v.style(set_in(fits(mut v, vs[j].words, w, [24.0, 21.0, 18.0]), if at == .Some(j) { MEDIUM } else { REGULAR }, p.ink)))
+                            }
+                        }
+                    }
+                }
+            }
+            return
+        }
+        .Plain(ls) => {
+            v.stack("plain", ui.Box { h: px(99.0) }) { v =>
+                unseen(mut v, "b", "Words", ui.Style { bg: .Some(ui.Color.clear()) }, .Show(.Lyrics))
+                v.col("in", ui.Box { h: .Fill }) { v => for i in 0..std.num.min(ls.len(), 3) { v.text_box("t$i", ls[i], px(w), px(33.0), v.style(set_in(20.0, REGULAR, p.dim))) } }
+            }
+            return
+        }
+        _ => ""
+    }
+    if !quiet.is_empty() { say(mut v, "quiet", quiet, .Fill, 16.0, REGULAR, p.dim) }
+}
+
+/// What follows, as far as there is room.
+priv fn op_after(mut v: ui.View<Msg>, p: Pal, look: Look, s: State, w: f32, h: f32) {
+    let next: Vec<Entry> = []
+    for part in [s.queue.mine.view_of(), s.queue.rest.view_of()] { for e in part { if next.len() < ((h - 30.0) / 52.0).to_u64() { next.push(e) } } }
+    v.col("in", ui.Box { h: .Fill }) { v =>
+        rule(mut v, "l", p.rule)
+        v.row("h", ui.Box { h: px(29.0), align: .End }) { v =>
+            deed(mut v, p, "t", if s.queue.len() == 0 { "Nothing after this" } else if s.queue.mine.len() > 0 || s.queue.list_name().is_empty() { "Next" } else { "Next, from ${s.queue.list_name()}" }, 14.0, false, .Show(.Queue))
+            v.space()
+            if s.queue.len() > 0 { word(mut v, "n", count(s.queue.len()), set_in(14.0, REGULAR, p.dim)) }
+        }
+        for i in 0..next.len() { op_line(mut v, p, look, s, next[i], i) }
+    }
+}
+/// A song that comes, in the song's panel: a press plays it.
+priv fn op_line(mut v: ui.View<Msg>, p: Pal, look: Look, s: State, e: Entry, i: u64) {
+    let n = s.lib.songs.get(e.song)
+    v.row_ix(i, ui.Box { h: px(52.0), gap: 12.0, align: .Center, style: v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(ink(p.soft)) }) }) { v =>
+        v.on_click(.Line(e.key))
+        cover(mut v, look, "c", n.cover, n.album, 40.0, 0.0)
+        v.col("w", ui.Box {}) { v =>
+            v.text_box("t", n.name, .Fill, px(20.0), v.style(set_in(15.0, MEDIUM, p.ink)))
+            v.text_box("b", n.by, .Fill, px(18.0), v.style(set_in(13.0, REGULAR, p.dim)))
+        }
+        say_right(mut v, "l", clock(n.ms), 44.0, 14.0, DIGITS, p.dim)
+    }
+}
+
+// The words
+
+fn op_sung(mut v: ui.View<Msg>, p: Pal, look: Look, s: State, w: f32, h: f32) {
+    let video = s.on_shelf()
+    panel_head(mut v, w, { v => tab(mut v, p, "words", if s.lining { "Press the line you hear" } else { "Words" }, 16.0, 44.0, true, .Nothing) }, { v =>
+        if s.words is .Timed(_) && s.on_screen() { deed(mut v, p, "up", if s.lining { "Cancel" } else { "Line up" }, 14.0, true, .LineUp); v.spacer("g", px(8.0), px(1.0)) }
+        mark(mut v, p, s.way(), "room", "arrow.up.left.and.arrow.down.right", "Visualizer", 38.0, 14.0, true, .Stage(true))
+        mark(mut v, p, s.way(), "x", "xmark", "Close the lyrics", 38.0, 13.0, true, .Show(.Lyrics))
+    })
+    if video && s.song_now() is .Some(song) { op_video(mut v, p, look, s, song, w) }
+    let y = OP_ART + if video { s.video_h() } else { 0.0 }
+    placed(mut v, "sung", 0.0, y, w, h - y) { v => op_words(mut v, p, s, w, h - y, 30.0) }
+}
+
+/// All the words, the line that is sung a little above the middle; the nearer a line is to it the brighter. A press goes there.
+fn op_words(mut v: ui.View<Msg>, p: Pal, s: State, w: f32, h: f32, size: f32) {
+    match s.words {
+        .Timed(vs) => if vs.len() > 0 {
+            v.stack("all", ui.Box { h: px(h), style: v.style(ui.Style { clip_children: true }) }) { v =>
+                op_verses(mut v, p, s, vs, w, h, size)
+                edges(mut v, p.ground, 40.0, 56.0)
+            }
+        }
+        .Plain(ls) => v.scroll("plain", ui.Box { h: px(h), gap: size * 0.3, pad: ui.Insets { left: 24.0, top: 20.0, right: 24.0, bottom: 60.0 } }) { v => for i in 0..ls.len() { v.item_styled(i, ls[i], v.style(set_in(size * 0.7, REGULAR, p.ink))) } }
+        .Loading => v.col("wait", ui.Box { h: px(h), align: .Center, justify: .Center }) { v => spinner(mut v, "s", 36.0, ink(p.dim)) }
+        _ => placed(mut v, "quiet", 24.0, 20.0, w - 48.0, 30.0) { v => say(mut v, "t", if s.play.song is .None { "Play a song to see its words" } else { "No words for this one." }, .Fill, 16.0, REGULAR, p.dim) }
+    }
+}
+
+priv fn op_verses(mut v: ui.View<Msg>, p: Pal, s: State, vs: Vec<Verse>, w: f32, h: f32, size: f32) {
+    let now = verse_at(vs, s.play.at_ms)
+    let font = font_of(size, MEDIUM)
+    let row = std.f32.ceil(size * 1.26)
+    let air = std.f32.ceil(size * 0.42)
+    let n = vs.len()
+    let tops: Vec<f32> = []
+    let rows: Vec<Vec<str>> = []
+    let y: f32 = 0.0
+    for x in vs {
+        let r = broken(mut v, if x.words.is_empty() { "♪" } else { x.words }, open_font(size, MEDIUM), w - 48.0)
+        tops.push(y)
+        y += r.len().to_f32() * row + air
+        rows.push(r)
+    }
+    tops.push(y)
+    let lead = h * 0.36
+    let last = tops[n - 1]
+    let glide = v.spring("verse", s.words_off ?? tops[now ?? 0], SUNG)
+    let off = std.f32.clamp(if s.words_off is .Some(x) { x } else { glide }, 0.0, last)
+    let first: u64 = 0
+    while first + 1 < n && lead + tops[first + 1] - off <= 0.0 { first += 1 }
+    let end = first
+    while end < n && lead + tops[end] - off < h { end += 1 }
+    let from = if first == 0 { 0 } else { first + 1 }
+    let at = ui.ListAt { first: from, end: end + 1, anchor: from, top: if first == 0 { 0.0 - off } else { lead + tops[first] - off }, sticky: .None, count: n + 1 }
+    let mid = now ?? 0
+    v.list("in", ui.Box { h: .Fill }, at) { v =>
+        for b in from..end + 1 {
+            if b == 0 {
+                v.spacer("lead", .Fill, px(lead))
+                continue
+            }
+            let i = b - 1
+            let d = std.num.min(if i < mid { mid - i } else { i - mid }, 4).to_f32()
+            v.stack_at("verse", i, ui.Box { h: px(tops[i + 1] - tops[i]) }) { v =>
+                v.col("in", ui.Box { h: .Fill, pad: ui.Insets { left: 24.0, top: air * 0.5, right: 24.0, bottom: 0.0 }, style: v.style(ui.Style { opacity: if now == .Some(i) { 1.0 } else { 0.62 - d * 0.08 }, transition: .Curve(SUNG.enter) }) }) { v =>
+                    v.decorative()
+                    for k in 0..rows[i].len() { v.text_box("t$k", rows[i][k], .Fill, px(row), v.style(ui.Style { color: .Some(ink(p.ink)), font })) }
+                }
+                unseen(mut v, "b", vs[i].words, ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(if s.lining { ink(BLUE, 0.6) } else { ink(p.ink, 0.06) }) }, .WordsAt(i))
+            }
+        }
+    }
+    v.on_input { move e => if e.kind is .Wheel { dy, .. } { .Send(.WordsScroll { by: dy, from: off, last }) } else { .Pass } }
+    if s.words_off is .Some(_) { v.col("back", ui.Box { h: .Fill, align: .Center, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 20.0 } }) { v => block(mut v, p, "b", "Back to now", "", true, 40.0, .WordsBack) } }
+}
+
+// What comes next
+
+fn op_next(mut v: ui.View<Msg>, p: Pal, look: Look, s: State, w: f32, h: f32) {
+    let off = std.f32.min(s.right_scroll, s.line_most())
+    let goal = if s.drag is .Some(d) && d.live { s.target(d) } else { Target.Nowhere }
+    let mine = s.queue.mine.len()
+    let lh = s.line_h()
+    v.stack("queue", ui.Box { h: .Fill }) { v =>
+        let top1 = s.line_top(true) - off
+        for i in 0..mine {
+            let y = top1 + i.to_f32() * lh
+            if y > 0.0 - lh && y < h { op_entry(mut v, p, look, s, s.queue.mine[i], w, y, goal) }
+        }
+        let top = s.line_top(false) - off
+        let first = if top < 0.0 { ((0.0 - top) / lh).to_u64() } else { 0 }
+        for i in first..std.num.min(first + (h / lh).to_u64() + 2, s.queue.rest.len()) { op_entry(mut v, p, look, s, s.queue.rest[i], w, top + i.to_f32() * lh, goal) }
+        let then: str = if s.queue.rest.is_empty() { "Nothing after this" } else if s.queue.list_name().is_empty() { "Then" } else { "Then, from ${s.queue.list_name()}" }
+        if mine > 0 { next_head(mut v, p, w, h, "h1", OP_ART - off, "You added", 0, false) }
+        next_head(mut v, p, w, h, "h2", s.line_top(false) - 32.0 - off + (if mine == 0 { 10.0 } else { 0.0 }), then, s.queue.rest.len(), mine > 0)
+        if goal is .LineEnd && s.drag is .Some(d) && d.y < s.h - s.bar_h() {
+            let y = s.line_top(true) + mine.to_f32() * lh - off - 1.0
+            if y > 0.0 { placed(mut v, "end", 24.0, y, w - 48.0, 3.0) { v => v.rect("l", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ink(p.ink)) }) }) } }
+        }
+    }
+    v.on_input { move e => list_input(e, s, .RightScroll(wheel_of(e))) }
+    v.stack("over", ui.Box { h: px(OP_ART), style: v.style(ui.Style { bg: .Some(ink(p.ground)) }) }) { v => panel_head(mut v, w, { v => tab(mut v, p, "t", "Next", 16.0, 44.0, true, .Nothing) }, { v =>
+        if mine > 0 { deed(mut v, p, "clear", "Clear", 15.0, false, .Act(.Unline)); v.spacer("g", px(8.0), px(1.0)) }
+        mark(mut v, p, s.way(), "x", "xmark", "Close the queue", 38.0, 13.0, true, .Show(.Queue))
+    }) }
+    if s.queue.len() > 0 { placed(mut v, "foot", 0.0, h - 56.0, w, 56.0) { v => v.row("r", ui.Box { h: .Fill, align: .Center, pad: ui.Insets.xy(24.0, 0.0), style: v.style(ui.Style { bg: .Some(ink(p.ground)) }) }) { v =>
+        if s.queue.rest.len() > 1 { deed(mut v, p, "mix", "Shuffle the rest", 15.0, true, .Op(.ShuffleRest)) }
+        v.space()
+        let ms: u64 = if s.total() > s.play.at_ms { s.total() - s.play.at_ms } else { 0 }
+        for part in [s.queue.mine.view_of(), s.queue.rest.view_of()] { for e in part { ms += s.lib.songs.get(e.song).ms } }
+        let until = if ms < 72_000_000 && s.op.minute > 0 { let m = (s.op.minute + ms / 60_000) % 1440; ", until ${m / 60}:${if m % 60 < 10 { "0" } else { "" }}${m % 60}" } else { "" }
+        word(mut v, "t", "${long_of(ms)}$until", set_in(14.0, REGULAR, p.dim))
+    } } }
+}
+
+priv fn next_head(mut v: ui.View<Msg>, p: Pal, w: f32, h: f32, key: str, y: f32, text: str, n: u64, line_: bool) {
+    if y <= 20.0 || y >= h { return }
+    placed(mut v, key, 24.0, y, w - 48.0, 24.0) { v => v.col("c", ui.Box {}) { v =>
+        if line_ { rule(mut v, "l", p.rule) }
+        v.row("r", ui.Box { h: px(23.0), align: .End }) { v =>
+            say(mut v, "t", text, .Fill, 14.0, REGULAR, p.dim)
+            if n > 0 { word(mut v, "n", count(n), set_in(14.0, REGULAR, p.dim)) }
+        }
+    } }
+}
+
+priv fn op_entry(mut v: ui.View<Msg>, p: Pal, look: Look, s: State, e: Entry, w: f32, y: f32, goal: Target) {
+    let song = s.lib.songs.get(e.song)
+    let hot = !s.rolling && v.hover_within(v.id_at("line", e.key))
+    let up = std.f32.max(0.0 - y, 0.0)
+    let held = s.drag is .Some(d) && d.live && d.keys.contains(e.key)
+    v.col_at("line", e.key, ui.Box { h: px(std.f32.max(y, 0.0) + 52.0 - up), pad: ui.Insets { left: 12.0, top: std.f32.max(y, 0.0), right: 12.0, bottom: 0.0 } }) { v =>
+        if goal == .Line(e.key) { v.row("at", ui.Box { h: px(0.0), pad: ui.Insets.xy(12.0, 0.0) }) { v => v.rect("l", ui.Box { h: px(3.0), style: v.style(ui.Style { bg: .Some(ink(p.ink)) }) }) } }
+        v.row("r", ui.Box { h: px(52.0), gap: 12.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { bg: .Some(ink(p.soft, if hot { 1.0 } else { 0.0 })), opacity: if held { 0.4 } else { 1.0 }, transition: .Curve(TOUCH) }) }) { v =>
+            cover(mut v, look, "c", song.cover, song.album, 40.0, 0.0)
+            v.col("w", ui.Box {}) { v =>
+                v.text_box("t", song.name, .Fill, px(20.0), v.style(set_in(15.0, MEDIUM, p.ink)))
+                v.text_box("b", song.by, .Fill, px(18.0), v.style(set_in(13.0, REGULAR, p.dim)))
+            }
+            if s.dj.on && s.dj_bpm_of(e.song) > 0.0 {
+                let (bpm, near, key, fits) = s.dj_tells(e.song)
+                v.col("l", ui.Box { w: px(64.0) }) { v =>
+                    v.text_box("b", "$bpm ${if key == "–" { "" } else { key }}", .Fill, px(20.0), v.style(set_in(14.0, if near && fits { MEDIUM } else { REGULAR }, if near || fits { p.ink } else { p.dim }, .Right)))
+                    v.text_box("t", clock(song.ms), .Fill, px(18.0), v.style(ui.Style { color: .Some(ink(p.dim)), font: ui.Font.aligned(13.0, DIGITS, .Right) }))
+                }
+            } else { say_right(mut v, "l", clock(song.ms), 44.0, 14.0, DIGITS, p.dim) }
+        }
+    }
+    let _ = w
+}
+
+// The way of the sound
+
+priv fn op_sound(mut v: ui.View<Msg>, p: Pal, s: State, w: f32, h: f32) {
+    panel_head(mut v, w, { v => tab(mut v, p, "t", "Sound", 16.0, 44.0, true, .Nothing) }, { v => mark(mut v, p, s.way(), "x", "xmark", "Close", 38.0, 13.0, true, .Op(.Sound)) })
+    let moved: u64 = 0
+    for b in s.eq.bands { if b != 0.0 { moved += 1 } }
+    let curved = s.eq_on && (moved > 0 || s.eq.preamp != 0.0)
+    let quiet = s.muted || s.volume < 0.995
+    let places = (if curved { 1u64 } else { 0 }) + (if s.even { 1 } else { 0 }) + (if quiet { 1 } else { 0 })
+    let inner = w - 48.0
+    placed(mut v, "below", 0.0, OP_ART, w, h - OP_ART) { v => v.scroll("all", ui.Box { h: .Fill, pad: ui.Insets { left: 24.0, top: 0.0, right: 24.0, bottom: 20.0 } }) { v =>
+        v.text_box("says", match places { 0 => "Untouched, all the way to the speaker", 1 => "Changed in one place on its way", 2 => "Changed in two places on its way", _ => "Changed in three places on its way" }, .Fill, px(64.0), v.style(ui.Style { color: .Some(ink(p.ink)), font: ui.Font { line_height: 30.0, ..font_of(24.0, MEDIUM) } }))
+        op_curve(mut v, p, s, inner)
+        v.row("ready", ui.Box { h: px(48.0), gap: 14.0, align: .Center }) { v =>
+            tab(mut v, p, "own", "Yours", 14.0, 36.0, s.preset >= 12, .Op(.OwnCurve))
+            for (i, name) in [(0u64, "Flat"), (1, "Bass"), (3, "Voice"), (11, "Night")] { tab(mut v, p, name, name, 14.0, 36.0, s.preset == i, .EqPreset(i)) }
+            let other = s.preset < 12 && !(s.preset == 0 || s.preset == 1 || s.preset == 3 || s.preset == 11)
+            if other { tab(mut v, p, "other", preset_name(s.preset), 14.0, 36.0, true, .Nothing) }
+            mark(mut v, p, s.way(), "more", "ellipsis", "More curves", 30.0, 14.0, true, .Op(.Open(.Curves, s.w - w + 96.0, 430.0)))
+        }
+        gap(mut v, "g", 14.0)
+        let song = s.song_now()
+        let (from, kind): (str, str) = if s.solo.now { ("Soloist's sound", "From Spotify's own player") } else if song is .Some(x) && x.is_local() { ("File on this Mac", std.text.upper(x.uri[(x.uri.rfind(".") ?? 0) + 1..x.uri.len()])) } else { ("Spotify's file", "Ogg Vorbis") }
+        path(mut v, p, "file", from, kind, "As it came", false, .Nothing)
+        path(mut v, p, "eq", "Equalizer", if !s.eq_on { "Off" } else if moved == 0 { "Flat" } else if s.preset < 12 { preset_name(s.preset) } else if moved == 1 { "One band moved" } else { "$moved bands moved" }, if curved { "Changed" } else { "Untouched" }, curved, .EqOn)
+        path(mut v, p, "even", "Even loudness", if s.even { "Every song about as loud as the others" } else { "Off" }, if s.even { "Changed" } else { "Untouched" }, s.even, .Even)
+        path(mut v, p, "loud", "Volume", if s.muted { "Muted" } else { "${std.f32.round(s.volume * 100.0).to_u64()} of 100" }, if quiet { "Changed" } else { "Untouched" }, quiet, .Nothing)
+        path(mut v, p, "speaker", "Speaker", "44.1 kHz, through macOS", "As it is", false, .Nothing)
+        gap(mut v, "g2", 18.0)
+        v.row("clean", ui.Box { h: px(44.0) }) { v => if curved || s.even { block(mut v, p, "b", "Hear it untouched", "", false, 40.0, .Op(.Untouched)) } }
+    } }
+}
+/// One place on the way; a press turns what stands there on or off.
+priv fn path(mut v: ui.View<Msg>, p: Pal, key: str, name: str, about: str, state: str, changed: bool, move msg: Msg) {
+    v.col(key, ui.Box { h: px(58.0) }) { v =>
+        rule(mut v, "l", p.rule)
+        let dead = msg is .Nothing
+        if !dead { v.on_click(msg) }
+        v.row("r", ui.Box { h: .Fill, align: .Center }) { v =>
+            v.col("w", ui.Box {}) { v =>
+                v.text_box("t", name, .Fill, px(20.0), v.style(set_in(15.0, MEDIUM, p.ink)))
+                v.text_box("b", about, .Fill, px(18.0), v.style(set_in(13.0, REGULAR, p.dim)))
+            }
+            v.col("s", ui.Box { w: px(90.0), h: px(38.0) }) { v => say_right(mut v, "t", state, 90.0, 14.0, if changed { MEDIUM } else { REGULAR }, if changed { p.ink } else { p.dim }) }
+        }
+    }
+}
+
+/// The equalizer's ten points, each pulled up or down.
+priv fn op_curve(mut v: ui.View<Msg>, p: Pal, s: State, w: f32) {
+    let h: f32 = 208.0
+    let each = w / 10.0
+    let ys: [f32; 10] = [0.0f32; 10]
+    for i in 0..10u64 { ys[i] = h * 0.5 - v.spring("y$i", s.eq.bands[i].to_f32(), ui.motion.REFLOW) * 8.0 }
+    v.stack("curve", ui.Box { h: px(h) }) { v =>
+        v.canvas_static("c", ui.Size { w, h }) { mut c =>
+            for y in [8.0f32, h * 0.5, h - 8.0] { c.line(ui.canvas.Pt.new(0.0, y), ui.canvas.Pt.new(w, y), ui.canvas.StrokeStyle { width: 1.0, ink: ink(p.line) }) }
+            let st = ui.canvas.StrokeStyle { width: 2.0, ink: ink(if s.eq_on { p.ink } else { p.line }), caps: ui.CAP_ROUND }
+            for i in 0..9u64 {
+                let (a, b) = (ui.canvas.Pt.new((i.to_f32() + 0.5) * each, ys[i]), ui.canvas.Pt.new((i.to_f32() + 1.5) * each, ys[i + 1]))
+                c.cubic_bezier(a, ui.canvas.Pt.new(a.x + each * 0.45, a.y), ui.canvas.Pt.new(b.x - each * 0.45, b.y), b, st)
+            }
+        }
+        v.row("knobs", ui.Box { h: .Fill }) { v => for i in 0..10u64 { v.stack_ix(i, ui.Box { w: px(each), h: .Fill }) { v =>
+            let hot = !s.rolling && v.hover_within(v.scope_id())
+            v.button_box("h", "${sound.BAND_NAMES[i]} hertz", .Fill, .Fill, v.style(ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero(), font: ui.Font.sized(0.0, 0) }), .EqBand { band: i, db: 0.0 })
+            v.describe(0, "${s.eq.bands[i]} decibels")
+            v.on_drag { e => if e.kind is .Cancel { .None } else { .Some(.EqBand { band: i, db: (0.5 - e.ratio_y()) * 26.0 }) } }
+            v.on_key(.Up, ui.Mods {}, .EqBand { band: i, db: (s.eq.bands[i] + 0.5).to_f32() })
+            v.on_key(.Down, ui.Mods {}, .EqBand { band: i, db: (s.eq.bands[i] - 0.5).to_f32() })
+            let r: f32 = if hot { 8.0 } else { 5.0 }
+            placed(mut v, "k", each * 0.5 - r, ys[i] - r, r * 2.0, r * 2.0) { v =>
+                v.decorative()
+                v.rect("k", ui.Box { h: .Fill, style: v.style(ui.Style { corners: .Circle, bg: .Some(ink(if hot { BLUE } else if s.eq_on { p.ink } else { p.line })), border_w: if hot { 2.0 } else { 0.0 }, border: .Some(ink(p.ink)) }) })
+            }
+            if hot { placed(mut v, "db", 0.0, if ys[i] > 40.0 { ys[i] - 34.0 } else { ys[i] + 14.0 }, each, 18.0) { v => v.text_box("t", "${if s.eq.bands[i] > 0.0 { "+" } else { "" }}${s.eq.bands[i].to_f32()}", .Fill, px(18.0), v.style(set_in(13.0, MEDIUM, p.ink, .Center))) } }
+        } } }
+    }
+    v.row("names", ui.Box { h: px(24.0), align: .End }) { v => for i in 0..10u64 { v.text_box("n$i", sound.BAND_NAMES[i], px(each), px(18.0), v.style(set_in(13.0, REGULAR, p.dim, .Center))) } }
+}

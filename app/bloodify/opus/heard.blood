@@ -1,0 +1,114 @@
+/// What was heard, and for how long. Counted here, from the day this began: nobody is asked for it, and it stays on this Mac.
+namespace bloodify
+
+/// A song and how long it was heard; its record and its first artist, so that these can be told too.
+@derive(std.Json)
+pub struct HeardSong { pub uri: str, pub album: str = "", pub by: str = "", pub ms: u64 = 0, pub last_ms: i64 = 0 }
+/// A record on one day, counted in days since 1970.
+@derive(std.Json)
+pub struct HeardDay { pub day: i64, pub album: str, pub name: str = "", pub artist: str = "", pub cover: str = "", pub ms: u64 = 0 }
+/// Where a list was left: the song, its place, and what was still to come.
+@derive(std.Json)
+pub struct Stop { pub list: str, pub song: str, pub at_ms: u64 = 0, pub when_ms: i64 = 0, pub gone: u64 = 0, pub left: u64 = 0, pub left_ms: u64 = 0 }
+
+pub struct Heard {
+    pub songs: Map<str, HeardSong> = Map.new()
+    pub days: Vec<HeardDay> = []
+    pub stops: Vec<Stop> = []
+    /// Of each record and each artist together, and when it was heard last.
+    pub of: Map<str, (u64, i64)> = Map.new()
+    /// The song that is heard, what of it isn't written down yet, and the moment of the last look.
+    priv now: str = ""
+    priv more: u64 = 0
+    priv looked: u64 = 0
+}
+
+const DAY_MS: i64 = 86_400_000
+/// So many days back are known day by day.
+priv const DAYS: i64 = 92
+
+priv fn Heard.count(mut h: Heard, uri: str, ms: u64, last: i64) {
+    if uri.is_empty() { return }
+    let (a, b) = h.of.get_cloned(uri) ?? (0, 0)
+    h.of.insert(uri.clone(), (a + ms, std.num.max(b, last)))
+}
+pub fn Heard.put(mut h: Heard, x: HeardSong) {
+    h.count(x.album, x.ms, x.last_ms)
+    h.count(x.by, x.ms, x.last_ms)
+    h.songs.insert(x.uri.clone(), x.clone())
+}
+pub fn Heard.ms(h: Heard, uri: str) -> u64 { if h.songs.get_view(uri) is .Some(x) { x.ms } else if h.of.get_cloned(uri) is .Some((ms, _)) { ms } else { 0 } }
+pub fn Heard.last(h: Heard, uri: str) -> i64 { if h.songs.get_view(uri) is .Some(x) { x.last_ms } else if h.of.get_cloned(uri) is .Some((_, at)) { at } else { 0 } }
+
+/// Writes down what was heard of a song since the last time.
+pub fn Heard.hears(mut h: Heard, song: Song, ms: u64, now_ms: i64) {
+    let had = h.songs.get_cloned(song.uri) ?? HeardSong { uri: song.uri.clone() }
+    let by = if song.by_uris.is_empty() { song.by.clone() } else { song.by_uris[0].clone() }
+    h.songs.insert(song.uri.clone(), HeardSong { album: song.album_uri.clone(), by: by.clone(), ms: had.ms + ms, last_ms: now_ms, ..had })
+    h.count(song.album_uri, ms, now_ms)
+    h.count(by, ms, now_ms)
+    if song.album_uri.is_empty() { return }
+    let day = now_ms / DAY_MS
+    for x in mut h.days { if x.day == day && x.album == song.album_uri {
+        x.ms += ms
+        return
+    } }
+    h.days.retain { x => day - x.day < DAYS }
+    h.days.push(HeardDay { day, album: song.album_uri.clone(), name: song.album.clone(), artist: song.by.clone(), cover: song.cover.clone(), ms })
+}
+
+/// The records of the last seven days, the longest heard first.
+pub fn Heard.week(h: Heard, now_ms: i64) -> Vec<HeardDay> {
+    let out: Vec<HeardDay> = []
+    let day = now_ms / DAY_MS
+    for x in h.days {
+        if day - x.day >= 7 { continue }
+        let at = out.find_index({ y => y.album == x.album })
+        if at is .Some(i) { out[i].ms += x.ms } else { out.push(x.clone()) }
+    }
+    out.sort_by { a, b => b.ms.cmp(a.ms) }
+    out
+}
+
+/// The song that is heard right now, on the decks too.
+priv fn State.hearing(s: State) -> Option<u32> {
+    if s.dj.on { return if s.dj.deck(s.dj.front).playing && s.dj.has(s.dj.front) { .Some(s.dj.of(s.dj.front).song) } else { .None } }
+    if s.play.on && !s.play.loading { s.play.song } else { .None }
+}
+
+/// Once a round: counts what is heard.
+fn State.keep_ears(mut s: State, t: u64) {
+    let past = if s.op.heard.looked == 0 || t < s.op.heard.looked { 0 } else { (t - s.op.heard.looked) / 1_000_000 }
+    let on = s.hearing()
+    // A Mac that slept has heard nothing.
+    if on is .Some(_) && past < 15_000 { s.op.heard.more += past }
+    s.op.heard.looked = t
+    let now = if on is .Some(n) { s.lib.songs.get(n).uri.clone() } else { "" }
+    if now == s.op.heard.now && s.op.heard.more < 10_000 { return }
+    if s.op.heard.more >= 1000 && s.lib.songs.find(s.op.heard.now) is .Some(n) {
+        let song = s.lib.songs.get(n).to_owned()
+        s.op.heard.hears(song, s.op.heard.more, s.today_ms)
+        s.mark_stop()
+        s.op.dirty = true
+    }
+    s.op.heard.now = now
+    s.op.heard.more = 0
+}
+
+/// Remembers how far the list that plays has come; one that is through is forgotten.
+priv fn State.mark_stop(mut s: State) {
+    let from = s.queue.from.clone()
+    if s.dj.on || !(sort_of(from) is .Album | .Playlist) || !from.starts_with("spotify:") || s.queue.shuffle { return }
+    let .Some(song) = s.song_now() else { return }
+    let uri = song.uri.clone()
+    let left_ms: u64 = if song.ms > s.play.at_ms { song.ms - s.play.at_ms } else { 0 }
+    for e in s.queue.rest { left_ms += s.lib.songs.get(e.song).ms }
+    let (left, all) = (s.queue.rest.len(), s.queue.context.len())
+    s.op.heard.stops.retain { x => x.list != from }
+    if left == 0 || all < 3 { return }
+    s.op.heard.stops.insert(0, Stop { list: from, song: uri, at_ms: s.play.at_ms, when_ms: s.today_ms, gone: if all > left { all - left } else { 1 }, left, left_ms }) ?? {}
+    s.op.heard.stops.truncate(12)
+}
+
+/// When something of the library was heard last: as we know it, or as Spotify does.
+fn State.heard_last(s: State, x: Side) -> i64 { std.num.max(s.op.heard.last(x.uri), x.played_ms) }

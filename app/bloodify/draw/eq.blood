@@ -102,7 +102,7 @@ fn draw_curve(mut v: ui.View<Msg>, s: State, w: f32, h: f32) {
                 let on = s.preset == i
                 v.row_ix(i, ui.Box { h: px(28.0), align: .Center, justify: .Center, style: v.style(ui.Style { corners: .Capsule, transition: .Curve(TOUCH), bg: .Some(if on { ink(BLOOD) } else { white(0.07) }), hover_bg: .Some(if on { ink(BRIGHT) } else { white(0.14) }) }) }) { v =>
                     v.on_click(.EqPreset(i))
-                    v.text("t", preset_name(i), v.style(type_of(14.0, HALF, if on { 0xffffff } else { 0xc9bfc1 })))
+                    v.text("t", preset_name(i), v.style(type_of(14.0, HALF, if on { 0xffffff } else { 0xc5cacd })))
                 }
             }
         }
@@ -118,6 +118,6 @@ pub fn preset_name(i: u64) -> str {
 /// that it grows out of: what was pressed, or its middle.
 fn float(mut v: ui.View<Msg>, key: str, open: f32, from: (f32, f32), x: f32, y: f32, w: f32, h: f32, body: (mut ui.View<Msg>) -> ()) {
     v.col(key, ui.Box { w: px(x + w), h: px(y + h), pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 }, style: v.style(ui.Style { overlay: true, blocks_input: false, fade_exit: true, transition: .Curve(OPENS.exit) }) }) { v =>
-        v.stack("panel", ui.Box { w: px(w), h: px(h), style: v.style(ui.Style { opacity: std.f32.clamp(open * 1.4, 0.0, 1.0), scale: 0.94 + 0.06 * open, anchor_x: from.0, anchor_y: from.1, radius: 14.0, squircle: true, bg: .Some(ink(0x181213)), border_w: 1.0, border: .Some(white(0.09)), shadow_blur: 48.0, shadow_dy: 18.0, shadow_alpha: 0.6, clip_children: true }) }) { v => body(mut v) }
+        v.stack("panel", ui.Box { w: px(w), h: px(h), style: v.style(ui.Style { opacity: std.f32.clamp(open * 1.4, 0.0, 1.0), scale: 0.94 + 0.06 * open, anchor_x: from.0, anchor_y: from.1, radius: 14.0, squircle: true, bg: .Some(ink(0x22272a)), border_w: 1.0, border: .Some(white(0.09)), shadow_blur: 48.0, shadow_dy: 18.0, shadow_alpha: 0.6, clip_children: true }) }) { v => body(mut v) }
     }
 }

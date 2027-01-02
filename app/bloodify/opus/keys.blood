@@ -1,0 +1,29 @@
+/// The keys of our own parts, and what the sheet of keys and the field for every command say of them.
+namespace bloodify
+
+fn op_keys(mut v: ui.View<Msg>, s: State) {
+    let none = ui.Mods {}
+    if s.stage || s.place.key() != Ours.Fresh.key() { if !s.theatre() && !(s.video.step is .Watching) && s.may_have_video() { v.key(ch('f'), none, .Op(.Film)) }; return }
+    if !(s.video.step is .Watching) && s.may_have_video() { v.key(ch('f'), none, .Op(.Film)) }
+    let all = s.fresh_all()
+    if all.is_empty() { return }
+    let n = all[s.fresh_now()].song
+    v.key(ch('k'), none, .Op(.Keep(n)))
+    v.key(ch('x'), none, .Op(.Pass(n)))
+}
+
+fn State.op_key_list(s: State) -> Vec<(str, str)> {
+    if s.dj.on { return [("D", "The bar one step up"), ("Esc", "One step down"), ("Space", "Play and pause"), ("N", "Mix in the next song"), (",  .", "The crossfader to A, to B"), ("S", "Mix, or Sample"), ("L", "Loop"), ("[  ]", "The loop half as long, twice"), ("I  O", "The piece begins, ends"), ("C  K", "Chop it, keep it"), ("1 – 8", "The pads"), ("P  Q  E", "Song, next, sound"), ("← →", "5 seconds back, 5 on"), ("⌘ ←  ⌘ →", "The song before, the next song"), ("⌘ ↑  ⌘ ↓", "Louder, quieter"), ("M", "Mute"), ("⌘ L", "Search"), ("↑  ↓", "Choose a song in the list"), ("Return", "Play the chosen song"), ("?", "All keys")] }
+    [("Space", "Play and pause"), ("← →", "5 seconds back, 5 on"), ("⌘ ←  ⌘ →", "The song before, the next song"), ("⌘ ↑  ⌘ ↓", "Louder, quieter"), ("⌘ L", "Search"), ("⌘ K", "Every command, every playlist"), ("⌘ F", "Find in this list, or search"), ("⌘ [  ⌘ ]", "Back, forward"), ("↑  ↓", "Choose a song in the list"), ("⌥ J", "Open its menu"), ("⌘ Z", "Undo"), ("P  L", "Song, words"), ("Q  E", "Next, sound"), ("V", "Visuals, and back"), ("F", "The video on the whole window"), ("⇧ ⌘ M", "The small player, and back"), ("A", "Add the song to a playlist"), ("S  R  M", "Shuffle, repeat, mute"), ("D", "Raise the bar, then the decks"), ("K  X", "Keep, pass: on New to you"), ("⌘ +  ⌘ −  ⌘ 0", "Larger, smaller, as it was"), ("?", "All keys")]
+}
+
+/// The commands that only this window has.
+fn State.op_commands(s: State, mut all: Vec<Hit>) {
+    all.push(Hit { label: "Library", symbol: "square.stack", msg: .Go(.Ours(.Library)) })
+    all.push(Hit { label: "New to you", symbol: "asterisk", msg: .Go(.Ours(.Fresh)) })
+    if !s.dj.cuts.is_empty() { all.push(Hit { label: "Cuts", symbol: "scissors", msg: .Go(.Ours(.Cuts)) }) }
+    if s.risen() is .Join { all.push(Hit { label: "Raise the decks", symbol: "chevron.up", keys: "D", msg: .Op(.Up) }) }
+    if s.op.day != 0 { all.push(Hit { label: "Light and dark as the Mac", symbol: "circle.lefthalf.filled", msg: .Op(.Day(0)) }) }
+    if s.op.day != 1 { all.push(Hit { label: "The light page", symbol: "sun.max", msg: .Op(.Day(1)) }) }
+    if s.op.day != 2 { all.push(Hit { label: "The dark page", symbol: "moon", msg: .Op(.Day(2)) }) }
+}

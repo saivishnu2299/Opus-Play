@@ -1,0 +1,257 @@
+/// Opus Play's own look: what is kept is light, what is heard is dark. The light page has one set of colours for the day and
+/// one for the night; whatever belongs to the song that plays stands on a dark ground in the colour of its record.
+namespace bloodify
+
+/// The colours of one ground. Whoever draws is given them, so that the same part can stand on any.
+@derive(Copy, Eq)
+pub struct Pal { pub ground: u32, pub side: u32, pub ink: u32, pub dim: u32, pub rule: u32, pub soft: u32, pub line: u32, pub dark: bool }
+
+const P_DAY: Pal = Pal { ground: 0xf3f4f2, side: 0xe6e9e7, ink: 0x1e2022, dim: 0x5b6166, rule: 0xcdd0d2, soft: 0xdee2e0, line: 0xa3a9ae, dark: false }
+const P_NIGHT: Pal = Pal { ground: 0x17191a, side: 0x0f1112, ink: 0xeef0ee, dim: 0x9ba1a6, rule: 0x33383b, soft: 0x25292b, line: 0x6c7378, dark: true }
+/// The one colour that isn't a record's: what plays, and what the hand is asked for.
+const BLUE: u32 = 0x2548d8
+const PAPER: u32 = 0xf3f4f2
+/// The ground of a record without a colour, and of a song without a record.
+const SLATE: u32 = 0x24282a
+
+pub fn State.pal(s: State) -> Pal { if s.op.is_night() { P_NIGHT } else { P_DAY } }
+
+// Colours are mixed as the eye counts them, as the drawings were.
+fn part_of(rgb: u32, i: u32) -> f32 { ((rgb >> (16 - i * 8)) & 255).to_f32() }
+fn rgb_of(r: f32, g: f32, b: f32) -> u32 {
+    byte_of(r) << 16 | byte_of(g) << 8 | byte_of(b)
+}
+priv fn byte_of(x: f32) -> u32 { std.f32.round(std.f32.clamp(x, 0.0, 255.0)).to_u32() }
+fn between(a: u32, b: u32, t: f32) -> u32 { rgb_of(part_between(a, b, 0, t), part_between(a, b, 1, t), part_between(a, b, 2, t)) }
+priv fn part_between(a: u32, b: u32, i: u32, t: f32) -> f32 { part_of(a, i) + (part_of(b, i) - part_of(a, i)) * t }
+fn bright_of(rgb: u32) -> f32 { (0.2126 * part_of(rgb, 0) + 0.7152 * part_of(rgb, 1) + 0.0722 * part_of(rgb, 2)) / 255.0 }
+
+/// The colours on a dark ground.
+pub fn Pal.on(g: u32) -> Pal {
+    Pal { ground: g, side: between(g, PAPER, 0.1), ink: PAPER, dim: between(g, PAPER, 0.68), rule: between(g, PAPER, 0.2), soft: between(g, PAPER, 0.1), line: between(g, PAPER, 0.36), dark: true }
+}
+
+/// A record's colour as a dark ground: its hue, less of it, and always as dark as the others.
+pub fn deep(rgb: u32, light: f32 = 0.145) -> u32 {
+    let (r, g, b) = (part_of(rgb, 0) / 255.0, part_of(rgb, 1) / 255.0, part_of(rgb, 2) / 255.0)
+    let top = std.f32.max(r, std.f32.max(g, b))
+    let low = std.f32.min(r, std.f32.min(g, b))
+    let d = top - low
+    if d < 0.11 { return if light == 0.145 { SLATE } else { between(0x000000, 0xf3f6f8, light) } }
+    let l = (top + low) * 0.5
+    let sat = d / (1.0 - (2.0 * l - 1.0).abs())
+    let hue = if top == r { (g - b) / d + (if g < b { 6.0 } else { 0.0 }) } else if top == g { (b - r) / d + 2.0 } else { (r - g) / d + 4.0 }
+    let s = std.f32.min(sat * 0.72, 0.5)
+    let c = (1.0 - (2.0 * light - 1.0).abs()) * s
+    let m = light - c * 0.5
+    let x = c * (1.0 - (hue - std.f32.floor(hue / 2.0) * 2.0 - 1.0).abs())
+    let (a, e, f) = if hue < 1.0 { (c, x, 0.0f32) } else if hue < 2.0 { (x, c, 0.0f32) } else if hue < 3.0 { (0.0f32, c, x) } else if hue < 4.0 { (0.0f32, x, c) } else if hue < 5.0 { (x, 0.0f32, c) } else { (c, 0.0f32, x) }
+    rgb_of((a + m) * 255.0, (e + m) * 255.0, (f + m) * 255.0)
+}
+
+/// A picture's colour as it is on a sleeve that was handled: the found ones are as bright as lamps. Songs of one record differ
+/// a little in their shade.
+fn worn(rgb: u32, nth: u64) -> u32 {
+    let k = [0.84f32, 0.6, 0.74, 0.92, 0.5][nth % 5]
+    let grey = bright_of(rgb) * 255.0
+    let to = rgb_of(grey, grey, grey)
+    between(0x101214, between(rgb, to, 0.24), k)
+}
+
+/// The colours that were found in a picture, the strongest first.
+pub fn colours_of(tokens: Vec<shader.Setting>) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for t in tokens { if t.name.starts_with("--cover-") && t.value.len() == 7 {
+        let n: u32 = 0
+        for i in 1u64..7 {
+            let b = t.value.byte(i)
+            n = n * 16 + (if b >= 'a' { b - 'a' + 10 } else { b - '0' }).to_u32()
+        }
+        out.push(n)
+    } }
+    out
+}
+
+/// The ground of the record with this cover. As long as its picture isn't here, that of the one before.
+fn State.ground(s: State, look: Look, url: str) -> u32 {
+    if url.is_empty() { return SLATE }
+    if s.op.colours.get_view(first_of(url)) is .Some(cs) && !cs.is_empty() { return deep(cs[0]) }
+    if look.covers.tint(url) is .Some(t) { return deep(t) }
+    SLATE
+}
+/// And of the song that plays.
+fn State.ground_now(s: State, look: Look) -> u32 {
+    let .Some(x) = s.song_now() else { return SLATE }
+    if x.cover.is_empty() { return SLATE }
+    let known = s.op.colours.get_view(first_of(x.cover)) is .Some(_) || look.covers.tint(x.cover) is .Some(_)
+    s.ground(look, if known || look.cover_was.is_empty() { x.cover } else { look.cover_was })
+}
+
+// Type
+
+/// Large type stands closer together.
+fn font_of(size: f32, face: u8, align: ui.TextAlign = .Left) -> ui.Font {
+    let f = ui.Font.aligned(size, face, align)
+    f.letter_spacing = if size >= 48.0 { 0.0 - size * 0.04 } else if size >= 24.0 { 0.0 - size * 0.022 } else { 0.0 }
+    f
+}
+/// The same for measuring: the toolkit cuts words as if they weren't set closer.
+fn open_font(size: f32, face: u8) -> ui.Font { ui.Font.sized(size, face) }
+fn set_in(size: f32, face: u8, rgb: u32, align: ui.TextAlign = .Left) -> ui.Style { ui.Style { color: .Some(ink(rgb)), font: font_of(size, face, align) } }
+
+/// Words on one line, cut where they end.
+fn say(mut v: ui.View<Msg>, key: str, text: str, w: ui.Sizing, size: f32, face: u8, rgb: u32) { line(mut v, key, text, w, set_in(size, face, rgb)) }
+fn say_right(mut v: ui.View<Msg>, key: str, text: str, w: f32, size: f32, face: u8, rgb: u32) { line(mut v, key, text, px(w), set_in(size, face, rgb, .Right)) }
+/// A heading, in its own height.
+fn title(mut v: ui.View<Msg>, key: str, text: str, h: f32, size: f32, rgb: u32) {
+    v.text_box(key, text, .Fill, px(h), v.style(set_in(size, MEDIUM, rgb)))
+    v.describe_heading()
+}
+/// The largest of some sizes in which a name fits.
+fn fits(mut v: ui.View<Msg>, text: str, w: f32, sizes: Vec<f32>) -> f32 {
+    for x in sizes { if v.measure_text(text, open_font(x, MEDIUM)) <= w { return x } }
+    sizes[sizes.len() - 1]
+}
+
+// The small parts
+
+/// What covers the whole place of a part and is pressed, without a word of its own.
+fn press(mut v: ui.View<Msg>, label: str, hot: bool, p: Pal, move msg: Msg) { unseen(mut v, "b", label, ui.Style { bg: .Some(if hot { ink(p.soft) } else { ink(p.soft, 0.0) }), transition: .Curve(TOUCH) }, msg) }
+
+/// A button that is only a sign: quiet, and in full ink while it is on or under the pointer.
+fn mark(mut v: ui.View<Msg>, p: Pal, way: Way, key: str, name: str, label: str, box: f32, size: f32, on: bool, move msg: Msg) {
+    let hot = !way.still && v.hover_within(v.scope_id().child(key))
+    v.stack(key, ui.Box { w: px(box), h: px(box) }) { v =>
+        unseen(mut v, "b", label, ui.Style { bg: .Some(ui.Color.clear()) }, msg)
+        symbol(mut v, way, "i", name, box, size, 2, ink(if on || hot { p.ink } else { p.dim }))
+        v.decorative()
+    }
+    tip(mut v, way, label, hot)
+}
+/// The same with a line under it while it is on.
+fn mark_on(mut v: ui.View<Msg>, p: Pal, way: Way, key: str, name: str, label: str, box: f32, size: f32, on: bool, move msg: Msg) {
+    v.stack(key, ui.Box { w: px(box), h: px(box) }) { v =>
+        mark(mut v, p, way, "b", name, label, box, size, on, msg)
+        v.col("u", ui.Box { h: .Fill, align: .Center, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 3.0 } }) { v =>
+            v.decorative()
+            v.rect("l", ui.Box { w: px(size), h: px(2.0), style: v.style(ui.Style { bg: .Some(ink(p.ink)), opacity: if on { 1.0 } else { 0.0 }, transition: .Curve(TOUCH) }) })
+        }
+    }
+}
+
+/// A word that is pressed, `h` high; the one that is on is in full ink with a line under it.
+fn tab(mut v: ui.View<Msg>, p: Pal, key: str, label: str, size: f32, h: f32, on: bool, move msg: Msg) {
+    let w = std.f32.ceil(v.measure_text(label, ui.Font.sized(size, MEDIUM))) + 2.0
+    let hot = v.hover_within(v.scope_id().child(key))
+    v.stack(key, ui.Box { w: px(w), h: px(h) }) { v =>
+        unseen(mut v, "b", label, ui.Style { bg: .Some(ui.Color.clear()) }, msg)
+        v.col("c", ui.Box { h: .Fill, justify: .Center }) { v =>
+            v.decorative()
+            say(mut v, "t", label, .Fill, size, if on { MEDIUM } else { REGULAR }, if on || hot { p.ink } else { p.dim })
+        }
+        v.col("u", ui.Box { h: .Fill, justify: .End }) { v =>
+            v.decorative()
+            v.rect("l", ui.Box { h: px(2.0), style: v.style(ui.Style { bg: .Some(ink(p.ink)), opacity: if on { 1.0 } else { 0.0 }, transition: .Curve(TOUCH) }) })
+        }
+    }
+}
+
+/// Words that do something, without a ground.
+fn deed(mut v: ui.View<Msg>, p: Pal, key: str, label: str, size: f32, strong: bool, move msg: Msg) {
+    let h = std.f32.ceil(size * 1.42)
+    let w = std.f32.ceil(v.measure_text(label, ui.Font.sized(size, if strong { MEDIUM } else { REGULAR }))) + 2.0
+    v.button_box(key, label, px(w), px(h), v.style(ui.Style { color: .Some(ink(if strong { p.ink } else { p.dim })), hover_color: .Some(ink(p.ink)), bg: .Some(ui.Color.clear()), pad: ui.Insets.zero(), text_align: .Some(.Left), font: ui.Font.sized(size, if strong { MEDIUM } else { REGULAR }) }), msg)
+}
+/// The same with the small sign of something that opens under it.
+fn opener(mut v: ui.View<Msg>, p: Pal, way: Way, key: str, label: str, size: f32, strong: bool, move msg: Msg) {
+    v.row(key, ui.Box { w: .Hug, h: px(32.0), gap: 6.0, align: .Center }) { v =>
+        v.on_click(msg)
+        word(mut v, "t", label, set_in(size, if strong { MEDIUM } else { REGULAR }, p.ink))
+        symbol(mut v, way, "i", "chevron.down", 14.0, 9.0, 2, ink(p.dim))
+    }
+}
+
+/// A button with a ground: `full` in ink, or only with a line around it.
+fn block(mut v: ui.View<Msg>, p: Pal, key: str, label: str, keys: str, full: bool, h: f32, move msg: Msg) {
+    let w = wide(mut v, label, set_in(15.0, MEDIUM, 0)) + (if keys.is_empty() { 0.0 } else { wide(mut v, keys, set_in(13.0, REGULAR, 0)) + 8.0 }) + 32.0
+    let hot = v.hover_within(v.scope_id().child(key))
+    v.stack(key, ui.Box { w: px(w), h: px(h), style: v.style(ui.Style { bg: .Some(if full { ink(if hot { between(p.ink, p.ground, 0.16) } else { p.ink }) } else { ink(p.soft, if hot { 1.0 } else { 0.0 }) }), border_w: if full { 0.0 } else { 1.0 }, border: .Some(ink(between(p.ground, p.ink, 0.4))), transition: .Curve(TOUCH) }) }) { v =>
+        unseen(mut v, "b", label, ui.Style { bg: .Some(ui.Color.clear()) }, msg)
+        v.row("c", ui.Box { h: .Fill, gap: 8.0, align: .Center, justify: .Center }) { v =>
+            v.decorative()
+            word(mut v, "t", label, set_in(15.0, MEDIUM, if full { p.ground } else { p.ink }))
+            if !keys.is_empty() { word(mut v, "k", keys, set_in(13.0, REGULAR, if full { between(p.ground, p.ink, 0.35) } else { p.dim })) }
+        }
+    }
+}
+
+/// The blue disc that plays and stops. Its white mark turns as far as the song has gone.
+fn disc(mut v: ui.View<Msg>, look: Look, key: str, size: f32, on: bool, waits: bool, part: f32, label: str, way: Way, move msg: Msg) {
+    let hot = !way.still && v.hover_within(v.scope_id().child(key))
+    v.stack(key, ui.Box { w: px(size), h: px(size), style: v.style(ui.Style { corners: .Circle, bg: .Some(ink(if hot { 0x3a5bea } else { BLUE })), transition: .Curve(TOUCH) }) }) { v =>
+        unseen(mut v, "b", label, ui.Style { corners: .Circle, bg: .Some(ui.Color.clear()), pressed_bg: .Some(ink(0x000000, 0.18)) }, msg)
+        v.canvas_static("mark", ui.Size { w: size, h: size }) { mut c =>
+            let a = 0.0 - 0.7 + part * 6.2831853
+            let m = size * 0.5
+            c.line(ui.canvas.Pt.new(m + a.cos() * m * 0.68, m + a.sin() * m * 0.68), ui.canvas.Pt.new(m + a.cos() * m * 0.9, m + a.sin() * m * 0.9), ui.canvas.StrokeStyle { width: std.f32.max(size * 0.045, 2.0), ink: ink(0xffffff) })
+        }
+        if waits { spinner(mut v, "s", size, ink(0xffffff)) } else { turning(mut v, look, on, size, 0xffffff, true) }
+    }
+    tip(mut v, way, label, hot)
+}
+
+/// A hairline.
+fn rule(mut v: ui.View<Msg>, key: str, rgb: u32) { v.rect(key, ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(ink(rgb)) }) }) }
+
+/// Something at a place of its own within a `stack`.
+fn placed(mut v: ui.View<Msg>, key: str, x: f32, y: f32, w: f32, h: f32, body: (mut ui.View<Msg>) -> ()) {
+    v.col(key, ui.Box { w: px(x + w), h: px(y + h), pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }) { v => v.stack("o", ui.Box { w: px(w), h: px(h) }) { v => body(mut v) } }
+}
+
+/// A heart on any ground.
+fn heart_on(mut v: ui.View<Msg>, p: Pal, look: Look, s: State, key: str, on: bool, box: f32, size: f32, move msg: Msg) {
+    let hot = !s.rolling && v.hover_within(v.scope_id().child(key))
+    let label: str = if on { "Unlike" } else { "Like" }
+    let beats = on && s.beats is .Some(n) && (match msg { .Like(m) => m == n, _ => s.play.song == .Some(n) })
+    v.stack(key, ui.Box { w: px(box), h: px(box) }) { v =>
+        unseen(mut v, "b", label, ui.Style { bg: .Some(ui.Color.clear()) }, msg)
+        v.stack("none", ui.Box { h: .Fill, style: v.style(ui.Style { opacity: if on { 0.0 } else { 1.0 }, transition: .Curve(TOUCH) }) }) { v => sign(mut v, look, "i", "hollow", box, size, if hot { p.ink } else { p.dim }, p.dark) }
+        v.stack("full", ui.Box { h: .Fill, style: v.style(ui.Style { opacity: if on { 1.0 } else { 0.0 }, scale: if beats { 1.3 } else if on { 1.0 } else { 0.5 }, transition: .Curve(HOP) }) }) { v => sign(mut v, look, "i", "heart", box, size, p.ink, p.dark) }
+        v.decorative()
+    }
+    tip(mut v, s.way(), label, hot)
+}
+
+/// A record's cover: whole, with square corners, and nothing on it.
+fn whole_cover(mut v: ui.View<Msg>, p: Pal, look: Look, s: State, key: str, uri: str, url: str, name: str, size: f32) {
+    let now = if sort_of(uri) is .Playlist { look.covers.steady(uri, s.lib.art(uri, url), size > 128.0) } else { url.clone() }
+    let _ = p
+    cover(mut v, look, key, now, name, size, 0.0)
+}
+
+/// "3 h 56 min", "44 min"
+fn long_of(ms: u64) -> str {
+    let min = (ms + 30_000) / 60_000
+    if min >= 60 { if min % 60 == 0 { "${count(min / 60)} h" } else { "${count(min / 60)} h ${min % 60} min" } } else if min > 0 { "$min min" } else { "${ms / 1000} s" }
+}
+fn hours_of(ms: u64) -> str { let h = (ms + 1_800_000) / 3_600_000; if h == 1 { "1 hour" } else if h > 1 { "${count(h)} hours" } else { long_of(ms) } }
+fn many(n: u64, one: str, more: str) -> str { if n == 1 { "1 $one" } else { "${count(n)} $more" } }
+
+const MONTHS: [str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+/// "November 2024"
+fn month_of(ms: i64) -> str {
+    let t = std.time.civil_from_days(std.num.clamp(ms / 86_400_000, 0, 60000))
+    "${MONTHS[t.month.to_u64() - 1]} ${t.year.to_i64()}"
+}
+fn year_of(ms: i64) -> i64 { std.time.civil_from_days(std.num.clamp(ms / 86_400_000, 0, 60000)).year.to_i64() }
+
+/// A switch, in blue when it is on.
+fn op_switch(mut v: ui.View<Msg>, key: str, label: str, on: bool, move msg: Msg) {
+    v.stack(key, ui.Box { w: px(44.0), h: px(24.0) }) { v =>
+        unseen(mut v, "b", if on { "$label, on" } else { "$label, off" }, ui.Style { bg: .Some(if on { ink(BLUE) } else { white(0.2) }), corners: .Capsule, transition: .Curve(TOUCH) }, msg)
+        v.row("k", ui.Box { h: .Fill, align: .Center, justify: if on { .End } else { .Start }, pad: ui.Insets.xy(3.0, 0.0) }) { v =>
+            v.decorative()
+            v.rect("d", ui.Box { w: px(18.0), h: px(18.0), style: v.style(ui.Style { corners: .Circle, bg: .Some(ink(PAPER)) }) })
+        }
+    }
+}

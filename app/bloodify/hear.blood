@@ -303,6 +303,7 @@ pub fn State.told(mut s: State, t: Told, mut cmds: ui.Cmds<Msg>) {
             s.say("Paused: the headphones are gone", .Plain, mut cmds)
         }
         .Primed => {}
+        .Lined { uri, line } => s.lined(uri, line)
         .Elsewhere(on) => s.play.on = on
         .Thin(on) => {
             let is = on && s.play.on
